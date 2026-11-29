@@ -1,0 +1,30 @@
+{
+  "model_type": "waltzer",
+  "parameter_count": 40385536,
+  "vocab_size": 8192,
+  "tokenizer_sha256": "a933ad0b25ffeddc38f5bdbed857e8b2f97206450d507ff0690b678867a6b0d4",
+  "eod_token_id": 8191,
+  "model_settings": {
+    "context_length": 800,
+    "embedding_dim": 512,
+    "feed_forward_dim": 1024,
+    "feed_forward_type": "swiglu",
+    "swiglu_product_limit": 2048.0,
+    "block_schedule": [
+      "convolution",
+      "global",
+      {
+        "blocks": [
+          "convolution", ["local", 64], "convolution", "global",
+          "convolution", ["local", 128], "convolution", "global"
+        ],
+        "passes": 2
+      },
+      "convolution",
+      "global"
+    ],
+    "conv_kernel_size": 7,
+    "num_heads": 8,
+    "attention_head_gating": true
+  }
+}

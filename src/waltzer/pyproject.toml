@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.scripts]
-tool-calling = "tool_calling.__main__:main"
+waltzer = "tool_calling.__main__:main"
 
 [tool.uv.sources]
 model-training = { workspace = true }

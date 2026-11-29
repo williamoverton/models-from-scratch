@@ -1348,7 +1348,7 @@ requires-dist = [
     { name = "hello-world", editable = "src/hello-world" },
     { name = "model-tokenizer", editable = "libs/model-tokenizer" },
     { name = "numpy-llm-stories", editable = "src/numpy-llm-stories" },
-    { name = "tool-calling", editable = "src/tool-calling" },
+    { name = "tool-calling", editable = "src/waltzer" },
 ]
 
 [[package]]
@@ -2573,7 +2573,7 @@ wheels = [
 [[package]]
 name = "tool-calling"
 version = "0.1.0"
-source = { editable = "src/tool-calling" }
+source = { editable = "src/waltzer" }
 dependencies = [
     { name = "flash-attn", marker = "python_full_version == '3.14.*' and platform_machine == 'x86_64' and sys_platform == 'linux'" },
     { name = "model-tokenizer" },

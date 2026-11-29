@@ -1,4 +1,4 @@
-# Tool Calling
+# Waltzer
 
 - Keep data preparation, framing, model, training, and checkpoint ownership in `tool_calling`. Use the shared `model-tokenizer` for ordinary byte BPE and `model-training` for the dashboard. Neither shared library should depend on this project.
 - Keep bundled schema splits separate. Schema code is trusted local simulation; do not connect it to live services or execute model-generated calls. Fit the vocabulary on training text only. Keep structured JSONL inspectable and write prepared splits as typed Parquet with inline schema IDs and assistant-only loss masks.
@@ -25,4 +25,5 @@
 - Keep the fixed preview's generated call separate from the answer conditioned on a reference call and result. The dashboard receives literal display text, not model state or token IDs.
 - Pretraining samples use the verified bundle tokenizer and the same sampler as tool previews. Keep the preview prompt out of checkpoint settings and publish previews independently of training metrics.
 - Interactive pretraining requests use live weights only at completed updates, or load the latest checkpoint for display-only sampling while idle.
+- Keep the Waltzer release architecture and tokenizer identity frozen in `release/config.json`. Assemble byte-for-byte copies of the canonical model and tokenizer code in an ignored release output; don't maintain duplicate implementations. Export a selected checkpoint explicitly and keep its stats out of the source model card.
 - Keep the README current with launch, preparation, and recovery commands. Follow the root policy on explicit test and smoke-run authorization.

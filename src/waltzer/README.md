@@ -1,8 +1,9 @@
-# Tool Calling
+# Waltzer
 
-Train a small language model to propose one tool call and write an answer from
-its result. Pretrain it on ordinary text or train it on synthetic tool calls.
-Neither the training dashboard nor the model executes a generated call.
+Waltzer is a small looped language model. Pretrain it on ordinary text or
+train it separately on synthetic tool calls to propose one call and write an
+answer from its simulated result. Neither the dashboard nor the model executes
+a generated call. The workspace CLI is `waltzer`.
 
 ## Install the Turing attention extension
 
@@ -19,6 +20,26 @@ uv sync
 
 The wheel is local and not checked into Git. Build it only if you don’t
 already have a copy. It targets Python 3.14 and PyTorch 2.15 (`cu132`).
+
+## Prepare the Waltzer-40M-base release
+
+The [Hugging Face model card](release/README.md) and frozen config are in
+`release/`. From the workspace root, stage a local bundle without exporting
+weights. This reads a complete, atomically saved checkpoint and can run
+while training continues:
+
+```sh
+uv run --locked python src/waltzer/release/prepare.py \
+  --checkpoint trained-models/tool-calling/runs/pretrain-wiki-qa-8k-2loops/pretrain-best.pt \
+  --output trained-models/releases/waltzer-40m-base-prep
+```
+
+Once you've selected the release checkpoint, rerun with that checkpoint,
+`--include-weights`, and a new output directory. This exports FP32
+`model.safetensors` and adds the chosen checkpoint's stats to the staged
+card. The assembler copies the exact tokenizer and inference source; it
+does not mutate the training run or upload anything. Publish the completed
+output directory, not the source `release/` directory.
 
 ## Pretrain on text
 
@@ -48,13 +69,13 @@ below only builds the Wikipedia/Q&A bundle; skip it if that bundle already
 exists.
 
 ```sh
-uv run --with libzim==4.1.0 tool-calling prepare-pretrain \
+uv run --with libzim==4.1.0 waltzer prepare-pretrain \
   --wikipedia /mnt/StorageBox/project-nomad/storage/zim/wikipedia_en_all_maxi_2026-02.zim \
   --qa /mnt/StorageBox/datasets/stackexchange-title-best-voted-answer \
   --tokenizer trained-models/tokenizers/simple-wikipedia-comparison/8192.json \
   --output-dir /mnt/StorageBox/datasets/pretrain-wiki-qa-8k-ctx1024
 
-uv run --locked tool-calling pretrain
+uv run --locked waltzer pretrain
 ```
 
 Run from the workspace root. `PretrainConfig` in
@@ -216,7 +237,7 @@ Set up the repository environment using the [development guide](../../DEVELOMENT
 Run these commands from the workspace root:
 
 ```sh
-uv run tool-calling prepare-data --output-dir datasets/tool-calling-1024
+uv run waltzer prepare-data --output-dir datasets/tool-calling-1024
 ```
 
 Preparation uses seed 42 by default and refuses an existing output path.
@@ -244,7 +265,7 @@ artifacts out of version control.
 ## Train in Textual
 
 ```sh
-uv run tool-calling train \
+uv run waltzer train \
   --data-dir datasets/tool-calling-1024 \
   --run-dir trained-models/tool-calling/runs/looped-1024
 ```
@@ -287,8 +308,8 @@ change the block order. The default is:
 | Shared core · two passes | Conv-7 → Local-64 → Conv-7 → Global → Conv-7 → Local-128 → Conv-7 → Global |
 | Output · once | Conv-7 → Global |
 
-The model uses a 768-dimensional hidden state, 12 attention heads of 64
-dimensions each, and a 1,536-dimensional SwiGLU intermediate layer.
+The model uses a 512-dimensional hidden state, eight attention heads of 64
+dimensions each, and a 1,024-dimensional SwiGLU intermediate layer.
 
 The first core pass takes the input stack's output directly. Before the second
 pass, that saved output is added to the latest core state and normalized with
