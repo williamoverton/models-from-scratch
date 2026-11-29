@@ -1,4 +1,4 @@
-"""Generate read-only text previews for tool training and pretraining."""
+"""Generate read-only tool-calling previews."""
 
 from threading import Event
 
@@ -6,13 +6,11 @@ from model_tokenizer import Tokenizer
 from model_training.progress import TextGenerationExample, TextGenerationPreview
 import torch
 
-from .config import Config
-from .framing import format_prefix, format_prompt
-from .precision import autocast
+from shared.config import ModelConfig
+from shared.sampling import sample_tokens
 
-SAMPLE_INTERVAL = 500
-_SAMPLE_SEED = 42
-_SAMPLE_TOKENS = 128
+from .framing import format_prefix, format_prompt
+
 _SAMPLE = {
     "tools": [{
         "name": "lookup_api_endpoint",
@@ -27,41 +25,9 @@ _SAMPLE = {
 }
 
 
-def _sample_tokens(model, prefix: list[int], terminators: set[int], config: Config,
-                   device: torch.device, stop_event: Event, *, fresh: bool = False) -> list[int] | None:
-    """Generate within the remaining context using an independent RNG."""
-    size = len(prefix)
-    budget = min(_SAMPLE_TOKENS, config.context_length - size)
-    if budget <= 0:
-        return []
-    ids = torch.empty((1, size + budget), dtype=torch.long, device=device)
-    ids[0, :size] = torch.as_tensor(prefix, dtype=torch.long, device=device)
-    generator = torch.Generator(device=device)
-    if fresh:
-        generator.seed()
-    else:
-        generator.manual_seed(_SAMPLE_SEED)
-    generated = []
-    for position in range(size, size + budget):
-        if stop_event.is_set():
-            return None
-        with autocast():
-            logits = model(ids[:, :position], last_token_only=True).float()
-        if not torch.isfinite(logits).all().item():
-            raise FloatingPointError("Non-finite logits while generating the fixed examples.")
-        probabilities = torch.softmax(logits / config.sample_temperature, dim=-1)
-        token = torch.multinomial(probabilities, 1, generator=generator)
-        token_id = token.item()
-        generated.append(token_id)
-        if token_id in terminators:
-            break
-        ids[:, position:position + 1] = token
-    return generated
-
-
 @torch.no_grad()
-def create_preview(model, tokenizer: Tokenizer, config: Config, device: torch.device,
-                   step: int, stop_event: Event) -> TextGenerationPreview | None:
+def create_preview(model, tokenizer: Tokenizer, config: ModelConfig, device: torch.device,
+                   step: int, stop_event: Event, *, temperature: float) -> TextGenerationPreview | None:
     """Publish both continuations together; the answer uses only the reference prefix."""
     if stop_event.is_set():
         return None
@@ -79,7 +45,8 @@ def create_preview(model, tokenizer: Tokenizer, config: Config, device: torch.de
         ):
             if stop_event.is_set():
                 return None
-            generated = _sample_tokens(model, prefix, terminators, config, device, stop_event)
+            generated = sample_tokens(model, prefix, terminators, config, device, stop_event,
+                                      temperature=temperature)
             if generated is None or stop_event.is_set():
                 return None
             context = tokenizer.decode(prefix)
@@ -91,25 +58,3 @@ def create_preview(model, tokenizer: Tokenizer, config: Config, device: torch.de
         return TextGenerationPreview(step, tuple(examples))
     finally:
         model.train(was_training)
-
-
-@torch.no_grad()
-def create_pretraining_preview(model, tokenizer: Tokenizer, prompt: str, config: Config,
-                               device: torch.device, step: int,
-                               stop_event: Event, *, fresh: bool = False) -> TextGenerationPreview | None:
-    """Continue an ordinary-text prompt until the document ends or the budget is used."""
-    if stop_event.is_set():
-        return None
-    prefix = tokenizer.encode(prompt)
-    terminators = {tokenizer.control_token_ids["<END_OF_DOCUMENT>"]}
-    was_training = model.training
-    model.eval()
-    try:
-        generated = _sample_tokens(model, prefix, terminators, config, device, stop_event, fresh=fresh)
-    finally:
-        model.train(was_training)
-    if generated is None or stop_event.is_set():
-        return None
-    completion = (tokenizer.decode(generated, skip_control_tokens=True)
-                  if generated else "No room to generate within this bundle's context limit.")
-    return TextGenerationPreview(step, (TextGenerationExample("Generated continuation", prompt, completion),))

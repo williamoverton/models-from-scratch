@@ -168,7 +168,7 @@ def inspect_bundle(data_dir: Path, fineweb_dir: Path, arxiv_dir: Path, youtube_d
             raise ValueError("Expected a positive stored context length.")
         if context_length > stored_context:
             raise ValueError(
-                f"Config.context_length is {context_length}, but the bundle stores {stored_context}-token windows. "
+                f"ModelConfig.context_length is {context_length}, but the bundle stores {stored_context}-token windows. "
                 "Select a bundle prepared with windows at least as long as the model context."
             )
         tokenizer_path = data_dir / "tokenizer.json"

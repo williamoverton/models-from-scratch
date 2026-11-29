@@ -66,7 +66,7 @@ def main() -> None:
         return
 
     if args.command == "prepare-pretrain":
-        from .pretrain_data import prepare_pretraining
+        from pretraining.pretrain_data import prepare_pretraining
 
         try:
             manifest = prepare_pretraining(args.output_dir, tokenizer_path=args.tokenizer,
@@ -101,8 +101,8 @@ def _run_training(args: argparse.Namespace, *, train=None) -> int:
     generation_prompt = ""
     step_delay_seconds = None
     if args.command == "pretrain":
-        from .config import PretrainConfig
-        from .pretraining import generate_pretraining_example, run_pretraining
+        from pretraining.config import PretrainConfig
+        from pretraining.pretraining import generate_pretraining_example, run_pretraining
 
         launch = PretrainConfig()
         if not launch.sample_prompt.strip():
@@ -137,7 +137,7 @@ def _run_training(args: argparse.Namespace, *, train=None) -> int:
 
     log_path = run_dir / "training.log"
     if headless:
-        from .headless import run_headless
+        from shared.headless import run_headless
 
         return run_headless(train, log_path, history_path=history_path)
 

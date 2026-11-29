@@ -13,12 +13,14 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
-from ._checkpoint_io import lock_run
-from .config import Config
-from .forward_trace import log_forward_failure
-from .generation import SAMPLE_INTERVAL, create_pretraining_preview
-from .model import LanguageModel
-from .precision import autocast
+from shared._checkpoint_io import lock_run
+from shared.forward_trace import log_forward_failure
+from shared.model import LanguageModel
+from shared.precision import autocast
+from shared.sampling import SAMPLE_INTERVAL
+
+from .config import PretrainSettings
+from .generation import create_pretraining_preview
 from .pretrain_citations import WikipediaCitationFilter
 from .pretrain_checkpoint import (
     BEST, LATEST, Progress, initialize_weights, make_metadata, read_preview_weights, restore_latest,
@@ -28,7 +30,7 @@ from .pretrain_mix import MIX, MIX_COUNTS, SOURCES, source_batch
 from .pretrain_packs import IGNORE_TARGET, PackedBundle, PackedSplit, ShuffledRows, TrainingSplits, inspect_bundle
 
 
-def _learning_rate(config: Config, update_tokens: int) -> float:
+def _learning_rate(config: PretrainSettings, update_tokens: int) -> float:
     """Compute the rate for an update ending at this many committed target tokens."""
     if update_tokens <= config.pretrain_warmup_tokens:
         return config.pretrain_peak_lr * update_tokens / config.pretrain_warmup_tokens
@@ -104,7 +106,7 @@ def _pace(stop_event: Event, step_delay: Callable[[], float], *, scale: float = 
 
 
 @torch.no_grad()
-def _validate(model: LanguageModel, validation: dict[str, PackedSplit], config: Config,
+def _validate(model: LanguageModel, validation: dict[str, PackedSplit], config: PretrainSettings,
               device: torch.device, stop_event: Event, step_delay: Callable[[], float]) -> dict[str, float] | None:
     """Evaluate fixed, independent held-out samples and weight them like the training mix."""
     model.eval()
@@ -127,14 +129,15 @@ def _validate(model: LanguageModel, validation: dict[str, PackedSplit], config: 
                 _pace(stop_event, step_delay, scale=_VALIDATION_DELAY_SCALE)
             if not isfinite(total):
                 raise FloatingPointError(f"Non-finite {source} validation loss.")
-            losses[source] = total / (sample_size * config.context_length)
+            losses[source] = total / (sample_size * config.model.context_length)
         return losses
     finally:
         model.train()
 
 
 def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir: Path,
-           bundle: PackedBundle, splits: TrainingSplits, config: Config, device: torch.device, model: LanguageModel,
+           bundle: PackedBundle, splits: TrainingSplits, config: PretrainSettings, device: torch.device,
+           model: LanguageModel,
            optimizer: torch.optim.AdamW, scaler: torch.amp.GradScaler, sample_prompt: Callable[[], str],
            init_from: Path | None, generation_request: Event | None, step_delay: Callable[[], float]) -> None:
     """Keep the mix, data cursors, validation cadence, and best record stable across resumes."""
@@ -179,7 +182,7 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
         write_latest(latest_path, metadata, saved, model, optimizer, scaler, device)
         log.info("Saved latest checkpoint at step %s: %s", progress.step, latest_path)
 
-    tokens_per_step = config.batch_size * config.context_length
+    tokens_per_step = config.batch_size * config.model.context_length
     citation_filter = WikipediaCitationFilter(bundle.tokenizer)
     log.info("Training mix: %s.", ", ".join(
         f"{source} {100 * count / len(MIX):.1f}%" for source, count in MIX_COUNTS.items()))
@@ -285,8 +288,8 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
             generation_request.clear()
         if requested or progress.step == first_step or progress.step % SAMPLE_INTERVAL == 0:
             preview = create_pretraining_preview(
-                model, bundle.tokenizer, sample_prompt(), config, device, progress.step, stop_event,
-                fresh=requested,
+                model, bundle.tokenizer, sample_prompt(), config.model, device, progress.step, stop_event,
+                temperature=config.sample_temperature, fresh=requested,
             )
             if preview is not None and not stop_event.is_set():
                 report(TrainingProgress(progress.step, None, {}, preview))
@@ -325,15 +328,18 @@ def generate_pretraining_example(prompt: str, *, data_dir: Path, fineweb_dir: Pa
         raise RuntimeError("Tool-calling generation requires CUDA.")
     device = torch.device("cuda", torch.cuda.current_device())
     stop = Event()
-    config = Config()
+    config = PretrainSettings()
     bundle = inspect_bundle(data_dir, fineweb_dir, arxiv_dir, youtube_dir, primeintellect_math_dir,
-                            swallow_math_dir, fineweb_edu_dir, stop, context_length=config.context_length)
+                            swallow_math_dir, fineweb_edu_dir, stop, context_length=config.model.context_length)
     assert bundle is not None  # This display-only operation has no stop request.
     weights, step = read_preview_weights(path, bundle)
-    model = LanguageModel(bundle.tokenizer.vocab_size, config).to(device)
+    model = LanguageModel(bundle.tokenizer.vocab_size, config.model).to(device)
     model.load_state_dict(weights, strict=True)
     del weights
-    preview = create_pretraining_preview(model, bundle.tokenizer, prompt, config, device, step, stop, fresh=True)
+    preview = create_pretraining_preview(
+        model, bundle.tokenizer, prompt, config.model, device, step, stop,
+        temperature=config.sample_temperature, fresh=True,
+    )
     assert preview is not None
     return preview
 
@@ -357,20 +363,21 @@ def run_pretraining(report: ProgressCallback, stop_event: Event, *, data_dir: Pa
         log.info("Opening pretraining data: %s, %s, %s, %s, %s, %s and %s (full shard verification %s)",
                  data_dir, fineweb_dir, arxiv_dir, youtube_dir, primeintellect_math_dir, swallow_math_dir,
                  fineweb_edu_dir, "on" if verify_shards else "off")
-        config = Config()
+        config = PretrainSettings()
         bundle = inspect_bundle(data_dir, fineweb_dir, arxiv_dir, youtube_dir, primeintellect_math_dir,
-                                swallow_math_dir, fineweb_edu_dir, stop_event, context_length=config.context_length)
+                                swallow_math_dir, fineweb_edu_dir, stop_event,
+                                context_length=config.model.context_length)
         if bundle is None or stop_event.is_set():
             return
         splits = bundle.open_training(stop_event, verify_shards=verify_shards)
         if splits is None or stop_event.is_set():
             return
         torch.manual_seed(config.seed)
-        model = LanguageModel(bundle.tokenizer.vocab_size, config).to(device)
+        model = LanguageModel(bundle.tokenizer.vocab_size, config.model).to(device)
         optimizer = torch.optim.AdamW(model.parameters(), lr=config.pretrain_peak_lr, fused=True)
         scaler = torch.amp.GradScaler("cuda")
         log.info("%s, CUDA Graph FP16 autocast, fused AdamW, %s parameters, context %s, batch size %s",
-                 device, sum(parameter.numel() for parameter in model.parameters()), config.context_length,
+                 device, sum(parameter.numel() for parameter in model.parameters()), config.model.context_length,
                  config.batch_size)
         _train(report, stop_event, log=log, run_dir=run_dir, bundle=bundle, splits=splits, config=config,
                device=device, model=model, optimizer=optimizer, scaler=scaler, sample_prompt=sample_prompt,

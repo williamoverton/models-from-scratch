@@ -5,7 +5,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
-from .config import Config
+from shared.config import ModelConfig
 
 DEFAULT_BASE_DIR = Path("trained-models/releases/waltzer-40m-base-local")
 
@@ -13,7 +13,7 @@ DEFAULT_BASE_DIR = Path("trained-models/releases/waltzer-40m-base-local")
 @dataclass(frozen=True)
 class ToolBase:
     directory: Path
-    config: Config
+    config: ModelConfig
     vocab_size: int
     eod_token_id: int
     tokenizer_sha256: str
@@ -30,7 +30,7 @@ class ToolBase:
             eod = manifest["eod_token_id"]
             if type(vocab_size) is not int or type(eod) is not int or not 0 <= eod < vocab_size:
                 raise ValueError("Invalid release vocabulary size or end-of-document ID.")
-            return cls(directory, Config.from_mapping(manifest["model_settings"]), vocab_size,
+            return cls(directory, ModelConfig.from_mapping(manifest["model_settings"]), vocab_size,
                        eod, tokenizer_sha256)
         except (KeyError, OSError, TypeError, ValueError) as error:
             raise ValueError(f"Cannot use Waltzer Base at {directory}: {error} "

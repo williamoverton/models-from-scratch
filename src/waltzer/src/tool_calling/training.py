@@ -11,12 +11,15 @@ from time import perf_counter
 from model_training.progress import ProgressCallback, TrainingProgress, TrainingStarted
 import torch
 
-from ._checkpoint_io import lock_run
+from shared._checkpoint_io import lock_run
+from shared.model import LanguageModel
+from shared.precision import autocast
+from shared.sampling import SAMPLE_INTERVAL
+
 from .batching import BundleManifest, TokenBatcher, load_bundle, read_bundle_manifest
 from .checkpoint import CHECKPOINT_NAME, read_checkpoint, restore_checkpoint, save_checkpoint
-from .generation import SAMPLE_INTERVAL, create_preview
-from .model import LanguageModel
-from .precision import autocast
+from .generation import create_preview
+from .settings import ADAMW_OPTIONS, ToolSettings
 from .tool_base import ToolBase
 from .validation import Validation, stage_masks, token_losses
 
@@ -55,6 +58,7 @@ def _add_validation_metrics(result, metrics: dict[str, float], log: Logger, step
 def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path):
     """Validate the run before the dashboard or headless launcher can write to it."""
     base = ToolBase.load(base_dir)
+    settings = ToolSettings()
     base.read_tokenizer()
     manifest = read_bundle_manifest(data_dir, base)
     if run_dir.is_symlink() or (run_dir.exists() and not run_dir.is_dir()):
@@ -62,7 +66,7 @@ def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path):
     run_dir.mkdir(parents=True, exist_ok=True)
     with lock_run(run_dir):
         path = run_dir / CHECKPOINT_NAME
-        state = read_checkpoint(path, base.config, manifest.digest)
+        state = read_checkpoint(path, base.config, settings, manifest.digest)
         for entry in run_dir.iterdir():
             name = entry.name
             rotation = name.removeprefix("training.log.")
@@ -87,10 +91,10 @@ def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path):
                 checkpoint, state = state, None
                 first_start = False
                 return checkpoint
-            return read_checkpoint(path, base.config, manifest.digest)
+            return read_checkpoint(path, base.config, settings, manifest.digest)
 
         def train(report: ProgressCallback, stop_event: Event, *, log: Logger) -> None:
-            _run_training(report, stop_event, data_dir, path, base, manifest, take_checkpoint, log)
+            _run_training(report, stop_event, data_dir, path, base, manifest, settings, take_checkpoint, log)
 
         yield train
 
@@ -116,8 +120,8 @@ def _base_model(base: ToolBase, device: torch.device) -> LanguageModel:
 
 
 def _run_training(report: ProgressCallback, stop_event: Event, data_dir: Path, path: Path,
-                  base: ToolBase, manifest: BundleManifest, take_checkpoint: Callable[[], dict | None],
-                  log: Logger) -> None:
+                  base: ToolBase, manifest: BundleManifest, settings: ToolSettings,
+                  take_checkpoint: Callable[[], dict | None], log: Logger) -> None:
     if stop_event.is_set():
         return
     if not torch.cuda.is_available():
@@ -140,33 +144,41 @@ def _run_training(report: ProgressCallback, stop_event: Event, data_dir: Path, p
     if stop_event.is_set():
         return
     state = take_checkpoint()
-    torch.manual_seed(config.seed)
+    torch.manual_seed(settings.seed)
     if state is None:
         log.info("Initializing model weights from Waltzer Base: %s", base.directory)
         model = _base_model(base, device)
     else:
         model = LanguageModel(base.vocab_size, config).to(device)
-    optimizer = torch.optim.Adam(model.parameters(), lr=config.learning_rate)
+    step = 0 if state is None else state["step"]
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=settings.learning_rate_for_update(step + 1), **ADAMW_OPTIONS,
+    )
     scaler = torch.amp.GradScaler("cuda")
-    batcher = TokenBatcher(train_records, config.batch_size, config.seed)
-    step = 0
+    batcher = TokenBatcher(train_records, settings.batch_size, settings.seed)
     if state is not None:
         restore_checkpoint(path, state, model, optimizer, scaler, batcher, device)
-        step = state["step"]
         del state
-    log.info("%s at step %s: %s, FP16 mixed precision, Adam, %s parameters, context %s, %s train / %s validation rows",
+    log.info("%s at step %s: %s, FP16 mixed precision, fused AdamW, %s parameters, context %s, "
+             "%s train / %s validation rows",
              "Fresh run" if step == 0 else "Resuming", step, device,
              sum(parameter.numel() for parameter in model.parameters()), config.context_length,
              len(train_records), len(validation_records))
     report(TrainingStarted(step))
     tokenizer = manifest.tokenizer
-    validation = Validation(validation_records, tokenizer, config, stop_event)
+    validation = Validation(validation_records, tokenizer, config, settings, stop_event)
     del validation_records  # Validation retains only the selected rows and tool-name prefixes.
-    _train(report, stop_event, log, path, manifest.digest, config, device,
+    if step == 0 and not stop_event.is_set():
+        result = validation.evaluate(model, device, stop_event)
+        if result is not None:
+            metrics = {}
+            _add_validation_metrics(result, metrics, log, step)
+            report(TrainingProgress(step, None, metrics))
+    _train(report, stop_event, log, path, manifest.digest, config, settings, device,
            model, batcher, tokenizer, optimizer, scaler, validation, step)
 
 
-def _train(report, stop_event, log, path, manifest_digest, config, device, model,
+def _train(report, stop_event, log, path, manifest_digest, config, settings, device, model,
            batcher, tokenizer, optimizer, scaler, validation, start_step):
     model.train()
     step = saved_step = reported_step = start_step
@@ -178,7 +190,8 @@ def _train(report, stop_event, log, path, manifest_digest, config, device, model
 
     def save_latest() -> None:
         nonlocal saved_step
-        save_checkpoint(path, model, optimizer, scaler, batcher, config, step, manifest_digest, device)
+        save_checkpoint(path, model, optimizer, scaler, batcher, config, settings, step,
+                        manifest_digest, device)
         saved_step = step
         log.info("Saved checkpoint at step %s: %s", step, path)
 
@@ -195,7 +208,7 @@ def _train(report, stop_event, log, path, manifest_digest, config, device, model
         scaler.step(optimizer)
         scaler.update()
         optimizer.zero_grad(set_to_none=True)
-        # GradScaler lowers its scale when it skips the Adam update.
+        # GradScaler lowers its scale when it skips the AdamW update.
         scale = scaler.get_scale()
         if scale <= 0:
             raise FloatingPointError(f"FP16 loss scale underflow before update {step + 1}.")
@@ -204,16 +217,19 @@ def _train(report, stop_event, log, path, manifest_digest, config, device, model
         del loss, inputs
         if skipped:
             overflow_skips += 1
-            log.info("FP16 overflow before update %s; skipped the Adam update.", step + 1)
+            log.info("FP16 overflow before update %s; skipped the AdamW update.", step + 1)
             del logits, targets
             continue
 
         step += 1
+        # Keep the next update's rate in the optimizer, including in checkpoints.
+        if step < settings.warmup_steps:
+            optimizer.param_groups[0]["lr"] = settings.learning_rate_for_update(step + 1)
         last_loss = loss_value
         first = step == start_step + 1
-        diagnostics_due = first or step % config.eval_interval == 0
+        diagnostics_due = first or step % settings.eval_interval == 0
         preview_due = first or step % SAMPLE_INTERVAL == 0
-        checkpoint_due = step % config.checkpoint_interval == 0
+        checkpoint_due = step % settings.checkpoint_interval == 0
         if diagnostics_due or preview_due or checkpoint_due or stop_event.is_set():
             torch.cuda.synchronize(device)
         measured_seconds += perf_counter() - started
@@ -244,7 +260,8 @@ def _train(report, stop_event, log, path, manifest_digest, config, device, model
             report(TrainingProgress(step, None, metrics))
             reported_step = step
         if preview_due and not stop_event.is_set():
-            preview = create_preview(model, tokenizer, config, device, step, stop_event)
+            preview = create_preview(model, tokenizer, config, device, step, stop_event,
+                                     temperature=settings.sample_temperature)
             if preview is not None and not stop_event.is_set():
                 report(TrainingProgress(step, None, {}, preview))
 

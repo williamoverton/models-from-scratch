@@ -13,7 +13,7 @@ from model_tokenizer.tokenizer import Tokenizer
 from quantization import INT8_FORMAT, prepare_int8_model
 from safetensors import safe_open
 import torch
-from waltzer.config import Config
+from waltzer.config import ModelConfig
 from waltzer.model import DecodeCache, LanguageModel
 from waltzer.precision import autocast
 
@@ -100,7 +100,7 @@ def main() -> None:
 
     root = Path(__file__).resolve().parent
     manifest = json.loads((root / "config.json").read_text(encoding="utf-8"))
-    config = Config.from_mapping(manifest["model_settings"])
+    config = ModelConfig.from_mapping(manifest["model_settings"])
     tokenizer = Tokenizer.load(root / "tokenizer.json")
     prefix = tokenizer.encode(args.prompt)
     if not 0 < len(prefix) < config.context_length:

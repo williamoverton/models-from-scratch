@@ -8,9 +8,10 @@ import stat
 
 import torch
 
-from ._checkpoint_io import atomic_save
-from .config import Config
-from .model import LanguageModel
+from shared._checkpoint_io import atomic_save
+from shared.model import LanguageModel
+
+from .config import PretrainSettings
 from .pretrain_mix import MIX, SOURCES, current_cursor
 from .pretrain_packs import PackedBundle
 
@@ -19,6 +20,8 @@ BEST = "pretrain-best.pt"
 _FORMAT = "llm-from-scratch/tool-calling-pretrain"
 _VERSION = 1
 _OPTIMIZER = "fused-adamw"
+# Legacy combined-config field retained only in the v1 wire format.
+_V1_LEARNING_RATE = 0.001
 
 
 @dataclass
@@ -33,12 +36,21 @@ class Progress:
     last_loss: float = 0.0
 
 
-def make_metadata(config: Config, bundle: PackedBundle) -> dict:
+def make_metadata(config: PretrainSettings, bundle: PackedBundle) -> dict:
     """Bind model, data, and cursor settings to the current run."""
-    settings = asdict(config)
-    del settings["sample_temperature"]  # Preview-only; not part of the training state.
-    # Keep the on-disk name for the LR endpoint so saved runs resume unchanged.
-    settings["pretrain_token_budget"] = settings.pop("pretrain_decay_end_tokens")
+    settings = {
+        **asdict(config.model),
+        "batch_size": config.batch_size,
+        "seed": config.seed,
+        "learning_rate": _V1_LEARNING_RATE,
+        "pretrain_peak_lr": config.pretrain_peak_lr,
+        "pretrain_final_lr": config.pretrain_final_lr,
+        "pretrain_warmup_tokens": config.pretrain_warmup_tokens,
+        "eval_interval": config.eval_interval,
+        "eval_batches": config.eval_batches,
+        "checkpoint_interval": config.checkpoint_interval,
+        "pretrain_token_budget": config.pretrain_decay_end_tokens,
+    }
     metadata = {
         "format": _FORMAT,
         "version": _VERSION,
@@ -84,7 +96,7 @@ def _latest_metadata(saved: dict, bundle: PackedBundle) -> dict:
 
 def _check_layout(metadata: dict, bundle: PackedBundle) -> None:
     if metadata["settings"]["context_length"] != bundle.context_length:
-        raise ValueError("Cannot resume after changing Config.context_length.")
+        raise ValueError("Cannot resume after changing ModelConfig.context_length.")
     if metadata.get("discarded_targets_per_row") != (bundle.discarded_targets or None):
         raise ValueError("Cannot resume after changing the pretraining window layout.")
 

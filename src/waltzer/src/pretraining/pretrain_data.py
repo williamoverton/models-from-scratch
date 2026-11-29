@@ -25,8 +25,6 @@ from model_tokenizer.pretokenization import split_chunks
 import numpy as np
 import pyarrow.parquet as pq
 
-from .framing import _Control
-
 _MANIFEST_FORMAT = "tool-calling-pretrain-data"
 _MANIFEST_VERSION = 1
 _ROWS_PER_SHARD = 65_536
@@ -424,7 +422,7 @@ def prepare_pretraining(
         tokenizer = Tokenizer.load(frozen_tokenizer)
         if tokenizer.vocab_size > 2**16:
             raise ValueError("The tokenizer vocabulary is too large for uint16 pretraining data.")
-        eod = tokenizer.control_token_ids.get(_Control.END_OF_DOCUMENT)
+        eod = tokenizer.control_token_ids.get("<END_OF_DOCUMENT>")
         if eod is None:
             raise ValueError("The pretraining tokenizer must register <END_OF_DOCUMENT>.")
         with frozen_tokenizer.open("rb") as stream:

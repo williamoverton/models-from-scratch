@@ -6,21 +6,28 @@ import stat
 
 import torch
 
-from ._checkpoint_io import atomic_save
+from shared._checkpoint_io import atomic_save
+from shared.config import ModelConfig
+
 from .batching import TokenBatcher
-from .config import Config
+from .settings import ADAMW_OPTIONS, ToolSettings
 
 CHECKPOINT_NAME = "checkpoint.pt"
 _FORMAT = "llm-from-scratch/tool-calling-checkpoint"
-_VERSION = 2
+_VERSION = 3
 
 
-def resume_settings(settings: dict) -> dict:
-    """Keep tool-training settings that affect optimizer updates."""
+def _resume_settings(config: ModelConfig, settings: ToolSettings) -> dict:
+    """Bind the architecture and settings that affect optimizer updates."""
     return {
-        name: value for name, value in settings.items()
-        if name not in ("eval_interval", "eval_batches", "checkpoint_interval", "sample_temperature")
-        and not name.startswith("pretrain_")
+        "model": asdict(config),
+        "optimizer": {"name": "AdamW", **ADAMW_OPTIONS},
+        "precision": "cuda-fp16",
+        "schedule": "linear-warmup-then-constant",
+        "batch_size": settings.batch_size,
+        "seed": settings.seed,
+        "learning_rate": settings.learning_rate,
+        "warmup_steps": settings.warmup_steps,
     }
 
 
@@ -46,7 +53,8 @@ def _check_finite(state: dict) -> None:
             raise FloatingPointError(f"Non-finite checkpoint state: {', '.join(bad)}.")
 
 
-def read_checkpoint(path: Path, config: Config, manifest_digest: str) -> dict | None:
+def read_checkpoint(path: Path, config: ModelConfig, settings: ToolSettings,
+                    manifest_digest: str) -> dict | None:
     """Treat a missing file as fresh, never a present but unusable one."""
     try:
         try:
@@ -58,10 +66,10 @@ def read_checkpoint(path: Path, config: Config, manifest_digest: str) -> dict | 
         state = torch.load(path, map_location="cpu", weights_only=True)
         if (not isinstance(state, dict) or state.get("format") != _FORMAT
                 or type(state.get("version")) is not int or state["version"] != _VERSION):
-            raise ValueError("Unsupported checkpoint format; expected a CUDA FP16/Adam checkpoint.")
+            raise ValueError("Unsupported checkpoint format; expected a CUDA FP16/fused AdamW checkpoint.")
         if state["manifest_sha256"] != manifest_digest:
             raise ValueError("Prepared bundle differs from the one used by this checkpoint.")
-        expected = resume_settings(asdict(config))
+        expected = _resume_settings(config, settings)
         saved = state["settings"]
         if saved != expected:
             changed = sorted(key for key in saved.keys() | expected.keys()
@@ -70,13 +78,17 @@ def read_checkpoint(path: Path, config: Config, manifest_digest: str) -> dict | 
         step = state["step"]
         if type(step) is not int or step < 1:
             raise ValueError("Invalid completed step in checkpoint.")
+        groups = state["optimizer"]["param_groups"]
+        if (len(groups) != 1 or any(groups[0].get(key) != value for key, value in ADAMW_OPTIONS.items())
+                or groups[0].get("lr") != settings.learning_rate_for_update(step + 1)):
+            raise ValueError("Checkpoint optimizer state does not match the fused AdamW recipe.")
         _check_finite(state)
         return state
     except Exception as error:
         raise ValueError(f"Cannot resume {path}: {error} For a fresh start, use another --run-dir.") from error
 
 
-def restore_checkpoint(path: Path, state: dict, model: torch.nn.Module, optimizer: torch.optim.Adam,
+def restore_checkpoint(path: Path, state: dict, model: torch.nn.Module, optimizer: torch.optim.AdamW,
                        scaler: torch.amp.GradScaler, batcher: TokenBatcher, device: torch.device) -> None:
     """Restore update and RNG state before training can replace the checkpoint."""
     try:
@@ -91,15 +103,15 @@ def restore_checkpoint(path: Path, state: dict, model: torch.nn.Module, optimize
                          "For a fresh start, use another --run-dir.") from error
 
 
-def save_checkpoint(path: Path, model: torch.nn.Module, optimizer: torch.optim.Adam,
-                    scaler: torch.amp.GradScaler, batcher: TokenBatcher, config: Config,
-                    step: int, manifest_digest: str, device: torch.device) -> None:
+def save_checkpoint(path: Path, model: torch.nn.Module, optimizer: torch.optim.AdamW,
+                    scaler: torch.amp.GradScaler, batcher: TokenBatcher, config: ModelConfig,
+                    settings: ToolSettings, step: int, manifest_digest: str, device: torch.device) -> None:
     """Publish the latest completed state only after validation and a full write."""
     state = {
         "format": _FORMAT,
         "version": _VERSION,
         "step": step,
-        "settings": resume_settings(asdict(config)),
+        "settings": _resume_settings(config, settings),
         "manifest_sha256": manifest_digest,
         "model": model.state_dict(),
         "optimizer": optimizer.state_dict(),

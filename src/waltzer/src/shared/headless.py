@@ -1,4 +1,4 @@
-"""Run a tool-calling training worker without a terminal UI."""
+"""Run a Waltzer training worker without a terminal UI."""
 
 from contextlib import ExitStack, closing
 import logging

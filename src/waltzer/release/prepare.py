@@ -11,15 +11,15 @@ from tempfile import TemporaryDirectory
 
 import torch
 from model_tokenizer.tokenizer import Tokenizer
-from tool_calling.config import Config
-from tool_calling.model import LanguageModel
-from tool_calling.pretrain_mix import source_updates
+from pretraining.pretrain_mix import source_updates
+from shared.config import ModelConfig
+from shared.model import LanguageModel
 
 _RELEASE = Path(__file__).resolve().parent
 _ROOT = _RELEASE.parents[2]
 _DEFAULT_TOKENIZER = _ROOT / "trained-models/tokenizers/simple-wikipedia-comparison/8192.json"
 _CHECKPOINT_FORMAT = "llm-from-scratch/tool-calling-pretrain"
-_MODEL_SOURCE = _RELEASE.parent / "src/tool_calling"
+_MODEL_SOURCE = _RELEASE.parent / "src/shared"
 _TOKENIZER_SOURCE = _ROOT / "libs/model-tokenizer/src/model_tokenizer"
 
 
@@ -56,7 +56,7 @@ def _validate_checkpoint(checkpoint: dict, release: dict) -> None:
             raise ValueError(f"Checkpoint setting {name} differs from the release config.")
 
     with torch.device("meta"):
-        reference = LanguageModel(release["vocab_size"], Config.from_mapping(frozen))
+        reference = LanguageModel(release["vocab_size"], ModelConfig.from_mapping(frozen))
     if sum(parameter.numel() for parameter in reference.parameters()) != release["parameter_count"]:
         raise ValueError("Canonical model parameter count differs from the release config.")
 
@@ -159,7 +159,7 @@ def _prepare(checkpoint_path: Path, tokenizer: Path, output: Path, *, include_we
                 weights = quantize_weights(weights)
                 # Check that the release loader can assign every exported tensor.
                 with torch.device("meta"):
-                    reference = LanguageModel(release["vocab_size"], Config.from_mapping(release["model_settings"]))
+                    reference = LanguageModel(release["vocab_size"], ModelConfig.from_mapping(release["model_settings"]))
                     prepare_int8_model(reference)
                 reference.load_state_dict(weights, assign=True)
                 save_file(weights, str(staging / "model.safetensors"), metadata={"weight_format": INT8_FORMAT})

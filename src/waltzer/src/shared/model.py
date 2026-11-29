@@ -8,7 +8,7 @@ from torch import nn
 from torch.nn import functional as F
 from flash_attn import flash_attn_func
 
-from .config import BlockSpec, Config, Loop
+from .config import BlockSpec, Loop, ModelConfig
 
 
 @dataclass(slots=True)
@@ -114,7 +114,7 @@ class DecodeCache:
 class InputEmbeddings(nn.Module):
     """Add learned token and absolute position vectors."""
 
-    def __init__(self, vocab_size: int, config: Config):
+    def __init__(self, vocab_size: int, config: ModelConfig):
         super().__init__()
         self.context_length = config.context_length
         self.token_embedding = nn.Embedding(vocab_size, config.embedding_dim)
@@ -131,7 +131,7 @@ class InputEmbeddings(nn.Module):
 class CausalAttentionHead(nn.Module):
     """Project the full embedding into independent query, key, and value vectors."""
 
-    def __init__(self, config: Config):
+    def __init__(self, config: ModelConfig):
         super().__init__()
         dim = config.embedding_dim
         head_dim = dim // config.num_heads
@@ -146,7 +146,7 @@ class CausalAttentionHead(nn.Module):
 class MultiHeadAttention(nn.Module):
     """Mix causal attention heads, with optional local windows and token-wise gates."""
 
-    def __init__(self, config: Config, window: int | None = None):
+    def __init__(self, config: ModelConfig, window: int | None = None):
         super().__init__()
         self.window = window
         self.context_length = config.context_length
@@ -212,7 +212,7 @@ class MultiHeadAttention(nn.Module):
 class GatedShortConvolution(nn.Module):
     """Mix recent tokens with a depthwise convolution and two learned gates."""
 
-    def __init__(self, config: Config):
+    def __init__(self, config: ModelConfig):
         super().__init__()
         dim = config.embedding_dim
         self.kernel_size = config.conv_kernel_size
@@ -242,7 +242,7 @@ class GatedShortConvolution(nn.Module):
 class SwiGLUFeedForward(nn.Module):
     """Gate features with a separate SiLU projection at each position."""
 
-    def __init__(self, config: Config):
+    def __init__(self, config: ModelConfig):
         super().__init__()
         self.gate_projection = nn.Linear(config.embedding_dim, config.feed_forward_dim)
         self.value_projection = nn.Linear(config.embedding_dim, config.feed_forward_dim)
@@ -263,7 +263,7 @@ class SwiGLUFeedForward(nn.Module):
 class TransformerBlock(nn.Module):
     """Apply separately normalized token mixing and feed-forward residual branches."""
 
-    def __init__(self, config: Config, spec: BlockSpec):
+    def __init__(self, config: ModelConfig, spec: BlockSpec):
         super().__init__()
         self.attention_norm = nn.RMSNorm(config.embedding_dim, eps=1e-5)
         self.post_mixer_norm = nn.RMSNorm(config.embedding_dim, eps=1e-5)
@@ -308,7 +308,7 @@ class L2NormBlock(nn.Module):
         return F.normalize(vectors, dim=-1, eps=1e-6)
 
 
-def _build_block(config: Config, spec: BlockSpec) -> nn.Module:
+def _build_block(config: ModelConfig, spec: BlockSpec) -> nn.Module:
     """Build a non-loop block for either the outer stack or a shared core."""
     if spec == "l2-norm":
         return L2NormBlock()
@@ -327,7 +327,7 @@ def _apply_cached_block(
 class LoopBlock(nn.Module):
     """Refine a fixed input with repeated passes through one learned core."""
 
-    def __init__(self, config: Config, spec: Loop):
+    def __init__(self, config: ModelConfig, spec: Loop):
         super().__init__()
         self.core = nn.Sequential(*(_build_block(config, block) for block in spec.blocks))
         self.passes = spec.passes
@@ -356,7 +356,7 @@ class LoopBlock(nn.Module):
 class LanguageModel(nn.Module):
     """Predict next-token logits from a batch of causal token sequences."""
 
-    def __init__(self, vocab_size: int, config: Config):
+    def __init__(self, vocab_size: int, config: ModelConfig):
         super().__init__()
         if not config.num_heads or config.embedding_dim % config.num_heads != 0:
             raise ValueError("Embedding width must be divisible by the head count.")

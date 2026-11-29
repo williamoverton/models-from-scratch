@@ -123,7 +123,7 @@ uv run --locked waltzer pretrain
 ```
 
 Run from the workspace root. `PretrainConfig` in
-[`config.py`](src/tool_calling/config.py) selects the prepared bundles
+[`pretraining/config.py`](src/pretraining/config.py) selects the prepared bundles
 (`data_dir`, `fineweb_dir`, `fineweb_edu_dir`, `arxiv_dir`, `youtube_dir`,
 `primeintellect_math_dir`, and `swallow_math_dir`),
 the run directory, and launch behavior.
@@ -133,9 +133,10 @@ Pretraining captures the fixed-shape forward, loss, and scaled backward pass
 once per worker. Optimizer updates, loss scale updates, and overflow retries
 remain outside the CUDA Graph.
 
-`Config.context_length` in [`config.py`](src/tool_calling/config.py) controls
-the model context. The default bundle stores 1,024-token windows (1,025 IDs
-for shifted inputs and targets). Set the model context lower to reuse the same
+`PretrainSettings.model` selects the architecture for pretraining. Its
+`ModelConfig.context_length` sets the model's input limit. The default bundle
+stores 1,024-token windows (1,025 IDs for shifted inputs and targets). Set the
+model context lower to reuse the same
 bundle as complete, non-overlapping windows. A 1,024-token row supplies one
 window at 800 (the last 224 targets are unused), two at 512, or four at 256.
 To train with a context longer than the stored windows, select or prepare a
@@ -170,7 +171,7 @@ or while idle. Enter seconds (try `0.5`), press **Enter** to apply, or **Esc**
 to cancel. Enter `0` to turn it off. Changes take effect without restarting,
 including during an existing delay, and last until you close the dashboard.
 
-`PretrainConfig.step_delay_seconds` in [`config.py`](src/tool_calling/config.py)
+`PretrainConfig.step_delay_seconds` in [`pretraining/config.py`](src/pretraining/config.py)
 sets the initial dashboard value and the headless delay. The default is `0.0`.
 
 The worker idles after each completed optimizer update. Each forward-only
@@ -202,7 +203,7 @@ Validation reports each source separately and weights the combined loss by
 the same mix.
 Training runs until you stop it. The learning rate
 warms up over 4M target tokens to `3e-4`, then decays to `3e-5` at
-`Config.pretrain_decay_end_tokens` (200M by default) and stays there. Only
+`PretrainSettings.pretrain_decay_end_tokens` (200M by default) and stays there. Only
 completed updates advance the schedule. Validation and checkpointing remain
 periodic, and stopping saves the latest completed update.
 
@@ -242,11 +243,10 @@ without starting training or writing a checkpoint.
 Edits last for the dashboard session. `PretrainConfig.sample_prompt` sets the initial
 prompt and the headless prompt, without affecting checkpoint compatibility.
 
-Set `Config.sample_temperature` in [`config.py`](src/tool_calling/config.py)
-to change how much the generated previews vary in both `pretrain` and `train`.
-The default is `0.95`; lower values favor more likely tokens. Use a finite,
-positive value and relaunch to apply it. The setting does not affect training
-updates or checkpoint compatibility.
+Set `PretrainSettings.sample_temperature` for pretraining or
+`ToolSettings.sample_temperature` for tool fine-tuning. The default is
+`0.95`; lower values favor more likely tokens. Preview temperature does not
+affect weight updates.
 
 ## Training logs
 
@@ -327,9 +327,12 @@ uv run --locked waltzer train \
 
 Press **S** to start or resume. Training runs until you press **X** to stop or
 **Q** to stop and quit. The dashboard shows completed steps without a total.
-Training requires CUDA and uses Adam with FP16 mixed precision. Eligible
-operations use FP16; model weights and Adam state stay FP32. Gradient scaling
-skips overflowing updates without advancing the step count.
+Tool fine-tuning uses fused AdamW, batch size 6, and CUDA FP16 autocast with
+gradient scaling. The learning rate warms up linearly to `3e-5` on completed
+update 200 and then holds. Overflow skips don't advance the schedule. Fresh
+runs report held-out loss and tool-choice accuracy at step 0 before updating
+any weights. Tune the recipe in [`tool_calling/settings.py`](src/tool_calling/settings.py)
+without changing pretraining settings.
 
 The panel below loss shows a fixed prompt after the first completed step of
 each session and every 500 steps. **Generated tool call** is the model's proposal.
@@ -340,7 +343,7 @@ visible when progress metrics update or training stops.
 
 `training.log` and `checkpoint.pt` live in the run directory. The trainer
 checkpoints periodically and saves the latest completed step on Stop or Quit.
-A new run loads base weights and starts with fresh Adam state.
+A new run loads base weights and starts with fresh AdamW state.
 Use the same base bundle, data directory, and run directory to resume an
 existing fine-tune. Incompatible checkpoints are never overwritten.
 
@@ -356,8 +359,9 @@ reports the same score on held-out prompts that offered at least two tools.
 
 ### Block schedule
 
-Edit `Config.block_schedule` in [`config.py`](src/tool_calling/config.py) to
-change the block order. The default is:
+`ModelConfig.block_schedule` in [`shared/config.py`](src/shared/config.py)
+defines the default architecture for pretraining. Tool fine-tuning reads the
+architecture from the selected base release. The default block order is:
 
 | Stage | Block order |
 | --- | --- |
@@ -382,7 +386,7 @@ Use `"l2-norm"` anywhere in the outer stack or inside a `Loop` to normalize
 each token's hidden vector to unit L2 norm. It follows the residual stream
 dtype and has no learned parameters or feed-forward network. Loops do not nest.
 
-`Config.swiglu_product_limit` clamps the signed SwiGLU product before its
+`ModelConfig.swiglu_product_limit` clamps the signed SwiGLU product before its
 down-projection in every block, including every shared-core pass. The default
 is `2048.0`; `None` disables it. The clamp leaves in-range products unchanged
 and cannot repair NaNs produced earlier. Under training autocast, the SwiGLU

@@ -8,9 +8,11 @@ import torch
 from torch.nn import functional as F
 from torch.nn.utils.rnn import pad_sequence
 
+from shared.config import ModelConfig
+from shared.precision import autocast
+
 from .batching import IGNORE_TARGET, Record, pack_batch
-from .config import Config
-from .precision import autocast
+from .settings import ToolSettings
 
 
 def token_losses(logits: torch.Tensor, targets: torch.Tensor, reduction: str) -> torch.Tensor:
@@ -82,9 +84,11 @@ def _reference(record: Record, tool: int, call: int, terminators: set[int], toke
 class Validation:
     """Compute diagnostics on fixed sets from the bound validation split."""
 
-    def __init__(self, records: list[Record], tokenizer: Tokenizer, config: Config, stop_event: Event):
+    def __init__(self, records: list[Record], tokenizer: Tokenizer, config: ModelConfig,
+                 settings: ToolSettings, stop_event: Event):
         self.tokenizer = tokenizer
-        self.config = config
+        self.batch_size = settings.batch_size
+        self.context_length = config.context_length
         control = tokenizer.control_token_ids
         tool_id = control["<TOOL>"]
         self.call_id = control["<TOOL_CALL>"]
@@ -98,20 +102,20 @@ class Validation:
             reference = _reference(record, tool_id, self.call_id, self.terminators, tokenizer)
             if reference is not None:
                 references[record.schema_id].append(reference)
-        self.records = _balanced_sample(groups, config.eval_batches * config.batch_size)
+        self.records = _balanced_sample(groups, settings.eval_batches * self.batch_size)
         self.references = [reference for schema in sorted(references)
                            for reference in _evenly_spaced(references[schema], min(5, len(references[schema])))]
 
     def _tool_name_accuracy(self, model, device, stop_event):
         correct = multi_correct = 0
         multi_evaluated = sum(multiple for _, _, multiple in self.references)
-        for offset in range(0, len(self.references), self.config.batch_size):
+        for offset in range(0, len(self.references), self.batch_size):
             active = [(prefix.copy(), expected, b"", False, multiple)
-                      for prefix, expected, multiple in self.references[offset:offset + self.config.batch_size]]
+                      for prefix, expected, multiple in self.references[offset:offset + self.batch_size]]
             while active:
                 if stop_event.is_set():
                     return None
-                active = [item for item in active if len(item[0]) <= self.config.context_length]
+                active = [item for item in active if len(item[0]) <= self.context_length]
                 if not active:
                     break
                 lengths = torch.tensor([len(item[0]) for item in active], device=device)
@@ -148,10 +152,10 @@ class Validation:
         try:
             stages = defaultdict(lambda: [0.0, 0])
             schemas = defaultdict(lambda: [0.0, 0, 0])
-            for offset in range(0, len(self.records), self.config.batch_size):
+            for offset in range(0, len(self.records), self.batch_size):
                 if stop_event.is_set():
                     return None
-                records = self.records[offset:offset + self.config.batch_size]
+                records = self.records[offset:offset + self.batch_size]
                 inputs, targets = pack_batch(records, device)
                 with autocast():
                     losses = token_losses(model(inputs), targets, "none").reshape_as(targets)
