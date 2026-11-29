@@ -22,5 +22,10 @@ Read [README.md](README.md) for the callback and dashboard mode contract.
 - Keep metric history run-local and independent of model checkpoint formats.
   Only a worker's `TrainingStarted` event establishes the restored step; do
   not infer it from logs or the first metric report.
+- Keep **Loss** the default tab for `loss` and `validation loss`. Discover
+  **Loss By Dataset** curves from finite metrics matching `validation ?* loss`,
+  using the same glob for live reports and SQLite history. Show an empty
+  state when none match. Load persisted curves on open and reload after
+  reconciling `TrainingStarted`; clear transient curves on Start.
 - Rotate file logs through `SegmentLogHandler` at training start, not at
   stop, dashboard mount, or a size threshold. Use one writer per path.

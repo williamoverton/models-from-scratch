@@ -29,6 +29,22 @@ Screen {
     height: 100%;
 }
 
+#dataset-loss-empty {
+    height: auto;
+    color: $text-muted;
+}
+
+#dataset-loss-charts {
+    height: auto;
+    grid-size: 2;
+    grid-rows: 14;
+}
+
+#dataset-loss-charts PlotextPlot {
+    width: 100%;
+    height: 100%;
+}
+
 #text-generation {
     text-wrap: wrap;
     text-overflow: fold;

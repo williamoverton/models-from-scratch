@@ -51,6 +51,20 @@ class MetricsHistory:
             "SELECT step, value FROM metrics WHERE name = ? ORDER BY step", (name,)
         ))
 
+    def series_matching(self, pattern: str) -> dict[str, dict[int, float]]:
+        """Read series matching a SQLite GLOB, ordered by name and step."""
+        series: dict[str, dict[int, float]] = {}
+        cursor = self._connection.execute("""
+            SELECT name, step, value FROM metrics WHERE name GLOB ?
+            ORDER BY name, step
+        """, (pattern,))
+        for name, step, value in cursor:
+            points = series.get(name)
+            if points is None:
+                points = series[name] = {}
+            points[step] = value
+        return series
+
     def close(self) -> None:
         """Release the database connection."""
         self._connection.close()

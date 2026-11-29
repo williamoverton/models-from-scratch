@@ -3,6 +3,7 @@ import os
 import sys
 import termios
 from collections.abc import Callable
+from fnmatch import fnmatchcase
 from math import isfinite
 from pathlib import Path
 from threading import Event
@@ -10,7 +11,7 @@ from typing import Literal
 
 from textual import constants, work
 from textual.app import App, ComposeResult
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.worker import WorkerCancelled, get_current_worker
 from textual.widgets import (
@@ -34,6 +35,7 @@ _LOSS_CHARTS = (
     ("loss", "training-loss", "Training loss"),
     ("validation loss", "validation-loss", "Validation loss"),
 )
+_DATASET_LOSS_PATTERN = "validation ?* loss"
 
 
 class _PromptEditor(ModalScreen[str | None]):
@@ -145,6 +147,7 @@ class TrainingApp(App):
         self.step_delay_seconds = step_delay_seconds
         self.history_path = history_path
         self.metrics_history: MetricsHistory | None = None
+        self._dataset_loss_charts: dict[str, PlotextPlot] = {}
 
         # Leave the previous segment untouched until training starts.
         self.file_logger = logging.Logger("model_training", level=logging.INFO)
@@ -196,11 +199,14 @@ class TrainingApp(App):
             yield ImageGenerationPanel(id="image-generation", classes="panel")
         with VerticalScroll(id="dashboard"):
             yield Static("Idle — press S to train.", id="status")
-            with TabbedContent():
-                with TabPane("Loss"):
+            with TabbedContent(initial="global-loss"):
+                with TabPane("Loss", id="global-loss"):
                     with Horizontal(id="loss-charts"):
                         for _, chart_id, _ in _LOSS_CHARTS:
                             yield PlotextPlot(id=chart_id)
+                with TabPane("Loss By Dataset"):
+                    yield Static("Waiting for per-dataset validation losses.", id="dataset-loss-empty")
+                    yield Grid(id="dataset-loss-charts")
             if self.preview_mode == "text":
                 yield TextGenerationPanel(
                     id="text-generation", classes="panel", markup=False
@@ -421,27 +427,56 @@ class TrainingApp(App):
             value = progress.metrics.get(metric)
             if value is not None and isfinite(value):
                 self.loss_history[metric][progress.step] = value
-                self._draw_loss_chart(metric, chart_id)
+                chart = self.query_one(f"#{chart_id}", PlotextPlot)
+                self._draw_loss_chart(chart, self.loss_history[metric])
+        for metric, value in progress.metrics.items():
+            if fnmatchcase(metric, _DATASET_LOSS_PATTERN) and isfinite(value):
+                history = self.loss_history.setdefault(metric, {})
+                history[progress.step] = value
+                self._draw_loss_chart(self._dataset_loss_chart(metric), history)
         self.write_log(
             f"Step {progress.step}: "
             + ", ".join(f"{name}={value:.6g}" for name, value in progress.metrics.items())
         )
 
     def _reload_loss_history(self) -> None:
-        """Rebuild both charts from the saved history, or clear transient charts."""
+        """Restore saved curves and drop dataset charts with no surviving points."""
         self.loss_history: dict[str, dict[int, float]] = {}
         for metric, chart_id, _ in _LOSS_CHARTS:
-            self.loss_history[metric] = (
-                self.metrics_history.series(metric) if self.metrics_history is not None else {}
-            )
-            self._draw_loss_chart(metric, chart_id)
+            history = self.metrics_history.series(metric) if self.metrics_history is not None else {}
+            self.loss_history[metric] = history
+            self._draw_loss_chart(self.query_one(f"#{chart_id}", PlotextPlot), history)
 
-    def _draw_loss_chart(self, metric: str, chart_id: str) -> None:
+        datasets = (
+            self.metrics_history.series_matching(_DATASET_LOSS_PATTERN)
+            if self.metrics_history is not None else {}
+        )
+        for metric in self._dataset_loss_charts.keys() - datasets.keys():
+            self._dataset_loss_charts.pop(metric).remove()
+        self.query_one("#dataset-loss-empty", Static).display = not datasets
+        self.loss_history.update(datasets)
+        for metric, history in datasets.items():
+            self._draw_loss_chart(self._dataset_loss_chart(metric), history)
+
+    def _dataset_loss_chart(self, metric: str) -> PlotextPlot:
+        """Mount one chart on the first report for a dataset."""
+        chart = self._dataset_loss_charts.get(metric)
+        if chart is None:
+            name = metric.removeprefix("validation ").removesuffix(" loss")
+            chart = PlotextPlot()
+            chart.plt.title(name.replace("_", " "))
+            chart.plt.xlabel("Update")
+            self.query_one("#dataset-loss-empty", Static).display = False
+            self.query_one("#dataset-loss-charts", Grid).mount(chart)
+            self._dataset_loss_charts[metric] = chart
+        return chart
+
+    @staticmethod
+    def _draw_loss_chart(chart: PlotextPlot, history: dict[int, float]) -> None:
         """Redraw one loss series against actual completed updates."""
-        chart = self.query_one(f"#{chart_id}", PlotextPlot)
         plot = chart.plt
         plot.clear_data()
-        history = self.loss_history[metric]
+        # Validation is sparse; never insert points for steps without a report.
         if history:
             draw = plot.scatter if len(history) == 1 else plot.plot
             draw(list(history), list(history.values()))

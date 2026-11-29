@@ -55,15 +55,18 @@ Use one writer per log path.
 
 Report `TrainingProgress` snapshots from the worker. `step` counts completed
 parameter updates; use `total_steps=None` when the run has no fixed length.
-Each report owns a fresh metrics dictionary. The **Loss** tab plots `loss`
-and `validation loss` side by side against completed updates using
-`textual-plotext`. The validation chart only adds points when validation is
-reported; other metrics remain in the training log. Do not mutate published
-dictionaries or Pillow images.
+Each report owns a fresh metrics dictionary. The default **Loss** tab plots
+`loss` and `validation loss` side by side against completed updates using
+`textual-plotext`. The **Loss By Dataset** tab plots a separate curve against
+completed updates for each finite `validation <dataset> loss` metric, where
+`<dataset>` is nonempty. It shows an empty state if none have been reported.
+Each curve gains points only when its metric is reported; metrics that are not
+charted remain in the training log. Do not mutate published dictionaries or
+Pillow images.
 
 For a resumable run, give `TrainingApp` a `history_path` alongside its
-checkpoint. The dashboard loads the saved loss curves on open. The training
-worker must publish `TrainingStarted(step)` after loading its checkpoint
+checkpoint. The dashboard loads the saved curves for both loss tabs on open.
+The training worker must publish `TrainingStarted(step)` after loading its checkpoint
 (or `TrainingStarted(0)` for a fresh model), before publishing any metrics.
 That event discards points beyond the restored step, so a resumed run does
 not graph work lost since its last checkpoint.
@@ -73,7 +76,7 @@ value)`. A new value for the same metric and step replaces the old value;
 metrics absent from a report are unchanged. Headless runners can use the
 same store so their reports appear in the dashboard later. History starts
 with reports made while persistence is enabled; existing text logs are not
-imported. Launchers without `history_path` keep transient, per-start charts.
+imported. Launchers without `history_path` clear both loss tabs' curves on Start.
 
 An optional `preview` carries display-ready data matching the launcher's mode:
 `ImageGenerationPreview` for images, or `TextGenerationPreview` for text. The
