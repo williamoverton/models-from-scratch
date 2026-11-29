@@ -46,7 +46,7 @@ def _sample_tokens(model, prefix: list[int], terminators: set[int], config: Conf
         if stop_event.is_set():
             return None
         with autocast():
-            logits = model(ids[:, :position])[:, -1, :].float()
+            logits = model(ids[:, :position], last_token_only=True).float()
         if not torch.isfinite(logits).all().item():
             raise FloatingPointError("Non-finite logits while generating the fixed examples.")
         probabilities = torch.softmax(logits / config.sample_temperature, dim=-1)

@@ -16,7 +16,7 @@
   The pretraining dashboard supplies a session-local delay to the worker; live edits never rewrite `config.py` or checkpoints.
 - Keep window sizes and shared loops inline in `Config.block_schedule`. A `Loop` contains ordinary block specs, never other loops. Tool training requires an identical schedule on resume; pretraining accepts changes with matching parameter names and shapes while preserving the bundle, batch size, and seed.
 - Use sandwich RMSNorm around the mixer and feed-forward branches: normalize branch inputs and updates, not the residual addition. Keep full backpropagation through shared-core passes.
-- Use `"l2-norm"` for standalone, parameter-free per-token L2 normalization in a schedule. It computes in FP32 and preserves the input dtype.
+- Use `"l2-norm"` for standalone, parameter-free per-token L2 normalization in a schedule. It follows the residual stream dtype.
 - Use the pinned Turing FlashAttention fork for FP16 local attention and causal SDPA for global attention. Do not retain FlexAttention or a dense local-mask fallback. Keep the prebuilt wheel in the ignored workspace `.wheels/` directory and rebuild it if the pinned PyTorch ABI changes.
 - Training is CUDA-only with FP16 autocast and gradient scaling. Pretraining uses fused AdamW; tool training uses Adam. Stop and Quit must preserve the latest completed state without publishing a partially generated preview.
 - Pretraining and tool training run without a step ceiling. Pretraining holds its final learning rate after the decay endpoint; skipped updates do not advance the schedule. Keep periodic saves and previews independent of cooperative Stop and Quit.
@@ -26,4 +26,6 @@
 - Pretraining samples use the verified bundle tokenizer and the same sampler as tool previews. Keep the preview prompt out of checkpoint settings and publish previews independently of training metrics.
 - Interactive pretraining requests use live weights only at completed updates, or load the latest checkpoint for display-only sampling while idle.
 - Keep the Waltzer release architecture and tokenizer identity frozen in `release/config.json`. Assemble byte-for-byte copies of the canonical model and tokenizer code in an ignored release output; don't maintain duplicate implementations. Export a selected checkpoint explicitly and keep its stats out of the source model card.
+- Keep local FP16 exports separate from the default FP32 export. Run the FP16 bundle without autocast and keep token sampling in FP32; preserve the FP32 residual stream under training autocast.
+- Keep the PyTorch decode cache per sequence and per block application, including each pass of the shared loop. The local FP16 generator uses CUDA Graph replay after prefill; other generators do not use this cache.
 - Keep the README current with launch, preparation, and recovery commands. Follow the root policy on explicit test and smoke-run authorization.

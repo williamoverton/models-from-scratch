@@ -41,6 +41,52 @@ card. The assembler copies the exact tokenizer and inference source; it
 does not mutate the training run or upload anything. Publish the completed
 output directory, not the source `release/` directory.
 
+To make a local INT8 comparison bundle, add `--int8` alongside
+`--include-weights` and use a separate output directory. It stores matrix and
+convolution weights as signed INT8 with one scale per output row. The same
+generation command loads either bundle. INT8 reduces weight storage but
+dequantizes one layer at a time for CUDA inference; it does not use INT8
+compute kernels.
+
+To export for local CUDA FP16 inference, add `--fp16` alongside
+`--include-weights` and use a separate output directory. `generate.py` loads
+the FP16 weights directly and runs without autocast. It processes the prompt
+once, then decodes one token at a time using attention and convolution state.
+Sampling still uses FP32. The default FP32 export still recomputes the prefix.
+The FP16 generator uses CUDA Graph replay for the single-token model forward.
+Prompt prefill, sampling, and streaming stay outside the graph. The stderr
+throughput includes the one-time warm-up and capture cost.
+
+For browser inference, `release/export_onnx.py` turns a local FP32 release
+bundle into an ONNX graph and the matching tokenizer assets. Install `onnx`
+and `onnxruntime` for export and numerical verification:
+
+```sh
+uv run --locked --with onnx --with onnxruntime python src/waltzer/release/export_onnx.py \
+  trained-models/releases/waltzer-40m-base-local \
+  trained-models/releases/waltzer-40m-base-browser --verify
+```
+
+The ONNX graph stores weights in FP16 and computes in FP32. It returns only
+the last position's logits plus attention keys and values and short-convolution
+state. The browser feeds the whole prompt once, then passes one token and the
+previous state per step. This does not change the safetensors release or trainer.
+The browser still enforces the 800-token context.
+`--verify` checks ONNX prefill and incremental logits against full-prefix PyTorch.
+When refreshing a demo, replace `model.onnx` and `model.json` together.
+
+To refresh the model card's validation chart, render the main run through a
+logged validation update (ideally at or before the selected release checkpoint):
+
+```sh
+python src/waltzer/release/plot_validation.py \
+  trained-models/tool-calling/runs/pretrain-wiki-qa-8k-2loops \
+  --through-step 1365800 > src/waltzer/release/validation-loss.svg
+```
+
+The chart reads the SQLite metrics and rotated training logs without changing
+the run. Its dataset markers are specific to the main run.
+
 ## Pretrain on text
 
 Prepare a frozen local bundle once. The ZIM reader needs `libzim` only during

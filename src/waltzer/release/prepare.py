@@ -155,14 +155,15 @@ def _require_new_output(output: Path) -> None:
         raise FileExistsError(f"Output already exists: {output}")
 
 
-def _prepare(checkpoint_path: Path, tokenizer: Path, output: Path, *, include_weights: bool) -> None:
+def _prepare(checkpoint_path: Path, tokenizer: Path, output: Path, *, include_weights: bool,
+             int8: bool, fp16: bool) -> None:
     """Publish complete output only after validation and optional weight export."""
     _require_new_output(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent, prefix=f".{output.name}-") as temporary:
         staging = Path(temporary) / "release"
         staging.mkdir()
-        for name in ("README.md", "config.json", "generate.py"):
+        for name in ("README.md", "config.json", "generate.py", "quantization.py", "validation-loss.svg"):
             copyfile(_RELEASE / name, staging / name)
         release = json.loads((staging / "config.json").read_text(encoding="utf-8"))
         staged_tokenizer = staging / "tokenizer.json"
@@ -186,11 +187,33 @@ def _prepare(checkpoint_path: Path, tokenizer: Path, output: Path, *, include_we
         if include_weights:
             from safetensors.torch import save_file
 
+            weights = checkpoint["model"]
+            if int8:
+                from quantization import INT8_FORMAT, prepare_int8_model, quantize_weights
+
+                weights = quantize_weights(weights)
+                # Check that the release loader can assign every exported tensor.
+                with torch.device("meta"):
+                    reference = LanguageModel(release["vocab_size"], _model_config(release["model_settings"]))
+                    prepare_int8_model(reference)
+                reference.load_state_dict(weights, assign=True)
+                save_file(weights, str(staging / "model.safetensors"), metadata={"weight_format": INT8_FORMAT})
+            else:
+                if fp16:
+                    weights = {name: tensor.to(torch.float16) for name, tensor in weights.items()}
+                save_file({name: tensor.contiguous() for name, tensor in weights.items()},
+                          str(staging / "model.safetensors"))
             notes = _checkpoint_notes(checkpoint)
-            save_file({name: tensor.contiguous() for name, tensor in checkpoint["model"].items()},
-                      str(staging / "model.safetensors"))
             with (staging / "README.md").open("a", encoding="utf-8") as readme:
                 readme.write(notes)
+                if int8:
+                    readme.write("\nThis local variant stores matrix and convolution weights as row-wise INT8. "
+                                 "Layers dequantize weights on demand; this is not an integer-kernel runtime. "
+                                 "The loss above, if present, is for the source FP32 checkpoint.\n")
+                if fp16:
+                    readme.write("\nThis local variant stores weights and runs the model in FP16; "
+                                 "sampling uses FP32. The loss above, if present, "
+                                 "is for the source FP32 checkpoint.\n")
         _require_new_output(output)
         staging.rename(output)
 
@@ -202,9 +225,15 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True, help="new release directory")
     parser.add_argument("--tokenizer", type=Path, default=_DEFAULT_TOKENIZER, help="override the source tokenizer JSON")
     parser.add_argument("--include-weights", action="store_true", help="export weights and record checkpoint statistics")
+    weight_format = parser.add_mutually_exclusive_group()
+    weight_format.add_argument("--int8", action="store_true", help="store matrix and convolution weights as row-wise INT8")
+    weight_format.add_argument("--fp16", action="store_true", help="store FP16 weights and run inference in FP16")
     args = parser.parse_args()
+    if (args.int8 or args.fp16) and not args.include_weights:
+        parser.error("--int8 and --fp16 require --include-weights")
     try:
-        _prepare(args.checkpoint, args.tokenizer, args.output, include_weights=args.include_weights)
+        _prepare(args.checkpoint, args.tokenizer, args.output, include_weights=args.include_weights,
+                 int8=args.int8, fp16=args.fp16)
     except (OSError, RuntimeError, TypeError, ValueError, UnpicklingError) as error:
         parser.exit(1, f"Could not prepare release: {error}\n")
 
