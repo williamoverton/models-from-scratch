@@ -1,0 +1,7 @@
+# Tool calling: split Wikipedia’s pretraining share with FineWeb-Edu
+
+Split Wikipedia’s 30.0% share from the [SwallowMath mix decision](2026-11-27-tool-calling-swallow-math-mix.md) evenly with FineWeb-Edu to reduce exposure to unusual Wikipedia formatting without dropping Wikipedia. Keep every other share unchanged. Each 1,000-update cycle draws 150 from Wikipedia, 150 from FineWeb-Edu, 287 from regular FineWeb, 165 from arXiv, 146 from YouTube Commons, 61 from SwallowMath, 36 from Stack Exchange Q&A, and 5 from PrimeIntellect Math. Report FineWeb-Edu validation loss separately and weight it at 15% in the combined loss.
+
+Use the [pinned FineWeb-Edu revision](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu/tree/87f09149ef4734204d70ed1d046ddc9ca3f2b8f9) packed into `/mnt/StorageBox/datasets/pretrain-fineweb-edu-8k-ctx1024`, selected by `PretrainConfig.fineweb_edu_dir`. It uses the existing 8K tokenizer and 1,024-token windows. No deduplication was done between FineWeb-Edu and regular FineWeb, so overlapping text can be sampled from both.
+
+Allow resume from the SwallowMath mix and earlier supported mixes. Preserve the optimizer, scaler, RNG state, completed step, learning-rate position, and existing cursors for unchanged sources, including Wikipedia and regular FineWeb. Start FineWeb-Edu and any other newly added source at the first batch. Reset the best weighted validation loss because the mix changed.
