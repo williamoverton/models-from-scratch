@@ -1,5 +1,6 @@
 ---
 library_name: pytorch
+license: cc0-1.0
 datasets:
 - rmokady/SDIP_dog
 tags:
@@ -10,31 +11,40 @@ tags:
 
 # Doggie Diffusion
 
-Doggie Diffusion is a pixel-space diffusion model trained from scratch on a single NVIDIA RTX 2080. It generates 64×64 RGB dog images from noise. It takes a random seed, not a text prompt.
+I wanted to find out how good an image generator could get if I trained it from scratch on a single older consumer GPU. I used an NVIDIA RTX 2080 and gave the model one job: turn seeded noise into a 64×64 RGB image of a dog. No text prompts.
 
-[Read the portfolio write-up and try the browser demo](https://overton.engineering/projects/doggie-diffusion) · [View the PyTorch source](https://github.com/williamoverton/models-from-scratch/tree/master/src/doggie-diffusion)
+[More information and DEMO available here](https://overton.engineering/projects/doggie-diffusion)
 
 ## Samples
 
-These are the 100 generations (seeds 0–99) from the portfolio post, made with the dense-skip model's exponential moving average (EMA) weights at training step **50,014**. The article also uses this [poster image](https://overton.engineering/projects/doggie-diffusion/seed-example.webp) for its denoising video.
+The grid shows seeds 0–99, all drawn from the same checkpoint. I used the exponential moving average (EMA) of the dense-skip U-Net's weights at step **50,014**, which is also the checkpoint I exported to ONNX for the browser demo. Some dogs come out sharp enough to see where they're looking. Others are a blur.
 
 ![Gallery of 100 generated dog images from seeds 0–99](https://overton.engineering/projects/doggie-diffusion/seeds-0-99.webp)
 
+You can also see the [dog from the denoising video](https://overton.engineering/projects/doggie-diffusion/seed-example.webp).
+
 ## Generate with PyTorch
 
-`model.safetensors` contains the EMA weights from that checkpoint at their original precision. It does not include optimizer or training state. The browser demo uses a separate ONNX export from the same checkpoint.
+`model.safetensors` holds the original-precision EMA weights for inference.
+The optimizer state stays in the training checkpoint.
 
-With `uv` and an NVIDIA GPU with CUDA available to PyTorch, run from the source repository root after downloading `model.safetensors`:
+Open the [pinned PyTorch source](https://github.com/williamoverton/models-from-scratch/tree/eaf9e240453356d3fd86fd9190f7bb023142ff83/src/doggie-diffusion). With `uv` and a CUDA-capable NVIDIA GPU, download the weights and run this from the source repository root:
 
 ```bash
 uv run --package doggie-diffusion doggie-diffusion-generate \
   /path/to/model.safetensors --seed 19 --output dog.png
 ```
 
-This runs the full 1,000-step cosine DDPM sampler and writes one RGB PNG. No dataset or training dashboard is needed. The model uses a timestep-conditioned U-Net with block-level skip connections and spatial self-attention at 16×16 and 8×8 resolution.
+Seed 19 produces `dog.png` after 1,000 denoising steps with the cosine DDPM sampler. No dataset or dashboard needed. The U-Net takes the current timestep as input, uses block-level skip connections, and applies spatial self-attention at 16×16 and 8×8.
 
 ## Training data and limitations
 
-The model was trained on 126,841 images from [SDIP Dogs](https://huggingface.co/datasets/rmokady/SDIP_dog), resized to 64×64 RGB. The dataset comes from [Self-Distilled StyleGAN: Towards Generation from Internet Photos](https://arxiv.org/abs/2202.12211) by Mokady et al. No training images are included in this release.
+I resized all 126,841 images in [SDIP Dogs](https://huggingface.co/datasets/rmokady/SDIP_dog) to 64×64 RGB for training. This release contains weights and generated examples only.
 
-This is a research and educational model. Samples vary in quality; some are blurry or have distorted features. The gallery is a qualitative example, not a benchmark or a measure of breed coverage.
+The grid shows what the model makes across 100 seeds, including distorted faces. I didn't benchmark image quality or measure breed coverage.
+
+## Weights license
+
+I release `model.safetensors` under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/legalcode).
+You can use, modify, and redistribute the weights for any purpose, including commercially, without paying or crediting me.
+CC0 covers only the rights I hold in the weights. It does not cover the source code, sample images, or training data, or grant rights held by others.
