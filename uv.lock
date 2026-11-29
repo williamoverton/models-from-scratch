@@ -2580,6 +2580,7 @@ dependencies = [
     { name = "model-training" },
     { name = "numpy" },
     { name = "pyarrow" },
+    { name = "safetensors" },
     { name = "torch" },
 ]
 
@@ -2590,6 +2591,7 @@ requires-dist = [
     { name = "model-training", editable = "libs/model-training" },
     { name = "numpy" },
     { name = "pyarrow" },
+    { name = "safetensors" },
     { name = "torch", specifier = "==2.15.0" },
 ]
 

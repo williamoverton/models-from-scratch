@@ -16,7 +16,8 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from prepare import _model_config, _require_new_output, _validate_tokenizer
+from prepare import _require_new_output, _validate_tokenizer
+from tool_calling.config import Config
 from tool_calling.model import GatedShortConvolution, LanguageModel, LoopBlock, MultiHeadAttention, TransformerBlock
 
 
@@ -180,7 +181,7 @@ class _CachedModel(nn.Module):
 
 def _load_model(release_dir: Path, manifest: dict) -> _CachedModel:
     """Assign the release's actual CPU FP32 weights to the canonical architecture."""
-    settings = _model_config(manifest["model_settings"])
+    settings = Config.from_mapping(manifest["model_settings"])
     weights = load_file(str(release_dir / "model.safetensors"), device="cpu")
     for name, tensor in weights.items():
         if tensor.dtype != torch.float32:

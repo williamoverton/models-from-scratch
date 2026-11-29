@@ -7,15 +7,15 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from model_tokenizer import Tokenizer, train_tokenizer
+from model_tokenizer import Tokenizer
 from model_tokenizer.pretokenization import split_chunks
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .data_generation import DEFAULT_SEED, SPLITS, write_structured_splits
-from .framing import CONTROL_TOKENS, format_record, iter_text_fields
+from .framing import CONTROL_TOKENS, format_record
+from .tool_base import DEFAULT_BASE_DIR, ToolBase
 
-DEFAULT_CONTEXT_LENGTH = 1024
 MANIFEST_FORMAT = "tool-calling-data"
 MANIFEST_VERSION = 2
 ENCODED_SCHEMA = pa.schema([
@@ -24,7 +24,6 @@ ENCODED_SCHEMA = pa.schema([
     pa.field("schema_id", pa.string(), nullable=False),
 ])
 _ROW_GROUP_SIZE = 2048
-_VOCAB_SIZE = 2048
 
 
 def _sha256(path: Path) -> str:
@@ -36,11 +35,6 @@ def _records(path: Path) -> Iterator[dict]:
     with path.open(encoding="utf-8") as source:
         for line in source:
             yield json.loads(line)
-
-
-def _train_text(path: Path) -> Iterator[str]:
-    for record in _records(path):
-        yield from iter_text_fields(record)
 
 
 def _write_json(path: Path, data: dict) -> None:
@@ -100,15 +94,19 @@ def _encode_splits(directory: Path, tokenizer: Tokenizer) -> dict:
 
 
 def prepare_data(
-    output_dir: str | Path, *, context_length: int = DEFAULT_CONTEXT_LENGTH, seed: int = DEFAULT_SEED
+    output_dir: str | Path, *, base_dir: Path = DEFAULT_BASE_DIR,
+    context_length: int | None = None, seed: int = DEFAULT_SEED,
 ) -> dict:
-    """Generate, train a fresh tokenizer, and publish a hash-bound data bundle.
-
-    Only structured training text enters BPE training. Both encoded splits must
-    fit the chosen context length before the destination can be published.
-    """
+    """Generate and publish assistant-masked data with the selected Base tokenizer."""
+    base = ToolBase.load(base_dir)
+    # The final token is a target, not a model input.
+    max_row_length = base.config.context_length + 1
+    if context_length is None:
+        context_length = max_row_length
     if type(context_length) is not int or context_length <= 0:
         raise ValueError("context_length must be a positive integer.")
+    if context_length > max_row_length:
+        raise ValueError(f"--context-length must not exceed {max_row_length} tokens for {base_dir}.")
     if type(seed) is not int:
         raise ValueError("seed must be an integer.")
     output_dir = Path(output_dir)
@@ -118,26 +116,30 @@ def prepare_data(
     output_dir.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output_dir.parent, prefix=".tool-calling-prepare-") as temporary:
         staging = Path(temporary)
-        structured = staging / "structured"
-        write_structured_splits(structured, seed=seed)
-        tokenizer = train_tokenizer(_train_text(structured / "train.jsonl"), _VOCAB_SIZE, CONTROL_TOKENS)
+        tokenizer_bytes = base.read_tokenizer()
         tokenizer_path = staging / "tokenizer.json"
-        tokenizer.save(tokenizer_path)
+        tokenizer_path.write_bytes(tokenizer_bytes)
+        tokenizer = Tokenizer.load(tokenizer_path)
+        if (tokenizer.vocab_size != base.vocab_size
+                or tokenizer.control_token_ids.get("<END_OF_DOCUMENT>") != base.eod_token_id
+                or set(tokenizer.control_token_ids) != set(CONTROL_TOKENS)):
+            raise ValueError(f"Tokenizer in {base_dir} does not match the Waltzer tool protocol.")
+        write_structured_splits(staging / "structured", seed=seed)
         splits = _encode_splits(staging, tokenizer)
         measured_max = max(stats["max_tokens"] for stats in splits.values())
         if measured_max > context_length:
-            raise ValueError(
-                f"Maximum encoded row is {measured_max} tokens, exceeding context length "
-                f"{context_length}. No bundle was published. Retry prepare-data with "
-                f"--context-length {measured_max} (or higher) and --output-dir <new-directory>."
-            )
+            guidance = (f"Retry with --context-length {measured_max}."
+                        if measured_max <= max_row_length
+                        else f"The complete interactions do not fit this Base's {max_row_length}-token row limit.")
+            raise ValueError(f"Maximum encoded row is {measured_max} tokens, exceeding context length "
+                             f"{context_length}. No bundle was published. {guidance}")
 
         manifest = {
             "format": MANIFEST_FORMAT,
             "version": MANIFEST_VERSION,
             "seed": seed,
             "context_length": context_length,
-            "tokenizer_sha256": _sha256(tokenizer_path),
+            "tokenizer_sha256": base.tokenizer_sha256,
             "control_token_ids": dict(tokenizer.control_token_ids),
             "splits": splits,
         }

@@ -1,20 +1,19 @@
 """Assemble the standalone Waltzer release from a compatible pretraining checkpoint."""
 
 import argparse
-from collections import Counter
 from hashlib import file_digest
 import json
 from math import isfinite
 from pathlib import Path
 from pickle import UnpicklingError
-import re
 from shutil import copyfile
 from tempfile import TemporaryDirectory
 
 import torch
 from model_tokenizer.tokenizer import Tokenizer
-from tool_calling.config import Config, Loop
+from tool_calling.config import Config
 from tool_calling.model import LanguageModel
+from tool_calling.pretrain_mix import source_updates
 
 _RELEASE = Path(__file__).resolve().parent
 _ROOT = _RELEASE.parents[2]
@@ -22,20 +21,6 @@ _DEFAULT_TOKENIZER = _ROOT / "trained-models/tokenizers/simple-wikipedia-compari
 _CHECKPOINT_FORMAT = "llm-from-scratch/tool-calling-pretrain"
 _MODEL_SOURCE = _RELEASE.parent / "src/tool_calling"
 _TOKENIZER_SOURCE = _ROOT / "libs/model-tokenizer/src/model_tokenizer"
-
-
-def _model_config(settings: dict) -> Config:
-    """Restore the shared loop and local window specs from the frozen JSON."""
-    def block(spec):
-        """Convert a local attention spec back to a tuple."""
-        return tuple(spec) if isinstance(spec, list) else spec
-
-    schedule = tuple(
-        Loop(tuple(block(item) for item in spec["blocks"]), spec["passes"])
-        if isinstance(spec, dict) else block(spec)
-        for spec in settings["block_schedule"]
-    )
-    return Config(**(settings | {"block_schedule": schedule}))
 
 
 def _validate_tokenizer(path: Path, release: dict) -> None:
@@ -71,7 +56,7 @@ def _validate_checkpoint(checkpoint: dict, release: dict) -> None:
             raise ValueError(f"Checkpoint setting {name} differs from the release config.")
 
     with torch.device("meta"):
-        reference = LanguageModel(release["vocab_size"], _model_config(frozen))
+        reference = LanguageModel(release["vocab_size"], Config.from_mapping(frozen))
     if sum(parameter.numel() for parameter in reference.parameters()) != release["parameter_count"]:
         raise ValueError("Canonical model parameter count differs from the release config.")
 
@@ -84,26 +69,6 @@ def _validate_checkpoint(checkpoint: dict, release: dict) -> None:
                 or tensor.device.type != "cpu" or tensor.dtype != torch.float32
                 or tensor.shape != expected[name].shape):
             raise ValueError(f"Checkpoint tensor {name} must be a dense CPU FP32 tensor of shape {tuple(expected[name].shape)}.")
-
-
-def _source_updates(metadata: dict, step: int) -> dict[str, int] | None:
-    """Recover cumulative source updates from the saved data cursor."""
-    mix = metadata.get("mix")
-    start = metadata.get("mix_start_step")
-    offsets = metadata.get("mix_offsets")
-    if (not isinstance(mix, (tuple, list)) or not mix
-            or any(not isinstance(source, str) or re.fullmatch(r"[a-z][a-z0-9_]*", source) is None for source in mix)
-            or type(start) is not int or not 0 <= start <= step
-            or not isinstance(offsets, dict) or offsets.keys() != set(mix)
-            or any(type(count) is not int or count < 0 for count in offsets.values())
-            or sum(offsets.values()) > start):
-        return None
-    cycles, tail = divmod(step - start, len(mix))
-    prefix = Counter(mix[:tail])
-    return {
-        source: offsets[source] + cycles * count + prefix[source]
-        for source, count in Counter(mix).items()
-    }
 
 
 def _checkpoint_notes(checkpoint: dict) -> str:
@@ -134,7 +99,7 @@ def _checkpoint_notes(checkpoint: dict) -> str:
     ]
     if type(loss) in (int, float) and isfinite(loss):
         lines.append(f"- Weighted next-token validation loss: {loss}")
-    updates = _source_updates(metadata, step) if step else None
+    updates = source_updates(metadata, step) if step else None
     if updates is not None:
         lines.extend([
             "", "Cumulative sampling by completed optimizer update:", "",
@@ -194,7 +159,7 @@ def _prepare(checkpoint_path: Path, tokenizer: Path, output: Path, *, include_we
                 weights = quantize_weights(weights)
                 # Check that the release loader can assign every exported tensor.
                 with torch.device("meta"):
-                    reference = LanguageModel(release["vocab_size"], _model_config(release["model_settings"]))
+                    reference = LanguageModel(release["vocab_size"], Config.from_mapping(release["model_settings"]))
                     prepare_int8_model(reference)
                 reference.load_state_dict(weights, assign=True)
                 save_file(weights, str(staging / "model.safetensors"), metadata={"weight_format": INT8_FORMAT})

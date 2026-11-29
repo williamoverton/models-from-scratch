@@ -13,25 +13,9 @@ from model_tokenizer.tokenizer import Tokenizer
 from quantization import INT8_FORMAT, prepare_int8_model
 from safetensors import safe_open
 import torch
-from waltzer.config import BlockSpec, Config, Loop
+from waltzer.config import Config
 from waltzer.model import DecodeCache, LanguageModel
 from waltzer.precision import autocast
-
-
-def _block_spec(spec: str | list) -> BlockSpec:
-    """Restore the tuple form used by local attention blocks."""
-    return tuple(spec) if isinstance(spec, list) else spec
-
-
-def _model_config(settings: dict) -> Config:
-    """Restore the shared loop and local windows from the release config."""
-    schedule = tuple(
-        Loop(tuple(_block_spec(block) for block in spec["blocks"]), spec["passes"])
-        if isinstance(spec, dict) else _block_spec(spec)
-        for spec in settings["block_schedule"]
-    )
-    return Config(**(settings | {"block_schedule": schedule}))
-
 
 
 class _GraphDecode:
@@ -44,8 +28,8 @@ class _GraphDecode:
         stream.wait_stream(torch.cuda.current_stream(device))
         # Warm up CUDA libraries without advancing the real sequence.
         with torch.cuda.stream(stream):
-            scratch = DecodeCache(graph=True)
-            model.forward_cached(token, scratch)
+            scratch = DecodeCache()
+            model.prefill(token, scratch)
             warm_position = torch.ones(1, dtype=torch.long, device=device)
             for _ in range(3):
                 model.forward_graph_token(token, scratch, warm_position)
@@ -77,14 +61,14 @@ def _sample_tokens(model: LanguageModel, prefix: list[int], budget: int, eod: in
         rng.seed()
     else:
         rng.manual_seed(seed)
-    cache = DecodeCache(graph=True) if fp16 else None
+    cache = DecodeCache() if fp16 else None
     replay = None
     for position in range(len(prefix), ids.shape[1]):
         if cache is None:
             with autocast():
                 logits = model(ids[:, :position], last_token_only=True)
         elif position == len(prefix):
-            logits = model.forward_cached(ids[:, :position], cache)
+            logits = model.prefill(ids[:, :position], cache)
         else:
             newest = ids[:, position - 1:position]
             if replay is None:
@@ -116,7 +100,7 @@ def main() -> None:
 
     root = Path(__file__).resolve().parent
     manifest = json.loads((root / "config.json").read_text(encoding="utf-8"))
-    config = _model_config(manifest["model_settings"])
+    config = Config.from_mapping(manifest["model_settings"])
     tokenizer = Tokenizer.load(root / "tokenizer.json")
     prefix = tokenizer.encode(args.prompt)
     if not 0 < len(prefix) < config.context_length:

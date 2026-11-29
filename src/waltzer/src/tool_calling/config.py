@@ -1,9 +1,10 @@
 """Settings for the hybrid convolution/attention tool-calling model."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal, Self
 
 
 @dataclass(frozen=True)
@@ -82,3 +83,16 @@ class Config:
             raise ValueError("Config.context_length must be a positive integer.")
         if not isfinite(self.sample_temperature) or self.sample_temperature <= 0:
             raise ValueError("Config.sample_temperature must be finite and positive.")
+
+    @classmethod
+    def from_mapping(cls, settings: Mapping[str, Any]) -> Self:
+        """Decode frozen model settings, restoring loop and local-window specifications."""
+        def block(spec):
+            return tuple(spec) if isinstance(spec, list) else spec
+
+        schedule = tuple(
+            Loop(tuple(block(item) for item in spec["blocks"]), spec["passes"])
+            if isinstance(spec, Mapping) else block(spec)
+            for spec in settings["block_schedule"]
+        )
+        return cls(**dict(settings, block_schedule=schedule))

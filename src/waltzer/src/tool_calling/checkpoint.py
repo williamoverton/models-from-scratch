@@ -1,35 +1,18 @@
 """Load only current-project checkpoints and replace them atomically."""
 
-from contextlib import contextmanager
 from dataclasses import asdict
-import fcntl
-import os
 from pathlib import Path
 import stat
-from tempfile import NamedTemporaryFile
 
 import torch
 
+from ._checkpoint_io import atomic_save
 from .batching import TokenBatcher
 from .config import Config
 
 CHECKPOINT_NAME = "checkpoint.pt"
 _FORMAT = "llm-from-scratch/tool-calling-checkpoint"
 _VERSION = 2
-
-
-@contextmanager
-def lock_run(directory: Path):
-    """Prevent cooperating dashboard processes from training into the same directory."""
-    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise RuntimeError(f"Another training worker is using run directory {directory}.") from error
-        yield
-    finally:
-        os.close(fd)
 
 
 def resume_settings(settings: dict) -> dict:
@@ -104,7 +87,8 @@ def restore_checkpoint(path: Path, state: dict, model: torch.nn.Module, optimize
         torch.set_rng_state(state["cpu_rng"])
         torch.cuda.set_rng_state(state["cuda_rng"], device)
     except Exception as error:
-        raise ValueError(f"Cannot restore training state from {path}: {error}") from error
+        raise ValueError(f"Cannot restore training state from {path}: {error} "
+                         "For a fresh start, use another --run-dir.") from error
 
 
 def save_checkpoint(path: Path, model: torch.nn.Module, optimizer: torch.optim.Adam,
@@ -125,12 +109,4 @@ def save_checkpoint(path: Path, model: torch.nn.Module, optimizer: torch.optim.A
         "cuda_rng": torch.cuda.get_rng_state(device),
     }
     _check_finite(state)
-    temp_path = None
-    try:
-        with NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as output:
-            temp_path = Path(output.name)
-            torch.save(state, output)
-        temp_path.replace(path)
-    finally:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
+    atomic_save(path, state)

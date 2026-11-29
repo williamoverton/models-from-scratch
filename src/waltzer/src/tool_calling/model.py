@@ -45,27 +45,68 @@ class _GraphAttentionCache:
 class _MixerState:
     """Hold the cached inputs for one application of a token mixer."""
 
+    graph: _GraphAttentionCache
     kv: tuple[torch.Tensor, torch.Tensor] | None = None
     history: torch.Tensor | None = None
-    graph: _GraphAttentionCache | None = None
+
+    def prefill_attention(
+        self, keys: torch.Tensor, values: torch.Tensor, capacity: int
+    ) -> None:
+        """Copy the legal prompt tail into slots indexed by absolute position."""
+        shape = (keys.shape[0], capacity, *keys.shape[2:])
+        buffers = (keys.new_empty(shape), values.new_empty(shape))
+        length = keys.shape[1]
+        start = max(0, length - capacity)
+        slot = start % capacity
+        split = min(length - start, capacity - slot)
+        for buffer, projected in zip(buffers, (keys, values)):
+            buffer[:, slot:slot + split].copy_(projected[:, start:start + split])
+            if start + split < length:
+                buffer[:, :length - start - split].copy_(projected[:, start + split:])
+        self.graph.prepare(capacity, keys)
+        if length < capacity:
+            # Fixed-shape attention reads even masked slots.
+            for buffer in buffers:
+                buffer[:, length:].zero_()
+        self.kv = buffers
+
+    def append_attention(
+        self, keys: torch.Tensor, values: torch.Tensor, step: _GraphDecodeStep
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        assert self.kv is not None
+        key_buffer, value_buffer = self.kv
+        slot, mask = step.attention[key_buffer.shape[1]]
+        key_buffer.index_copy_(1, slot, keys)
+        value_buffer.index_copy_(1, slot, values)
+        return key_buffer, value_buffer, mask
+
+    def prefill_convolution(self, padded: torch.Tensor, length: int) -> None:
+        # Own the small history instead of retaining the prompt buffer.
+        self.history = padded[..., length:].clone()
+
+    def append_convolution(self, gated_values: torch.Tensor) -> torch.Tensor:
+        assert self.history is not None
+        padded = torch.cat((self.history, gated_values), dim=-1)
+        self.history.copy_(padded[..., 1:])
+        return padded
 
 
 class DecodeCache:
-    """Keep absolute position and mixer state for one inference sequence."""
+    """Keep graph decode state for one prefilled inference sequence."""
 
-    def __init__(self, *, graph: bool = False) -> None:
-        self._position = 0
+    def __init__(self) -> None:
         self._mixers: list[_MixerState] = []
-        self._graph = _GraphAttentionCache() if graph else None
+        self._graph: _GraphAttentionCache | None = None
 
-    def _mixer_states(self) -> Iterator[_MixerState]:
-        """Visit mixer applications in execution order, including every loop pass."""
-        if self._position:
-            yield from self._mixers
-            return
+    def _prefill_states(self) -> Iterator[_MixerState]:
         self._mixers.clear()
+        self._graph = _GraphAttentionCache()
+        return self._new_mixer_states(self._graph)
+
+    def _new_mixer_states(self, graph: _GraphAttentionCache) -> Iterator[_MixerState]:
+        """Allocate state per mixer application, including every loop pass."""
         while True:
-            state = _MixerState(graph=self._graph)
+            state = _MixerState(graph)
             self._mixers.append(state)
             yield state
 
@@ -79,14 +120,12 @@ class InputEmbeddings(nn.Module):
         self.token_embedding = nn.Embedding(vocab_size, config.embedding_dim)
         self.position_embedding = nn.Embedding(config.context_length, config.embedding_dim)
 
-    def forward(self, token_ids: torch.Tensor, *, position: int | torch.Tensor = 0) -> torch.Tensor:
-        if isinstance(position, torch.Tensor):
-            positions = position
-        else:
-            if token_ids.ndim != 2 or not 0 < token_ids.shape[1] <= self.context_length - position:
+    def forward(self, token_ids: torch.Tensor, *, position: torch.Tensor | None = None) -> torch.Tensor:
+        if position is None:
+            if token_ids.ndim != 2 or not 0 < token_ids.shape[1] <= self.context_length:
                 raise ValueError("Expected [batch, time] token IDs within the context length.")
-            positions = torch.arange(position, position + token_ids.shape[1], device=token_ids.device)
-        return self.token_embedding(token_ids) + self.position_embedding(positions)
+            position = torch.arange(0, token_ids.shape[1], device=token_ids.device)
+        return self.token_embedding(token_ids) + self.position_embedding(position)
 
 
 class CausalAttentionHead(nn.Module):
@@ -130,31 +169,8 @@ class MultiHeadAttention(nn.Module):
         self.qkv_weight = nn.Parameter(torch.cat(weights), requires_grad=False)
         self.heads = None
 
-    def _prefill_kv(
-        self, keys: torch.Tensor, values: torch.Tensor, graph: _GraphAttentionCache | None
-    ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Copy the legal prompt tail into slots indexed by absolute position."""
-        capacity = min(self.window, self.context_length) if self.window is not None else self.context_length
-        shape = (keys.shape[0], capacity, self.num_heads, self.head_dim)
-        buffers = (keys.new_empty(shape), values.new_empty(shape))
-        length = keys.shape[1]
-        start = max(0, length - capacity)
-        slot = start % capacity
-        split = min(length - start, capacity - slot)
-        for buffer, projected in zip(buffers, (keys, values)):
-            buffer[:, slot:slot + split].copy_(projected[:, start:start + split])
-            if start + split < length:
-                buffer[:, :length - start - split].copy_(projected[:, start + split:])
-        if graph is not None:
-            graph.prepare(capacity, keys)
-            if length < capacity:
-                # Fixed-shape attention reads even masked slots: don't leave them uninitialized.
-                for buffer in buffers:
-                    buffer[:, length:].zero_()
-        return buffers
-
     def forward(
-        self, vectors: torch.Tensor, *, state: _MixerState | None = None, position: int | _GraphDecodeStep = 0
+        self, vectors: torch.Tensor, *, state: _MixerState | None = None, step: _GraphDecodeStep | None = None
     ) -> torch.Tensor:
         """Mix tokens using packed inference projections or the original per-head projections."""
         if self.qkv_weight is None:
@@ -165,28 +181,12 @@ class MultiHeadAttention(nn.Module):
             # Split the packed result into views with a contiguous head dimension.
             qkv = F.linear(vectors, self.qkv_weight)
             queries, keys, values = qkv.unflatten(-1, (3, self.num_heads, self.head_dim)).unbind(dim=2)
-        if isinstance(position, _GraphDecodeStep):
-            assert state is not None and state.kv is not None
-            key_buffer, value_buffer = state.kv
-            slot, mask = position.attention[key_buffer.shape[1]]
-            key_buffer.index_copy_(1, slot, keys)
-            value_buffer.index_copy_(1, slot, values)
+        if step is not None:
+            assert state is not None
+            key_buffer, value_buffer, mask = state.append_attention(keys, values, step)
             outputs = F.scaled_dot_product_attention(
                 queries.transpose(1, 2), key_buffer.transpose(1, 2),
                 value_buffer.transpose(1, 2), attn_mask=mask,
-            ).transpose(1, 2)
-        elif state is not None and position:
-            assert state.kv is not None
-            key_buffer, value_buffer = state.kv
-            capacity = key_buffer.shape[1]
-            slot = position % capacity
-            key_buffer[:, slot:slot + 1].copy_(keys)
-            value_buffer[:, slot:slot + 1].copy_(values)
-            length = min(position + 1, capacity)
-            # The newest query can see every populated slot, in any order.
-            outputs = F.scaled_dot_product_attention(
-                queries.transpose(1, 2), key_buffer[:, :length].transpose(1, 2),
-                value_buffer[:, :length].transpose(1, 2), is_causal=False,
             ).transpose(1, 2)
         elif self.window is not None:
             # The fork counts tokens to the left, excluding the current token.
@@ -198,8 +198,9 @@ class MultiHeadAttention(nn.Module):
                 queries.transpose(1, 2), keys.transpose(1, 2), values.transpose(1, 2),
                 is_causal=True,
             ).transpose(1, 2)
-        if state is not None and isinstance(position, int) and not position:
-            state.kv = self._prefill_kv(keys, values, state.graph)
+        if state is not None and step is None:
+            capacity = min(self.window, self.context_length) if self.window is not None else self.context_length
+            state.prefill_attention(keys, values, capacity)
         if self.head_gate is not None:
             outputs = outputs * torch.sigmoid(self.head_gate(vectors)).unsqueeze(-1)
         combined = outputs.flatten(2)
@@ -220,22 +221,20 @@ class GatedShortConvolution(nn.Module):
         self.output_projection = nn.Linear(dim, dim)
 
     def forward(
-        self, vectors: torch.Tensor, *, state: _MixerState | None = None, position: int | _GraphDecodeStep = 0
+        self, vectors: torch.Tensor, *, state: _MixerState | None = None, step: _GraphDecodeStep | None = None
     ) -> torch.Tensor:
         input_gate, values, output_gate = self.input_projection(vectors).chunk(3, dim=-1)
         # Keep the gate products in the residual stream dtype.
         with torch.autocast(device_type=vectors.device.type, enabled=False):
             gated_values = (input_gate.to(vectors.dtype) * values).transpose(1, 2)
-            if state is not None and (isinstance(position, _GraphDecodeStep) or position):
-                assert state.history is not None
-                padded = torch.cat((state.history, gated_values), dim=-1)
-                state.history.copy_(padded[..., 1:])
+            if step is not None:
+                assert state is not None
+                padded = state.append_convolution(gated_values)
             else:
                 # Only pad on the left: future tokens never enter the convolution.
                 padded = F.pad(gated_values, (self.kernel_size - 1, 0))
                 if state is not None:
-                    # Own the small history instead of retaining the prompt buffer.
-                    state.history = padded[..., vectors.shape[1]:].clone()
+                    state.prefill_convolution(padded, vectors.shape[1])
             mixed = self.convolution(padded).transpose(1, 2)
             return self.output_projection(output_gate * mixed)
 
@@ -289,14 +288,14 @@ class TransformerBlock(nn.Module):
         )
 
     def forward(
-        self, vectors: torch.Tensor, *, state: _MixerState | None = None, position: int | _GraphDecodeStep = 0
+        self, vectors: torch.Tensor, *, state: _MixerState | None = None, step: _GraphDecodeStep | None = None
     ) -> torch.Tensor:
         # Normalize each branch update in the residual stream dtype before adding it.
         normalized = self.attention_norm(vectors)
         if state is None:
             mixed = self.mixer(normalized)
         else:
-            mixed = self.mixer(normalized, state=state, position=position)
+            mixed = self.mixer(normalized, state=state, step=step)
         vectors = vectors + self.post_mixer_norm(mixed.to(vectors.dtype))
         features = self.feed_forward(self.feed_forward_norm(vectors))
         return vectors + self.post_feed_forward_norm(features.to(vectors.dtype))
@@ -317,11 +316,11 @@ def _build_block(config: Config, spec: BlockSpec) -> nn.Module:
 
 
 def _apply_cached_block(
-    block: nn.Module, vectors: torch.Tensor, states: Iterator[_MixerState], position: int | _GraphDecodeStep
+    block: nn.Module, vectors: torch.Tensor, states: Iterator[_MixerState], step: _GraphDecodeStep | None
 ) -> torch.Tensor:
     """Give token mixers their own history; token-wise blocks need none."""
     if isinstance(block, TransformerBlock):
-        return block(vectors, state=next(states), position=position)
+        return block(vectors, state=next(states), step=step)
     return block(vectors)
 
 
@@ -336,22 +335,21 @@ class LoopBlock(nn.Module):
 
     def forward(self, vectors: torch.Tensor) -> torch.Tensor:
         """Reinject the original [batch, time, width] state after the first pass."""
-        state = self.core(vectors)
-        if self.reentry_norm is not None:
-            for _ in range(self.passes - 1):
-                state = self.core(self.reentry_norm(state + vectors))
-        return state
+        return self._run_passes(vectors)
 
-    def _forward_cached(
-        self, vectors: torch.Tensor, states: Iterator[_MixerState], position: int | _GraphDecodeStep
+    def _run_passes(
+        self, vectors: torch.Tensor, states: Iterator[_MixerState] | None = None, step: _GraphDecodeStep | None = None
     ) -> torch.Tensor:
-        """Use separate mixer histories for each pass through the shared core."""
         state = vectors
         for pass_index in range(self.passes):
             if pass_index and self.reentry_norm is not None:
                 state = self.reentry_norm(state + vectors)
-            for block in self.core:
-                state = _apply_cached_block(block, state, states, position)
+            if states is None:
+                state = self.core(state)
+            else:
+                # Each application of the shared mixer has independent history.
+                for block in self.core:
+                    state = _apply_cached_block(block, state, states, step)
         return state
 
 
@@ -386,15 +384,13 @@ class LanguageModel(nn.Module):
         return self.prediction(self.final_norm(vectors))
 
     @torch.inference_mode()
-    def forward_cached(self, token_ids: torch.Tensor, cache: DecodeCache) -> torch.Tensor:
-        """Return [batch, vocab] logits for a prompt or a single appended token."""
-        position = cache._position
-        if position and token_ids.ndim == 2 and token_ids.shape[1] != 1:
-            raise ValueError("Expected one new token per sequence after prefill.")
-        vectors = self.embeddings(token_ids, position=position)
-        logits = self._forward_cached_blocks(vectors, cache._mixer_states(), position)
-        cache._position += token_ids.shape[1]
-        return logits
+    def prefill(self, token_ids: torch.Tensor, cache: DecodeCache) -> torch.Tensor:
+        """Fill a fresh graph cache from a prompt and return its last-token logits.
+
+        Capture the graph after prefill; prefilling again replaces its buffers.
+        """
+        vectors = self.embeddings(token_ids)
+        return self._forward_cached_blocks(vectors, cache._prefill_states(), None)
 
     @torch.inference_mode()
     def forward_graph_token(
@@ -403,18 +399,18 @@ class LanguageModel(nn.Module):
         """Append one [1, 1] CUDA token after graph-cache prefill.
 
         The caller owns and advances the [1] CUDA long position within context.
-        This updates mixer buffers, not the CPU or CUDA position counters.
+        This updates mixer buffers, not the caller's position counter.
         """
         assert cache._graph is not None
         vectors = self.embeddings(token_ids, position=position)
         return self._forward_cached_blocks(vectors, iter(cache._mixers), cache._graph.step(position))
 
     def _forward_cached_blocks(
-        self, vectors: torch.Tensor, states: Iterator[_MixerState], position: int | _GraphDecodeStep
+        self, vectors: torch.Tensor, states: Iterator[_MixerState], step: _GraphDecodeStep | None
     ) -> torch.Tensor:
         for block in self.blocks:
             if isinstance(block, LoopBlock):
-                vectors = block._forward_cached(vectors, states, position)
+                vectors = block._run_passes(vectors, states, step)
             else:
-                vectors = _apply_cached_block(block, vectors, states, position)
+                vectors = _apply_cached_block(block, vectors, states, step)
         return self.prediction(self.final_norm(vectors[:, -1, :]))

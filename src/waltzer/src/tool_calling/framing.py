@@ -77,13 +77,6 @@ def _ordinary_text(value: str) -> str:
     return value
 
 
-def iter_text_fields(record: dict) -> Iterator[str]:
-    """Yield independent BPE documents, excluding controls and metadata."""
-    for value, _ in _parts(record):
-        if not isinstance(value, _Control):
-            yield _ordinary_text(value)
-
-
 def _encode_piece(tokenizer: Tokenizer, value: str, encode_text: _TextEncoder) -> Sequence[int]:
     if isinstance(value, _Control):
         return (tokenizer.control_token_ids[value.value],)
@@ -103,10 +96,8 @@ def format_prompt(tokenizer: Tokenizer, user_text: str, tools: list[dict]) -> li
     return format_prefix(tokenizer, {"tools": tools, "messages": [{"role": "user", "content": user_text}]})
 
 
-def format_record(tokenizer: Tokenizer, record: dict, *, encode_text: _TextEncoder | None = None) -> dict:
+def format_record(tokenizer: Tokenizer, record: dict, *, encode_text: _TextEncoder) -> dict:
     """Return one complete sequence with True only for assistant-predicted IDs."""
-    if encode_text is None:
-        encode_text = tokenizer.encode
     tokens = []
     loss_mask = []
     for value, generated in _parts(record):

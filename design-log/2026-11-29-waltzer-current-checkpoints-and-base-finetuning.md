@@ -1,0 +1,5 @@
+# Waltzer: current checkpoint format and base-model tool training
+
+Full pretraining resume supports the current packed bundles and source mix only. This supersedes the predecessor-mix resume policy in [the FineWeb-Edu decision](2026-11-29-tool-calling-fineweb-edu-mix.md), not its sampling shares. Keep existing current-run cursor offsets, including offsets published after earlier cutovers. For a different mix, start a separate run from compatible weights with a fresh optimizer and cursor. Historical migration code remains available in Git.
+
+Tool training now fine-tunes Waltzer Base instead of training from scratch with a corpus-specific tokenizer. This supersedes the initialization and vocabulary choices in [the original tool-data decision](2026-11-19-tool-calling-data-and-previews.md). Use the base tokenizer to preserve the meaning of embedding and output rows, prepare a new tool bundle, and start with fresh optimizer state. Keep schema splits, assistant-only targets, and previews that never execute generated calls.

@@ -14,6 +14,7 @@ from torch.nn.utils.rnn import pad_sequence
 
 from .framing import CONTROL_TOKENS
 from .prepare_data import ENCODED_SCHEMA, MANIFEST_FORMAT, MANIFEST_VERSION
+from .tool_base import ToolBase
 
 IGNORE_TARGET = -100
 
@@ -28,13 +29,13 @@ class Record:
 
 
 @dataclass(frozen=True)
-class Bundle:
-    """Validated artifacts, with a manifest digest binding their identities."""
+class BundleManifest:
+    """Validated tokenizer and split metadata, bound by the manifest digest."""
 
     tokenizer: Tokenizer
-    manifest_digest: str
-    train: list[Record]
-    validation: list[Record]
+    digest: str
+    context_length: int
+    splits: dict
 
 
 def _object(data: bytes, path: Path) -> dict:
@@ -116,10 +117,8 @@ def _read_split(path, metadata, tokenizer, vocab_size, context_length, stop_even
     return records
 
 
-def load_bundle(directory: Path, stop_event: Event) -> Bundle | None:
-    """Load only the prepared format; cancellation returns no partial bundle."""
-    if stop_event.is_set():
-        return None
+def read_bundle_manifest(directory: Path, base: ToolBase) -> BundleManifest:
+    """Bind training and resume to the selected Base's tokenizer."""
     manifest_path = directory / "manifest.json"
     try:
         manifest_bytes = manifest_path.read_bytes()
@@ -134,6 +133,8 @@ def load_bundle(directory: Path, stop_event: Event) -> Bundle | None:
 
         tokenizer_path = directory / "tokenizer.json"
         tokenizer_hash = manifest["tokenizer_sha256"]
+        if tokenizer_hash != base.tokenizer_sha256:
+            raise ValueError(f"Prepared tokenizer differs from the tokenizer in {base.directory}.")
         if _file_hash(tokenizer_path) != tokenizer_hash:
             raise ValueError(f"Tokenizer digest does not match manifest: {tokenizer_path}.")
         try:
@@ -144,24 +145,39 @@ def load_bundle(directory: Path, stop_event: Event) -> Bundle | None:
             raise ValueError(f"Tokenizer changed while loading: {tokenizer_path}.")
         control_ids = manifest["control_token_ids"]
         if (not isinstance(control_ids, dict) or any(type(i) is not int for i in control_ids.values())
-                or control_ids != tokenizer.control_token_ids or set(control_ids) != set(CONTROL_TOKENS)):
+                or control_ids != tokenizer.control_token_ids or set(control_ids) != set(CONTROL_TOKENS)
+                or control_ids["<END_OF_DOCUMENT>"] != base.eod_token_id
+                or tokenizer.vocab_size != base.vocab_size):
             raise ValueError(f"Tokenizer control map does not match the prepared format: {tokenizer_path}.")
 
-        splits = manifest["splits"]
-        vocab_size = tokenizer.vocab_size
-        train = _read_split(directory / "train.parquet", splits["train"],
-                            tokenizer, vocab_size, context, stop_event)
-        if train is None:
-            return None
-        validation = _read_split(directory / "validation.parquet", splits["validation"],
-                                 tokenizer, vocab_size, context, stop_event)
-        if validation is None or stop_event.is_set():
-            return None
-        return Bundle(tokenizer, sha256(manifest_bytes).hexdigest(), train, validation)
+        return BundleManifest(tokenizer, sha256(manifest_bytes).hexdigest(), context, manifest["splits"])
     except (KeyError, OSError, TypeError, ValueError) as error:
         raise ValueError(
             f"Cannot use prepared bundle {directory}: {error} "
-            "Run prepare-data --output-dir <new-directory> if the artifacts are missing or invalid."
+            f"Run prepare-data --base-dir {base.directory} --output-dir <new-directory>."
+        ) from error
+
+
+def load_bundle(directory: Path, manifest: BundleManifest, stop_event: Event
+                ) -> tuple[list[Record], list[Record]] | None:
+    """Read only the hash-bound splits; cancellation returns no partial bundle."""
+    if stop_event.is_set():
+        return None
+    tokenizer = manifest.tokenizer
+    try:
+        train = _read_split(directory / "train.parquet", manifest.splits["train"],
+                            tokenizer, tokenizer.vocab_size, manifest.context_length, stop_event)
+        if train is None:
+            return None
+        validation = _read_split(directory / "validation.parquet", manifest.splits["validation"],
+                                 tokenizer, tokenizer.vocab_size, manifest.context_length, stop_event)
+        if validation is None or stop_event.is_set():
+            return None
+        return train, validation
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        raise ValueError(
+            f"Cannot use prepared bundle {directory}: {error} "
+            "Run prepare-data with the same --base-dir and --output-dir <new-directory>."
         ) from error
 
 

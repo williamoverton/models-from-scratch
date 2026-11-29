@@ -1,8 +1,8 @@
 # Waltzer
 
-Waltzer is a small looped language model. Pretrain it on ordinary text or
-train it separately on synthetic tool calls to propose one call and write an
-answer from its simulated result. Neither the dashboard nor the model executes
+Waltzer is a small looped language model. Pretrain it on ordinary text, then
+fine-tune the base model on synthetic tool calls to propose a call and write
+an answer from its simulated result. Neither the dashboard nor the model executes
 a generated call. The workspace CLI is `waltzer`.
 
 ## Install the Turing attention extension
@@ -110,9 +110,7 @@ and `pretrain-swallow-math-8k-ctx1024` for
 Common Crawl terms). All seven use the same 8K tokenizer. FineWeb and
 FineWeb-Edu are sampled separately and were not deduplicated against each
 other. The PrimeIntellect bundle uses the full snapshot, including its Orca
-Math examples. The standalone Orca Math bundle is no longer used. The command
-below only builds the Wikipedia/Q&A bundle; skip it if that bundle already
-exists.
+Math examples. The command below only builds the Wikipedia/Q&A bundle.
 
 ```sh
 uv run --with libzim==4.1.0 waltzer prepare-pretrain \
@@ -141,8 +139,7 @@ for shifted inputs and targets). Set the model context lower to reuse the same
 bundle as complete, non-overlapping windows. A 1,024-token row supplies one
 window at 800 (the last 224 targets are unused), two at 512, or four at 256.
 To train with a context longer than the stored windows, select or prepare a
-wider bundle. Runs started with the old overlapping layout cannot resume
-with truncation; use a new run directory.
+wider bundle.
 
 Preparation splits documents before packing. Omit `--windows-per-source`
 to prepare all training windows, or set it to cap each source. Preparation
@@ -200,9 +197,7 @@ In Textual, press **S** to start or resume, **X** to stop, or **Q** to stop and
 quit. Pretraining uses fused AdamW. Each 1,000-update cycle draws 150 updates
 from Wikipedia, 150 from FineWeb-Edu, 287 from FineWeb, 165 from arXiv,
 146 from YouTube Commons, 61 from SwallowMath, 36 from Stack Exchange Q&A,
-and 5 from PrimeIntellect Math. FineWeb-Edu takes half of the previous
-Wikipedia share to reduce exposure to unusual Wikipedia formatting; the
-regular FineWeb share stays at 28.7%. Each update draws from one source.
+and 5 from PrimeIntellect Math. Each update draws from one source.
 Validation reports each source separately and weights the combined loss by
 the same mix.
 Training runs until you stop it. The learning rate
@@ -216,10 +211,9 @@ at the best weighted validation loss. To resume pretraining, use the same
 bundle manifests, source mix, run directory, model context, batch size, seed,
 and learning-rate schedule. The block
 schedule may change if the parameter names and shapes still match. Resume keeps
-AdamW moments, scaler, data cursor, and schedule position. Checkpoints from
-the old Adam optimizer can only initialize weights via `PretrainConfig.init_from`, if
-the model and tokenizer still match. Historical best loss may not be comparable
-after a block schedule or validation-sample change.
+AdamW moments, scaler, data cursor, and schedule position. A change to the
+block schedule or validation samples can make the saved best loss incomparable.
+Full resume supports the current source mix only.
 
 To reuse weights without continuing old run state, set `PretrainConfig.init_from`
 to the path of a latest or best pretraining checkpoint and set `run_dir`
@@ -229,17 +223,8 @@ This requires the same tokenizer and matching parameter names and shapes.
 Step, data cursor, validation history, optimizer state, and scaler start fresh.
 Once the new run has a checkpoint, set `PretrainConfig.init_from` back to `None` to resume it.
 
-To adopt the FineWeb-Edu mix in an existing run, stop normally and relaunch
-with the same run directory and `init_from = None`. The trainer accepts
-checkpoints from the prior SwallowMath, PrimeIntellect Math, Orca Math,
-YouTube Commons, arXiv, FineWeb, and original Wikipedia/Q&A mixes when their
-shared bundles are unchanged. Resume retains the optimizer, scaler, RNG
-state, completed step, learning-rate position, and cursors for sources still
-in the mix, including Wikipedia and regular FineWeb. FineWeb-Edu starts at
-its first batch, as do any other sources absent from the old checkpoint.
-The Orca cursor is retired and the old packed Orca bundle is not needed.
-The best weighted loss resets because the mixes are not comparable, and the
-first validation under the new mix replaces the old best checkpoint.
+If the saved source mix differs, start a new run with `PretrainConfig.init_from`
+to reuse compatible weights without carrying over the old optimizer or cursor.
 
 On a non-finite training loss, pretraining replays the failed batch before
 backpropagation and logs the first non-finite operation it can observe,
@@ -287,37 +272,29 @@ Set up the repository environment using the [development guide](../../DEVELOMENT
 Run these commands from the workspace root:
 
 ```sh
-uv run waltzer prepare-data --output-dir datasets/tool-calling-1024
+uv run --locked waltzer prepare-data --output-dir datasets/waltzer-base-tools
 ```
 
 Preparation uses seed 42 by default and refuses an existing output path.
 It generates inspectable JSONL from bundled Python simulations (198 training
-and 12 validation schemas) under `structured/`, trains byte BPE on training
-text only, then writes `train.parquet` and `validation.parquet`. Each Parquet
-row stores `tokens`, `loss_mask`, and `schema_id`; the mask marks assistant
-tokens that count toward loss. Keep the splits, tokenizer, and manifest
-together. The manifest records the split hashes, tokenizer identity, and
-context length.
+and 12 validation schemas) under `structured/`, then uses the Waltzer Base
+tokenizer to write `train.parquet` and `validation.parquet`. Each row stores
+`tokens`, `loss_mask`, and `schema_id`; the mask selects assistant targets.
+Keep the splits, tokenizer, and manifest together.
 
-Older prepared JSONL bundles are not supported. Prepare a new bundle in a
-new directory, and start training in a new run directory: checkpoints are
-bound to the original bundle's manifest.
-
-The preparation limit defaults to 1,024 stored tokens per interaction. If
-preparation reports overlength rows, retry with `--context-length N` at least
-as large as the reported maximum, using a new output directory.
-`Config.context_length` controls the model separately. Training rejects a bundle
-if an interaction's shifted inputs exceed that setting; it never truncates
-the prompt or the targets.
-Use `--seed N` to create a different corpus. The example paths keep generated
-artifacts out of version control.
+Preparation and training both accept `--base-dir`, which defaults to
+`trained-models/releases/waltzer-40m-base-local`. Use a bundle with FP32
+weights. The base context determines the row limit: an 800-token model
+accepts up to 801 stored IDs, since the last ID is only a target. Overlength
+interactions are rejected, not truncated. Use `--seed N` to vary the corpus.
+Reprepare old tool bundles that used a separately fitted tokenizer.
 
 ## Train in Textual
 
 ```sh
-uv run waltzer train \
-  --data-dir datasets/tool-calling-1024 \
-  --run-dir trained-models/tool-calling/runs/looped-1024
+uv run --locked waltzer train \
+  --data-dir datasets/waltzer-base-tools \
+  --run-dir trained-models/tool-calling/runs/waltzer-base-tools
 ```
 
 Press **S** to start or resume. Training runs until you press **X** to stop or
@@ -335,8 +312,9 @@ visible when progress metrics update or training stops.
 
 `training.log` and `checkpoint.pt` live in the run directory. The trainer
 checkpoints periodically and saves the latest completed step on Stop or Quit.
-Reuse the data and run directories to resume a compatible checkpoint. Use a
-new run directory to start fresh; incompatible checkpoints are not overwritten.
+A new run loads base weights and starts with fresh Adam state.
+Use the same base bundle, data directory, and run directory to resume an
+existing fine-tune. Incompatible checkpoints are never overwritten.
 
 ## What the model learns
 
@@ -372,29 +350,23 @@ bypasses the branch.
 Use `("local", 64)` for a 64-token causal window (including the current token),
 `"global"` for full causal attention, or `"convolution"` for causal convolution.
 Use `"l2-norm"` anywhere in the outer stack or inside a `Loop` to normalize
-each token's hidden vector to unit L2 norm (with an epsilon floor). It computes
-in FP32, preserves the input dtype, and has no learned parameters or
-feed-forward network. Loops do not nest.
+each token's hidden vector to unit L2 norm. It follows the residual stream
+dtype and has no learned parameters or feed-forward network. Loops do not nest.
 
 `Config.swiglu_product_limit` clamps the signed SwiGLU product before its
 down-projection in every block, including every shared-core pass. The default
 is `2048.0`; `None` disables it. The clamp leaves in-range products unchanged
-and cannot repair NaNs produced earlier. The SwiGLU down-projection runs in
-FP32 and keeps its output in FP32 through the residual addition. Its FP16
-output overflowed even with the clamp and additional scaling. Gate and value
-projections still use FP16 autocast.
+and cannot repair NaNs produced earlier. Under training autocast, the SwiGLU
+down-projection and its residual addition run in FP32 to give large
+activations more headroom. The gate and value projections use FP16.
 
-Short convolution keeps its input projection under FP16 autocast, then uses
-FP32 for both gate products, the depthwise convolution, and the output
-projection. The FP16 output projection overflowed on a finite gated input.
+Short convolution uses FP16 autocast for its input projection, then FP32 for
+both gate products, the depthwise convolution, and the output projection.
 
 Local attention uses the Turing fork's native FP16 sliding-window kernels.
 Global attention remains on causal PyTorch SDPA. Both attention mixers use
 FP32 for the output projection into the residual stream; the attention
 kernels and query, key, value, and gate projections are unchanged.
 
-Tool training requires a new `--run-dir` when changing the schedule.
-Pretraining can resume parameter-compatible changes or warm-start a separate
-run as described above. Existing prepared data can be reused.
-The sandwich RMSNorm architecture changes learned parameter names and requires
-a fresh run; old LayerNorm checkpoints cannot initialize it.
+Pretraining can resume parameter-compatible schedule changes or initialize a
+separate run as described above. Existing prepared pretraining data can be reused.

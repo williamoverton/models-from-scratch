@@ -14,7 +14,7 @@ The code, notebooks, and design notes are meant to be read and experimented with
 | Project | What it explores |
 | --- | --- |
 | [Doggie Diffusion](src/doggie-diffusion/README.md) | Pixel-space diffusion for 64×64 dog images, with fixed-seed comparisons of denoising steps and EMA weights. |
-| [Waltzer](src/waltzer/README.md) | A small looped language model trained from scratch, with a separate synthetic tool-call training experiment. |
+| [Waltzer](src/waltzer/README.md) | A small looped language model trained from scratch, with synthetic tool-call fine-tuning. |
 
 ## Running the experiments
 

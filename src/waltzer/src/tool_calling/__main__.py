@@ -7,7 +7,8 @@ from pathlib import Path
 from threading import Event
 
 from .data_generation import DEFAULT_SEED
-from .prepare_data import DEFAULT_CONTEXT_LENGTH, prepare_data
+from .prepare_data import prepare_data
+from .tool_base import DEFAULT_BASE_DIR
 
 
 def _positive_int(value: str) -> int:
@@ -23,8 +24,10 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     prepare = commands.add_parser("prepare-data", help="Build a fresh prepared bundle offline.")
     prepare.add_argument("--output-dir", type=Path, required=True, help="New directory for the bundle.")
-    prepare.add_argument("--context-length", type=_positive_int, default=DEFAULT_CONTEXT_LENGTH,
-                         help=f"Maximum encoded row length (default: {DEFAULT_CONTEXT_LENGTH}).")
+    prepare.add_argument("--base-dir", type=Path, default=DEFAULT_BASE_DIR,
+                         help=f"FP32 Waltzer Base release directory (default: {DEFAULT_BASE_DIR}).")
+    prepare.add_argument("--context-length", type=_positive_int,
+                         help="Maximum encoded row length (default: Base context + final target).")
     prepare.add_argument("--seed", type=int, default=DEFAULT_SEED,
                          help=f"Corpus generation seed (default: {DEFAULT_SEED}).")
 
@@ -33,7 +36,7 @@ def main() -> None:
     prepare_text.add_argument("--qa", type=Path, required=True, help="Stack Exchange JSONL, gzip file, or shard directory.")
     prepare_text.add_argument("--tokenizer", type=Path, required=True, help="Saved tokenizer with tool protocol IDs.")
     prepare_text.add_argument("--output-dir", type=Path, required=True, help="New directory for the bundle.")
-    prepare_text.add_argument("--context-length", type=_positive_int, default=DEFAULT_CONTEXT_LENGTH)
+    prepare_text.add_argument("--context-length", type=_positive_int, default=1024)
     prepare_text.add_argument("--windows-per-source", type=_positive_int,
                               help="Cap training windows per source; omit to prepare all data.")
     prepare_text.add_argument("--workers", type=_positive_int,
@@ -44,6 +47,8 @@ def main() -> None:
     train.add_argument("--data-dir", type=Path, required=True, help="Directory from prepare-data.")
     train.add_argument("--run-dir", type=Path, required=True,
                        help="Directory for checkpoint.pt, training.log, and metrics.sqlite3.")
+    train.add_argument("--base-dir", type=Path, default=DEFAULT_BASE_DIR,
+                       help=f"FP32 Waltzer Base release directory (default: {DEFAULT_BASE_DIR}).")
 
     train.add_argument("--headless", action="store_true",
                        help="Start immediately without the dashboard; SIGINT or SIGTERM saves and stops.")
@@ -52,7 +57,8 @@ def main() -> None:
 
     if args.command == "prepare-data":
         try:
-            manifest = prepare_data(args.output_dir, context_length=args.context_length, seed=args.seed)
+            manifest = prepare_data(args.output_dir, base_dir=args.base_dir,
+                                    context_length=args.context_length, seed=args.seed)
         except (OSError, ValueError) as error:
             prepare.error(str(error))
         counts = ", ".join(f"{name}: {split['records']:,} rows" for name, split in manifest["splits"].items())
@@ -75,10 +81,20 @@ def main() -> None:
         print(f"Prepared {args.output_dir} ({counts}; context length: {manifest['context_length']}).")
         return
 
+    if args.command == "train":
+        from .training import training_session
+
+        try:
+            with training_session(data_dir=args.data_dir, run_dir=args.run_dir, base_dir=args.base_dir) as worker:
+                status = _run_training(args, train=worker)
+        except (OSError, RuntimeError, ValueError) as error:
+            train.error(str(error))
+        raise SystemExit(status)
+
     raise SystemExit(_run_training(args))
 
 
-def _run_training(args: argparse.Namespace) -> int:
+def _run_training(args: argparse.Namespace, *, train=None) -> int:
     """Send the same training worker to the dashboard or the headless runner."""
     generation_request = None
     generate_text = None
@@ -114,12 +130,9 @@ def _run_training(args: argparse.Namespace) -> int:
                                     swallow_math_dir=launch.swallow_math_dir, fineweb_edu_dir=launch.fineweb_edu_dir,
                                     run_dir=run_dir)
     else:
-        from .training import run_training
-
         run_dir = args.run_dir
         history_path = run_dir / "metrics.sqlite3"
         headless = args.headless
-        train = partial(run_training, data_dir=args.data_dir, run_dir=run_dir)
         title = "Tool Calling"
 
     log_path = run_dir / "training.log"

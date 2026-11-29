@@ -1,0 +1,165 @@
+"""Read and publish pretraining v1 checkpoints without changing their on-disk fields."""
+
+from dataclasses import asdict, dataclass
+from logging import Logger
+from math import isfinite
+from pathlib import Path
+import stat
+
+import torch
+
+from ._checkpoint_io import atomic_save
+from .config import Config
+from .model import LanguageModel
+from .pretrain_mix import MIX, SOURCES, current_cursor
+from .pretrain_packs import PackedBundle
+
+LATEST = "pretrain-latest.pt"
+BEST = "pretrain-best.pt"
+_FORMAT = "llm-from-scratch/tool-calling-pretrain"
+_VERSION = 1
+_OPTIMIZER = "fused-adamw"
+
+
+@dataclass
+class Progress:
+    """Counters describe committed Adam updates; skipped attempts never consume rows."""
+
+    step: int = 0
+    overflow_skips: int = 0
+    validated_step: int = 0
+    best_step: int = 0
+    best_loss: float | None = None
+    last_loss: float = 0.0
+
+
+def make_metadata(config: Config, bundle: PackedBundle) -> dict:
+    """Bind model, data, and cursor settings to the current run."""
+    settings = asdict(config)
+    del settings["sample_temperature"]  # Preview-only; not part of the training state.
+    # Keep the on-disk name for the LR endpoint so saved runs resume unchanged.
+    settings["pretrain_token_budget"] = settings.pop("pretrain_decay_end_tokens")
+    metadata = {
+        "format": _FORMAT,
+        "version": _VERSION,
+        "optimizer": _OPTIMIZER,
+        "settings": settings,
+        "manifest_sha256": bundle.manifest_sha256,
+        "mix": MIX,
+        "mix_start_step": 0,
+        "mix_offsets": dict.fromkeys(SOURCES, 0),
+        "tokenizer_sha256": bundle.tokenizer_sha256,
+        "vocab_size": bundle.tokenizer.vocab_size,
+    }
+    if bundle.discarded_targets:
+        # Bind truncated layouts without changing resume identity for exact splits.
+        metadata["discarded_targets_per_row"] = bundle.discarded_targets
+    return metadata
+
+
+def initialize_weights(path: Path, metadata: dict, model: LanguageModel, log: Logger) -> None:
+    """Load only compatible weights from a latest or best pretraining checkpoint."""
+    try:
+        saved = torch.load(path, map_location="cpu", weights_only=True)
+        source = saved["metadata"]
+        if (saved["kind"] not in ("latest", "best")
+                or (source["format"], source["version"]) != (metadata["format"], metadata["version"])):
+            raise ValueError("Unsupported pretraining checkpoint format.")
+        if source["tokenizer_sha256"] != metadata["tokenizer_sha256"]:
+            raise ValueError("Checkpoint tokenizer differs from the prepared bundle.")
+        model.load_state_dict(saved["model"], strict=True)
+    except Exception as error:
+        raise ValueError(f"Cannot initialize weights from {path}: {error}") from error
+    log.info("Initialized model weights from %s. Starting at step 0 with fresh optimizer state.", path)
+
+
+def _latest_metadata(saved: dict, bundle: PackedBundle) -> dict:
+    metadata = saved["metadata"]
+    if (saved["kind"] != "latest" or metadata["format"] != _FORMAT or metadata["version"] != _VERSION
+            or metadata["tokenizer_sha256"] != bundle.tokenizer_sha256
+            or metadata["vocab_size"] != bundle.tokenizer.vocab_size):
+        raise ValueError("Checkpoint format or prepared bundle differs.")
+    return metadata
+
+
+def _check_layout(metadata: dict, bundle: PackedBundle) -> None:
+    if metadata["settings"]["context_length"] != bundle.context_length:
+        raise ValueError("Cannot resume after changing Config.context_length.")
+    if metadata.get("discarded_targets_per_row") != (bundle.discarded_targets or None):
+        raise ValueError("Cannot resume after changing the pretraining window layout.")
+
+
+def restore_latest(path: Path, metadata: dict, bundle: PackedBundle, model: LanguageModel,
+                   optimizer: torch.optim.AdamW, scaler: torch.amp.GradScaler,
+                   device: torch.device) -> tuple[Progress, dict] | None:
+    """Restore a current-mix checkpoint, or start fresh if it is missing."""
+    try:
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISREG(mode):
+            raise ValueError("Expected a regular checkpoint file.")
+        saved = torch.load(path, map_location="cpu", weights_only=True)
+        previous = _latest_metadata(saved, bundle)
+        if previous.get("optimizer") != _OPTIMIZER:
+            raise ValueError("Checkpoint does not use fused AdamW; set PretrainConfig.init_from to load weights only.")
+        _check_layout(previous, bundle)
+        # The sampler derives its row positions from the saved step and these settings.
+        for name in ("batch_size", "seed"):
+            if previous["settings"][name] != metadata["settings"][name]:
+                raise ValueError(f"Cannot preserve the data cursor after changing {name}.")
+        for name in ("pretrain_peak_lr", "pretrain_final_lr", "pretrain_warmup_tokens", "pretrain_token_budget"):
+            if previous["settings"][name] != metadata["settings"][name]:
+                raise ValueError(f"Cannot resume with a changed pretraining schedule ({name}).")
+        progress = Progress(**saved["progress"])
+        if (any(type(value) is not int or value < 0 for value in
+                (progress.step, progress.overflow_skips, progress.validated_step, progress.best_step))
+                or not progress.best_step <= progress.validated_step <= progress.step
+                or (progress.best_step == 0) != (progress.best_loss is None)
+                or (progress.best_loss is not None and not isfinite(progress.best_loss))
+                or not isfinite(progress.last_loss)):
+            raise ValueError("Invalid checkpoint counters or loss.")
+        metadata["mix_start_step"], metadata["mix_offsets"] = current_cursor(
+            previous, progress.step, bundle.manifest_sha256,
+        )
+        model.load_state_dict(saved["model"], strict=True)
+        optimizer.load_state_dict(saved["optimizer"])
+        scaler.load_state_dict(saved["scaler"])
+        torch.set_rng_state(saved["cpu_rng"])
+        torch.cuda.set_rng_state(saved["cuda_rng"], device)
+        return progress, previous
+    except Exception as error:
+        raise ValueError(f"Cannot resume {path}: {error} For a fresh start, change PretrainConfig.run_dir.") from error
+
+
+def read_preview_weights(path: Path, bundle: PackedBundle) -> tuple[dict[str, torch.Tensor], int]:
+    """Check that the latest checkpoint matches the inspected packs before sampling."""
+    try:
+        saved = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+        metadata = _latest_metadata(saved, bundle)
+        _check_layout(metadata, bundle)
+        step = saved["progress"]["step"]
+        current_cursor(metadata, step, bundle.manifest_sha256)
+        return saved["model"], step
+    except Exception as error:
+        raise ValueError(f"Cannot preview {path}: {error}") from error
+
+
+def write_latest(path: Path, metadata: dict, progress: dict, model: LanguageModel,
+                 optimizer: torch.optim.AdamW, scaler: torch.amp.GradScaler, device: torch.device) -> None:
+    """Commit model, optimizer, scaler, RNGs, and derived cursor inputs together."""
+    atomic_save(path, {
+        "kind": "latest", "metadata": metadata, "progress": progress,
+        "model": model.state_dict(), "optimizer": optimizer.state_dict(),
+        "scaler": scaler.state_dict(), "cpu_rng": torch.get_rng_state(),
+        "cuda_rng": torch.cuda.get_rng_state(device),
+    })
+
+
+def write_best(path: Path, metadata: dict, progress: Progress, model: LanguageModel) -> None:
+    """Publish fine-tunable weights with their architecture and tokenizer identities."""
+    atomic_save(path, {
+        "kind": "best", "metadata": metadata, "step": progress.best_step,
+        "validation_loss": progress.best_loss, "model": model.state_dict(),
+    })
