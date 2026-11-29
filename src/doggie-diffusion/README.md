@@ -13,6 +13,23 @@ after 100, 500, and 1,000 denoising steps.
 
 ![Current weights (top) and EMA weights (bottom) at training step 50,000, each showing a fixed-seed generation after 100, 500, and 1,000 denoising steps.](training-step-50000.png)
 
+## Generate an image from exported weights
+
+With CUDA available, run from the repository root, using a local copy of the
+dense-skip EMA `model.safetensors`:
+
+```bash
+uv run --package doggie-diffusion doggie-diffusion-generate \
+  /path/to/model.safetensors --seed 19 --output dog.png
+```
+
+This writes one 64×64 RGB PNG after all 1,000 denoising steps. The seed controls
+the initial noise and the noise added during denoising. No dataset, training
+checkpoint, or dashboard session is needed.
+
+See the [model card](release/README.md) for the step 50,014 export, sample
+gallery, and training data.
+
 ## Prepare the dataset
 
 The complete [SDIP dog dataset](https://huggingface.co/datasets/rmokady/SDIP_dog)
@@ -61,14 +78,12 @@ Training messages and full training-failure tracebacks go to the git-ignored
 `logs/training.log`, relative to the working directory. Start archives the
 previous log as `training.log.1` and keeps up to 1,000 numbered archives.
 
-Model and training defaults live in
-`src/doggie_diffusion/settings.py`. Preview and checkpoint intervals are
-independent, both currently every 1,000 processed training batches.
-The U-Net uses feature channels `(96, 192, 384, 384)`, with batch size 32,
-in-process data loading (`loading_workers=0`), and AdamW at
-learning rate 0.0002 with zero weight decay. Add loading subprocesses only
-if measurements show data loading is a bottleneck. GPU memory use and
-throughput have not yet been measured.
+Model and training defaults live in `src/doggie_diffusion/settings.py`.
+Previews and checkpoints each run every 1,000 processed batches. The step count
+includes batches where FP16 overflow skips the optimizer update.
+The U-Net uses feature channels `(96, 192, 384, 384)`. Training uses batches of
+32, in-process data loading, and AdamW at a learning rate of 0.0002 with no
+weight decay.
 
 Each encoder residual block supplies a skip to a matching decoder residual
 block. With two blocks at each of the 64×64, 32×32, and 16×16 levels, this
@@ -106,29 +121,6 @@ display-only. If G coincides with a scheduled preview, the scheduled preview
 satisfies it and retains its normal EMA-image save.
 Sample saving is independent of checkpoint saves; historical checkpoints
 are not retained. Repeating a scheduled training step overwrites its sample.
-
-## Agreed training behavior
-
-- Begin with 64×64 images; reduce resolution if iteration is too slow.
-- Measure progress and run length in processed training batches, not epochs.
-  FP16 overflow skips still advance the step count. Shuffle the training data.
-- Load Parquet data in bounded portions and decode images as needed for
-  batches; do not preload the complete dataset into RAM or GPU memory.
-- Every 1,000 training steps, display current and EMA generations with matched
-  randomness, each with snapshots after 100, 500, and 1,000 denoising steps,
-  in the dashboard using textual-image.
-- Keep save/resume simple, with git-ignored `trained-models/{model-name}/`
-  storage. Deleting the model directory starts over.
-
-The original discussion is recorded in
-[the decision log](../../design-log/2026-11-10-doggy-diffusion.md), including
-baseline architecture and checkpoint recommendations not yet agreed.
-The project directory now uses the user's requested spelling `doggie-diffusion`;
-the earlier decision log used `doggy-diffusion`.
-
-The [full-dataset training decision](../../design-log/2026-11-11-doggie-diffusion-full-dataset.md)
-supersedes the original 10,000-image subset plan and records step-based
-training and dynamic loading requirements.
 
 ## Proposed network diagram
 
