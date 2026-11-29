@@ -27,11 +27,12 @@ def stage_masks(targets: torch.Tensor, tokenizer: Tokenizer) -> dict[str, torch.
     answer_start = targets == control["<ASSISTANT>"]
     answer_end = targets == control["<END_OF_DOCUMENT>"]
     call = (call_start.cumsum(1) - call_end.cumsum(1) + call_end) > 0
-    answer = (answer_start.cumsum(1) - answer_end.cumsum(1) + answer_end) > 0
     supervised = targets != IGNORE_TARGET
 
     positions = torch.arange(1, targets.shape[1] + 1, device=targets.device)
+    answer_boundary = torch.where(answer_start, positions, 0).cummax(1).values
     name_boundary = torch.where(call_start, positions, 0).cummax(1).values
+    answer = (answer_boundary > name_boundary) | answer_end
     argument_boundary = torch.where(
         (targets == control["<DELIMETER>"]) | call_end, positions, 0
     ).cummax(1).values
@@ -59,8 +60,8 @@ def _balanced_sample(groups: dict, budget: int) -> list[Record]:
     return [record for name in names for record in _evenly_spaced(groups[name], counts[name])]
 
 
-def _reference(record: Record, call: int, terminators: set[int], tokenizer: Tokenizer):
-    """Find the first supervised call with a nonempty ordinary-byte tool name."""
+def _reference(record: Record, tool: int, call: int, terminators: set[int], tokenizer: Tokenizer):
+    """Find the supervised call and whether its prefix offers multiple tools."""
     tokens = record.tokens.tolist()
     if call not in tokens:
         return None
@@ -73,7 +74,8 @@ def _reference(record: Record, call: int, terminators: set[int], tokenizer: Toke
             end += 1
         if end > start + 1 and end < len(tokens) and mask[end] and tokens[end] in terminators:
             expected = b"".join(tokenizer.vocabulary[token] for token in tokens[start + 1:end])
-            return tokens[:start], expected
+            prefix = tokens[:start]
+            return prefix, expected, prefix.count(tool) > 1
     return None
 
 
@@ -84,6 +86,7 @@ class Validation:
         self.tokenizer = tokenizer
         self.config = config
         control = tokenizer.control_token_ids
+        tool_id = control["<TOOL>"]
         self.call_id = control["<TOOL_CALL>"]
         self.terminators = {control["<DELIMETER>"], control["<EXECUTE>"]}
         groups = defaultdict(list)
@@ -92,7 +95,7 @@ class Validation:
             if stop_event.is_set():
                 break
             groups[record.schema_id].append(record)
-            reference = _reference(record, self.call_id, self.terminators, tokenizer)
+            reference = _reference(record, tool_id, self.call_id, self.terminators, tokenizer)
             if reference is not None:
                 references[record.schema_id].append(reference)
         self.records = _balanced_sample(groups, config.eval_batches * config.batch_size)
@@ -100,10 +103,11 @@ class Validation:
                            for reference in _evenly_spaced(references[schema], min(5, len(references[schema])))]
 
     def _tool_name_accuracy(self, model, device, stop_event):
-        correct = 0
+        correct = multi_correct = 0
+        multi_evaluated = sum(multiple for _, _, multiple in self.references)
         for offset in range(0, len(self.references), self.config.batch_size):
-            active = [(prefix.copy(), expected, b"", False)
-                      for prefix, expected in self.references[offset:offset + self.config.batch_size]]
+            active = [(prefix.copy(), expected, b"", False, multiple)
+                      for prefix, expected, multiple in self.references[offset:offset + self.config.batch_size]]
             while active:
                 if stop_event.is_set():
                     return None
@@ -119,20 +123,22 @@ class Validation:
                 if not torch.isfinite(logits).all().item():
                     raise FloatingPointError("Non-finite logits during greedy tool-name validation.")
                 following = []
-                for (prefix, expected, emitted, started), token in zip(active, logits.argmax(-1).tolist()):
+                for (prefix, expected, emitted, started, multiple), token in zip(active, logits.argmax(-1).tolist()):
                     if not started:
                         if token == self.call_id:
                             prefix.append(token)
-                            following.append((prefix, expected, emitted, True))
+                            following.append((prefix, expected, emitted, True, multiple))
                     elif token in self.terminators:
-                        correct += emitted == expected
+                        if emitted == expected:
+                            correct += 1
+                            multi_correct += multiple
                     elif token in self.tokenizer.vocabulary:
                         emitted += self.tokenizer.vocabulary[token]
                         if expected.startswith(emitted):
                             prefix.append(token)
-                            following.append((prefix, expected, emitted, True))
+                            following.append((prefix, expected, emitted, True, multiple))
                 active = following
-        return correct, len(self.references)
+        return (correct, len(self.references)), (multi_correct, multi_evaluated)
 
     @torch.no_grad()
     def evaluate(self, model, device: torch.device, stop_event: Event):

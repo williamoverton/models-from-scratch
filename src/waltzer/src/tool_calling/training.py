@@ -31,7 +31,7 @@ def _stage_metrics(losses, masks, split: str) -> dict[str, float]:
 
 
 def _add_validation_metrics(result, metrics: dict[str, float], log: Logger, step: int) -> None:
-    stages, schemas, (correct, evaluated) = result
+    stages, schemas, ((correct, evaluated), (multi_correct, multi_evaluated)) = result
     for stage, (total, count) in stages.items():
         name = "validation loss" if stage == "overall" else f"validation {stage} loss"
         if count:
@@ -42,6 +42,10 @@ def _add_validation_metrics(result, metrics: dict[str, float], log: Logger, step
     metrics["greedy tool names evaluated"] = evaluated
     if evaluated:
         metrics["greedy tool-name accuracy"] = correct / evaluated
+    metrics["greedy multi-tool names correct"] = multi_correct
+    metrics["greedy multi-tool names evaluated"] = multi_evaluated
+    if multi_evaluated:
+        metrics["greedy multi-tool name accuracy"] = multi_correct / multi_evaluated
     for schema, (total, count, samples) in sorted(schemas.items()):
         log.info("Step %s validation schema %s: %.4f (%s targets, %s samples)",
                  step, schema, total / count, count, samples)

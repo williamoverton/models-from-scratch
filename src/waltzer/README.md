@@ -272,7 +272,7 @@ Set up the repository environment using the [development guide](../../DEVELOMENT
 Run these commands from the workspace root:
 
 ```sh
-uv run --locked waltzer prepare-data --output-dir datasets/waltzer-base-tools
+uv run --locked waltzer prepare-data --output-dir datasets/waltzer-base-tool-choice
 ```
 
 Preparation uses seed 42 by default and refuses an existing output path.
@@ -281,6 +281,34 @@ and 12 validation schemas) under `structured/`, then uses the Waltzer Base
 tokenizer to write `train.parquet` and `validation.parquet`. Each row stores
 `tokens`, `loss_mask`, and `schema_id`; the mask selects assistant targets.
 Keep the splits, tokenizer, and manifest together.
+
+Each schema can define up to ten independent tasks. By default, **each
+training task** generates 175 cases with six presentations per case, and
+each validation task generates 100 cases with two presentations per case.
+
+`Task.traces` contains alternative conversations. Each presentation picks
+one trace, then chooses a wording for each `User` and `Assistant` step.
+A `Call` selects an offline simulator by tool ID and emits both the
+supervised assistant call and the unsupervised tool result.
+
+```python
+traces=(
+    (
+        User(("How long will a {size} parcel take by {service}?",)),
+        Call("estimate_parcel_delivery_days", size="{size}", service="{service}", save_as="eta"),
+        Assistant(("Expected delivery: {eta} days.",)),
+        User(("And how much would that cost?",)),
+        Call("shipping_quote", size="{size}", service="{service}", save_as="fee"),
+        Assistant(("The fee is {fee}.",)),
+    ),
+)
+```
+
+With no argument templates, `Call` uses the simulator's case preparation.
+Explicit arguments can reference case fields or earlier results. For dict
+results, use dotted fields such as `{parcel.service}`. The prompt contains
+every tool called by the selected trace and random alternatives up to five
+total. All offered tools use the same rendering and shuffle policy.
 
 Preparation and training both accept `--base-dir`, which defaults to
 `trained-models/releases/waltzer-40m-base-local`. Use a bundle with FP32
@@ -293,8 +321,8 @@ Reprepare old tool bundles that used a separately fitted tokenizer.
 
 ```sh
 uv run --locked waltzer train \
-  --data-dir datasets/waltzer-base-tools \
-  --run-dir trained-models/tool-calling/runs/waltzer-base-tools
+  --data-dir datasets/waltzer-base-tool-choice \
+  --run-dir trained-models/tool-calling/runs/waltzer-base-tool-choice
 ```
 
 Press **S** to start or resume. Training runs until you press **X** to stop or
@@ -322,8 +350,9 @@ The model combines causal convolution with local and global attention. During
 training, the whole interaction is visible as a causal prefix; next-token loss
 is applied only to assistant tokens, including structured calls and answers.
 The validation split holds out schemas, not necessarily operation patterns.
-Greedy tool-name accuracy checks call framing and the name, not argument
-correctness or end-to-end tool success.
+Greedy tool-name accuracy checks the first call's framing and name, not
+argument correctness or end-to-end success. `greedy multi-tool name accuracy`
+reports the same score on held-out prompts that offered at least two tools.
 
 ### Block schedule
 
