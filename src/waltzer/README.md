@@ -131,6 +131,10 @@ Run from the workspace root. `PretrainConfig` in
 the run directory, and launch behavior.
 `pretrain` takes no training arguments.
 
+Pretraining captures the fixed-shape forward, loss, and scaled backward pass
+once per worker. Optimizer updates, loss scale updates, and overflow retries
+remain outside the CUDA Graph.
+
 `Config.context_length` in [`config.py`](src/tool_calling/config.py) controls
 the model context. The default bundle stores 1,024-token windows (1,025 IDs
 for shifted inputs and targets). Set the model context lower to reuse the same

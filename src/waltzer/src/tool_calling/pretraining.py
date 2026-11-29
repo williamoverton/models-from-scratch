@@ -465,6 +465,43 @@ def _loss(model: LanguageModel, batch: tuple[torch.Tensor, torch.Tensor],
                            ignore_index=_IGNORE_TARGET, reduction=reduction)
 
 
+class _TrainingGraph:
+    """Replay pretraining forward and backward with stable inputs and gradients."""
+
+    def __init__(self, model: LanguageModel, batch: tuple[torch.Tensor, torch.Tensor],
+                 scaler: torch.amp.GradScaler) -> None:
+        self.batch = tuple(tensor.contiguous().clone() for tensor in batch)
+        parameters = tuple(model.parameters())
+
+        def forward_backward() -> tuple[torch.Tensor, tuple[torch.Tensor, ...]]:
+            with autocast():
+                loss = _loss(model, self.batch, "mean")
+            # GradScaler updates the same device scale tensor between replays.
+            return loss, torch.autograd.grad(scaler.scale(loss), parameters)
+
+        device = batch[0].device
+        current = torch.cuda.current_stream(device)
+        stream = torch.cuda.Stream(device=device)
+        stream.wait_stream(current)
+        # Initialize CUDA kernels and the loss scale without taking an optimizer step.
+        with torch.cuda.stream(stream):
+            forward_backward()
+        current.wait_stream(stream)
+        self.graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(self.graph, stream=stream):
+            self.loss, gradients = forward_backward()
+        # Each replay overwrites these buffers; AdamW and GradScaler use them in place.
+        for parameter, gradient in zip(parameters, gradients, strict=True):
+            parameter.grad = gradient
+
+    def __call__(self, batch: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
+        """Copy a new fixed-shape batch into the captured inputs and replay."""
+        for destination, source in zip(self.batch, batch, strict=True):
+            destination.copy_(source)
+        self.graph.replay()
+        return self.loss
+
+
 _VALIDATION_DELAY_SCALE = 1 / 3
 
 
@@ -632,6 +669,7 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
     if resumed_validation:
         report(TrainingProgress(progress.step, None, resumed_validation))
     validation_metrics = {}
+    training_graph = None
     while not stop_event.is_set():
         started = perf_counter()
         source, source_batch = _source_batch(progress.step, mix_start_step, mix_offsets)
@@ -643,8 +681,9 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
             group["lr"] = learning_rate
         # A skipped update retries the same rows and learning rate.
         while not stop_event.is_set():
-            with autocast():
-                loss = _loss(model, batch, "mean")
+            if training_graph is None:
+                training_graph = _TrainingGraph(model, batch, scaler)
+            loss = training_graph(batch)
             loss_value = loss.item()
             if not isfinite(loss_value):
                 del loss
@@ -653,10 +692,8 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
                 with autocast():
                     log_forward_failure(model, lambda: _loss(model, batch, "mean"), log)
                 raise FloatingPointError(f"Non-finite pretraining loss before update {progress.step + 1}.")
-            scaler.scale(loss).backward()
             scaler.step(optimizer)
             scaler.update()
-            optimizer.zero_grad(set_to_none=True)
             del loss
             new_scale = scaler.get_scale()
             if new_scale <= 0 or not isfinite(new_scale):
@@ -760,7 +797,7 @@ def run_pretraining(report: ProgressCallback, stop_event: Event, *, data_dir: Pa
                     sample_prompt: Callable[[], str], step_delay: Callable[[], float],
                     verify_shards: bool = False, init_from: Path | None = None,
                     generation_request: Event | None = None) -> None:
-    """Run resumable CUDA FP16/fused AdamW pretraining until stopped."""
+    """Run resumable CUDA Graph FP16/fused AdamW pretraining until stopped."""
     initial_delay = step_delay()
     if not isfinite(initial_delay) or initial_delay < 0:
         raise ValueError("PretrainConfig.step_delay_seconds must be finite and nonnegative.")
@@ -783,7 +820,7 @@ def run_pretraining(report: ProgressCallback, stop_event: Event, *, data_dir: Pa
         model = LanguageModel(bundle.tokenizer.vocab_size, config).to(device)
         optimizer = torch.optim.AdamW(model.parameters(), lr=config.pretrain_peak_lr, fused=True)
         scaler = torch.amp.GradScaler("cuda")
-        log.info("%s, FP16 autocast, fused AdamW, %s parameters, context %s, batch size %s",
+        log.info("%s, CUDA Graph FP16 autocast, fused AdamW, %s parameters, context %s, batch size %s",
                  device, sum(parameter.numel() for parameter in model.parameters()), config.context_length,
                  config.batch_size)
         _train(report, stop_event, log=log, run_dir=run_dir, bundle=bundle, config=config,
