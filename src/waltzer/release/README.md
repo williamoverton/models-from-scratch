@@ -20,7 +20,11 @@ tags:
 
 # Waltzer-40M-base
 
+![Waltzer fairground badge](../waltzer-logo.svg)
+
 I trained Waltzer-40M-base from scratch on a single GeForce RTX 2080 to see how far a small language model could get by running the same group of layers twice. It's the first model in the Waltzer family. Give it a text prefix and it predicts what comes next. It's not instruction-tuned or trained to call tools.
+
+The training code and project documentation are in [Models from Scratch on GitHub](https://github.com/williamoverton/models-from-scratch).
 
 ## Model
 

@@ -1,5 +1,7 @@
 # Waltzer
 
+![Waltzer fairground badge](./waltzer-logo.svg)
+
 Waltzer is a small looped language model. Pretrain it on ordinary text, then
 fine-tune the base model on synthetic tool calls to propose a call and write
 an answer from its simulated result. Neither the dashboard nor the model executes
