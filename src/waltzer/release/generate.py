@@ -86,7 +86,7 @@ def _sample_tokens(model: LanguageModel, prefix: list[int], budget: int, eod: in
 def main() -> None:
     """Load the sibling release files and stream a text continuation."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("prompt")
+    parser.add_argument("prompt", nargs="?", help="prompt text (default: read from stdin)")
     parser.add_argument("--max-new-tokens", type=int, help="cap generation (default: fill remaining context)")
     parser.add_argument("--temperature", type=float, default=0.95)
     parser.add_argument("--seed", type=int, help="set a repeatable sampling seed (default: random)")
@@ -95,6 +95,11 @@ def main() -> None:
         parser.error("max-new-tokens must be positive")
     if not math.isfinite(args.temperature) or args.temperature <= 0:
         parser.error("temperature must be positive and finite")
+    prompt = args.prompt
+    if prompt is None:
+        if sys.stdin.isatty():
+            parser.error("provide a prompt argument or pipe a prompt into stdin")
+        prompt = sys.stdin.read()
     if not torch.cuda.is_available():
         parser.error("Waltzer inference requires CUDA and a compatible FlashAttention build")
 
@@ -102,7 +107,7 @@ def main() -> None:
     manifest = json.loads((root / "config.json").read_text(encoding="utf-8"))
     config = ModelConfig.from_mapping(manifest["model_settings"])
     tokenizer = Tokenizer.load(root / "tokenizer.json")
-    prefix = tokenizer.encode(args.prompt)
+    prefix = tokenizer.encode(prompt)
     if not 0 < len(prefix) < config.context_length:
         parser.error(f"prompt must encode to 1–{config.context_length - 1} tokens")
     budget = config.context_length - len(prefix)
@@ -123,7 +128,7 @@ def main() -> None:
     if weight_format is None:
         model.fuse_qkv_for_inference()
     fp16 = weight_format is None and model.embeddings.token_embedding.weight.dtype == torch.float16
-    print(args.prompt, end="", flush=True)
+    print(prompt, end="", flush=True)
     # Byte-level tokens can split a UTF-8 character across several samples.
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     torch.cuda.synchronize(device)

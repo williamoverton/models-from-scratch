@@ -50,6 +50,9 @@ Download the model repository files together. The example uses the bundled token
 python generate.py 'Nottinghamshire is located in the center of'
 ```
 
+Omit the positional prompt to read it from standard input, including any
+newlines. For example: `python generate.py --max-new-tokens 128 < prompt.txt`.
+
 `model.safetensors` contains the model weights, not the optimizer or training state. `config.json` describes the exact architecture and identifies `tokenizer.json` by SHA-256. The command streams the continuation and stops at end-of-document or when the prompt and completion together reach 800 tokens. Set `--max-new-tokens` to cap the completion earlier.
 Sampling uses a fresh random seed each run. Pass `--seed 42` to repeat the same sampling sequence.
 The final stderr line reports generated tokens per second, including text streaming but excluding model loading and prompt tokenization.
