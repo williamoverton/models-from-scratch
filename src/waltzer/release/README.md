@@ -44,7 +44,7 @@ The local windows include the current token. Before the second pass, the model a
 
 ## Generate with PyTorch
 
-Download the model repository files together. The example uses the bundled tokenizer and model source, not Transformers. It runs on CUDA with FP16 autocast. On a Turing GPU, install the [pinned FlashAttention fork](https://github.com/williamoverton/flash-attention-2080ti/tree/3b3e89957f702999a8d1759c36be9136066c1d59) using its PyTorch 2.15 build instructions. The training setup was Linux x86-64, Python 3.14, and PyTorch 2.15 (`cu132`). Install `safetensors` in the same environment, then run from the downloaded directory:
+Download the model repository files together (for example, `hf download williamoverton/waltzer-40m-base --local-dir waltzer-40m-base`). The example uses the bundled tokenizer and model source, not Transformers. It runs on CUDA with FP16 autocast. On a Turing GPU, install the [pinned FlashAttention fork](https://github.com/williamoverton/flash-attention-2080ti/tree/3b3e89957f702999a8d1759c36be9136066c1d59) using its PyTorch 2.15 build instructions. The training setup was Linux x86-64, Python 3.14, and PyTorch 2.15 (`cu132`). Install `safetensors` in the same environment, then run from the downloaded directory:
 
 ```sh
 python generate.py 'Nottinghamshire is located in the center of'
@@ -53,12 +53,11 @@ python generate.py 'Nottinghamshire is located in the center of'
 Omit the positional prompt to read it from standard input, including any
 newlines. For example: `python generate.py --max-new-tokens 128 < prompt.txt`.
 
-`model.safetensors` contains the model weights, not the optimizer or training state. `config.json` describes the exact architecture and identifies `tokenizer.json` by SHA-256. The command streams the continuation and stops at end-of-document or when the prompt and completion together reach 800 tokens. Set `--max-new-tokens` to cap the completion earlier.
+The public release's `model.safetensors` contains FP32 model weights, not the optimizer or training state. `config.json` describes the exact architecture and identifies `tokenizer.json` by SHA-256. The command streams the continuation and stops at end-of-document or when the prompt and completion together reach 800 tokens. Set `--max-new-tokens` to cap the completion earlier.
 Sampling uses a fresh random seed each run. Pass `--seed 42` to repeat the same sampling sequence.
 The final stderr line reports generated tokens per second, including text streaming but excluding model loading and prompt tokenization.
 
-Floating-point bundles pack each attention block's query, key, and value weights into a single projection at load time. All bundles project vocabulary logits only for the last position. The default FP32 bundle still processes the full prefix on each step. The optional local FP16 bundle processes the prompt once, then keeps attention keys and values and recent convolution inputs to generate one token at a time.
-The FP16 bundle uses CUDA Graph replay for that single-token model forward. Throughput includes graph setup; sampling and streaming stay outside the graph.
+The FP32 generator packs each attention block's query, key, and value weights into one projection at load time. It processes the full prefix at each step and computes vocabulary logits only for the last position.
 
 ## Pretraining
 
@@ -83,7 +82,9 @@ FineWeb and FineWeb-Edu were not deduplicated against each other. The training t
 
 Internal next-token validation uses fixed held-out windows. The final protocol uses 60 windows per source and weights each source by its sampling share. The chart reports the overall loss logged at the time, not a single benchmark applied retrospectively. Breaks mark changes to the validation mix, so losses across those boundaries are not directly comparable.
 
-![Waltzer overall validation loss with dataset additions labeled at their cutovers](validation-loss.svg)
+The public release uses the final checkpoint saved on shutdown. The last validation was at update 1,369,700 (weighted loss 1.7533), 97 updates before that checkpoint. The final weights were not evaluated at shutdown.
+
+![Waltzer overall validation loss with dataset additions labeled at their cutovers](validation-loss.png)
 
 This is a small, English-focused research model. Treat its output as a continuation of the prompt, not as a verified answer. It can repeat itself, make up facts, or reflect biases in its training data.
 

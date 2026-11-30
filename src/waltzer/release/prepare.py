@@ -128,7 +128,7 @@ def _prepare(checkpoint_path: Path, tokenizer: Path, output: Path, *, include_we
     with TemporaryDirectory(dir=output.parent, prefix=f".{output.name}-") as temporary:
         staging = Path(temporary) / "release"
         staging.mkdir()
-        for name in ("README.md", "config.json", "generate.py", "quantization.py", "validation-loss.svg"):
+        for name in ("README.md", "config.json", "generate.py", "quantization.py", "validation-loss.png"):
             copyfile(_RELEASE / name, staging / name)
         release = json.loads((staging / "config.json").read_text(encoding="utf-8"))
         staged_tokenizer = staging / "tokenizer.json"

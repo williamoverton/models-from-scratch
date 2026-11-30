@@ -23,6 +23,10 @@ already have a copy. It targets Python 3.14 and PyTorch 2.15 (`cu132`).
 
 ## Prepare the Waltzer-40M-base release
 
+The public release is [williamoverton/waltzer-40m-base](https://huggingface.co/williamoverton/waltzer-40m-base).
+It uses the final `pretrain-latest.pt` from the main run (update 1,369,797),
+exported as FP32 safetensors.
+
 The [Hugging Face model card](release/README.md) and frozen config are in
 `release/`. From the workspace root, stage a local bundle without exporting
 weights. This reads a complete, atomically saved checkpoint and can run
@@ -81,11 +85,16 @@ logged validation update (ideally at or before the selected release checkpoint):
 ```sh
 python src/waltzer/release/plot_validation.py \
   trained-models/tool-calling/runs/pretrain-wiki-qa-8k-2loops \
-  --through-step 1365800 > src/waltzer/release/validation-loss.svg
+  --through-step 1369700 > src/waltzer/release/validation-loss.svg
+chromium --headless --disable-gpu --no-first-run --window-size=1920,996 \
+  --user-data-dir="$(mktemp -d)" \
+  --screenshot="$PWD/src/waltzer/release/validation-loss.png" \
+  "file://$PWD/src/waltzer/release/validation-loss.svg"
 ```
 
 The chart reads the SQLite metrics and rotated training logs without changing
 the run. Its dataset markers are specific to the main run.
+The model card embeds the PNG; the SVG is the editable source.
 
 ## Pretrain on text
 
