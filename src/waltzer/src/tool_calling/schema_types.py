@@ -85,3 +85,4 @@ class Schema:
     id: str
     tools: Sequence[Tool]
     tasks: Sequence[Task]
+    offer_all_tools: bool = False

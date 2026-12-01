@@ -287,10 +287,10 @@ uv run --locked waltzer prepare-data --output-dir datasets/waltzer-base-tool-cho
 ```
 
 Preparation uses seed 42 by default and refuses an existing output path.
-It generates inspectable JSONL from bundled Python simulations (198 training
-and 12 validation schemas) under `structured/`, then uses the Waltzer Base
-tokenizer to write `train.parquet` and `validation.parquet`. Each row stores
-`tokens`, `loss_mask`, and `schema_id`; the mask selects assistant targets.
+It generates inspectable JSONL from bundled Python simulations under
+`structured/`, then uses the Waltzer Base tokenizer to write `train.parquet`
+and `validation.parquet`. Each row stores `tokens`, `loss_mask`, and
+`schema_id`; the mask selects assistant targets.
 Keep the splits, tokenizer, and manifest together.
 
 Each schema can define up to ten independent tasks. By default, **each
@@ -320,6 +320,15 @@ Explicit arguments can reference case fields or earlier results. For dict
 results, use dotted fields such as `{parcel.service}`. The prompt contains
 every tool called by the selected trace and random alternatives up to five
 total. All offered tools use the same rendering and shuffle policy.
+Set `Schema.offer_all_tools` for conditional workflows where the presence of
+a tool would otherwise reveal which branch the assistant should take.
+
+When adding training schemas, use the same catalog and overlapping case
+inputs for tasks with different goals. For example, a user might ask to
+check availability, preview an action, or perform it for the same item.
+Vary tool aliases, argument values, and results. When a later call depends
+on a lookup, pass the returned value rather than revealing it in the prompt.
+Keep near-duplicates out of the held-out validation split.
 
 Preparation and training both accept `--base-dir`, which defaults to
 `trained-models/releases/waltzer-40m-base`. Use a bundle with FP32

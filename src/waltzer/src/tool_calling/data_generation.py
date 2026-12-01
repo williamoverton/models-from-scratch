@@ -15,7 +15,7 @@ from .schema_types import Assistant, Call, Decision, InvalidCombination, Paramet
 DEFAULT_SEED = 42
 SPLITS = ("train", "validation")
 SPLIT_BUDGETS = {"train": (175, 6), "validation": (100, 2)}
-SCHEMA_COUNTS = {"train": 198, "validation": 12}
+SCHEMA_COUNTS = {"train": 218, "validation": 12}
 _MAX_TOOLS = 5
 _MAX_TASKS = 10
 
@@ -109,6 +109,8 @@ def _validate_schema(schema, simulations, source):
         raise ValueError(f"{source}: schema id must be a nonempty string")
     if not isinstance(schema.tools, (list, tuple)) or len(schema.tools) < _MAX_TOOLS:
         raise ValueError(f"{source}: must define at least {_MAX_TOOLS} tools")
+    if schema.offer_all_tools and len(schema.tools) != _MAX_TOOLS:
+        raise ValueError(f"{source}: a fixed catalog must define exactly {_MAX_TOOLS} tools")
     tools = {}
     tool_names = set()
     for tool in schema.tools:
@@ -325,7 +327,11 @@ def _generate_schema(split, filename, schema, simulations, output, seed):
     tools = {tool.id: tool for tool in schema.tools}
     source = f"{split}/{filename}"
     for task in sorted(schema.tasks, key=lambda item: item.id):
-        required = [{step.tool_id for step in trace if isinstance(step, Call)} for trace in task.traces]
+        # A fixed catalog cannot expose which branch of a conditional trace will run.
+        required = [
+            tools.keys() if schema.offer_all_tools else {step.tool_id for step in trace if isinstance(step, Call)}
+            for trace in task.traces
+        ]
         default_cases, default_presentations = SPLIT_BUDGETS[split]
         case_count = task.case_count if task.case_count is not None else default_cases
         presentations_per_case = (task.presentations_per_case
