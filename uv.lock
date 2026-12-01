@@ -2582,6 +2582,7 @@ dependencies = [
     { name = "pyarrow" },
     { name = "safetensors" },
     { name = "torch" },
+    { name = "tzdata" },
 ]
 
 [package.metadata]
@@ -2593,6 +2594,7 @@ requires-dist = [
     { name = "pyarrow" },
     { name = "safetensors" },
     { name = "torch", specifier = "==2.15.0" },
+    { name = "tzdata" },
 ]
 
 [[package]]
