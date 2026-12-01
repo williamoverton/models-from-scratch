@@ -84,6 +84,11 @@ def ticket_cases(rng, count):
 
 DOCUMENT = Parameter(("document", "item_ref", "publication_id"))
 FORMAT = Parameter(("format", "edition", "accessible_type"))
+ORDER_REQUEST = User((
+    "If {requester} is cleared, put in the order for {document} in {format}.",
+    "Please commission {format} for {document} under {requester}; verify permission first.",
+    "Check that {requester} can order {document} in {format}, then go ahead if permitted.",
+))
 
 SCHEMA = Schema(
     id="accessibility_format_request",
@@ -140,17 +145,13 @@ SCHEMA = Schema(
             Assistant(("{requester} is {result.status} to order production. Nothing was filed.",)),
         ),), cases),
         Task("authorized_order", ((
-            User(("If {requester} is cleared, put in the order for {document} in {format}.",
-                  "Please commission {format} for {document} under {requester}; verify permission first.",
-                  "Check that {requester} can order {document} in {format}, then go ahead if permitted.")),
+            ORDER_REQUEST,
             Call("authorization", save_as="permission", requester="{requester}"),
             Call("submit", document="{document}", format="{format}", approval="{permission.approval}"),
             Assistant(("{result}",)),
         ),), authorized_cases),
         Task("blocked_order", ((
-            User(("Please commission {format} for {document} under {requester}, but only if they're allowed.",
-                  "Go ahead with the {format} order for {document} if {requester} has the right approval.",
-                  "Can you submit the production order for {document} in {format} on behalf of {requester}, if authorized?")),
+            ORDER_REQUEST,
             Call("authorization", requester="{requester}"),
             Assistant(("{requester} is {result.status}. I didn't file an order; use a requester with production approval.",)),
         ),), unapproved_cases),
