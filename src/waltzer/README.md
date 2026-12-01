@@ -322,7 +322,7 @@ every tool called by the selected trace and random alternatives up to five
 total. All offered tools use the same rendering and shuffle policy.
 
 Preparation and training both accept `--base-dir`, which defaults to
-`trained-models/releases/waltzer-40m-base-local`. Use a bundle with FP32
+`trained-models/releases/waltzer-40m-base`. Use a bundle with FP32
 weights. The base context determines the row limit: an 800-token model
 accepts up to 801 stored IDs, since the last ID is only a target. Overlength
 interactions are rejected, not truncated. Use `--seed N` to vary the corpus.
