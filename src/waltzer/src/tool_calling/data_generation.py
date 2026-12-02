@@ -15,7 +15,7 @@ from .schema_types import Assistant, Call, Decision, InvalidCombination, Paramet
 DEFAULT_SEED = 42
 SPLITS = ("train", "validation")
 SPLIT_BUDGETS = {"train": (175, 6), "validation": (100, 2)}
-SCHEMA_COUNTS = {"train": 1158, "validation": 12}
+SCHEMA_COUNTS = {"train": 1178, "validation": 12}
 _MAX_TOOLS = 5
 _MAX_TASKS = 10
 
