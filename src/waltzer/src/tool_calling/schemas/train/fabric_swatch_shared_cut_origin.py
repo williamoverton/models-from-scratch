@@ -2,7 +2,16 @@
 
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 def _translate(rect, offset):
@@ -31,7 +40,11 @@ def _records():
         parent_b = parents[1] if mode == 1 else parents[0]
         basis_b = (parent_b, off_b) if mode != 2 else None
         # A separate intake sketch is digitized into its own parent coordinates.
-        sketch_b = _translate(b, (rng.choice((-12, -5, 8, 20)), 0)) if rng.randrange(3) == 0 else b
+        sketch_b = (
+            _translate(b, (rng.choice((-12, -5, 8, 20)), 0))
+            if rng.randrange(3) == 0
+            else b
+        )
         sketch = (a, sketch_b) if rng.randrange(5) != 0 else None
         rows[f"C{code:x}"] = (local_a, local_b, basis_a, basis_b, sketch)
     return rows
@@ -76,12 +89,21 @@ def _classify(a, b):
 def _compare(pair):
     a, b, frame_a, frame_b, _ = _ROWS[pair]
     if frame_a is None or frame_b is None:
-        return {"status": "unknown", "detail": "A parent offset is missing; local rectangles cannot be compared."}
+        return {
+            "status": "unknown",
+            "detail": "A parent offset is missing; local rectangles cannot be compared.",
+        }
     if frame_a[0] != frame_b[0]:
-        return {"status": "unknown", "detail": "Different parent labels with no common-frame link; overlap is undetermined."}
+        return {
+            "status": "unknown",
+            "detail": "Different parent labels with no common-frame link; overlap is undetermined.",
+        }
     a, b = _translate(a, frame_a[1]), _translate(b, frame_b[1])
     status, detail = _classify(a, b)
-    return {"status": status, "detail": f"On {frame_a[0]}: A {_rect(a)}; B {_rect(b)}. {detail}"}
+    return {
+        "status": status,
+        "detail": f"On {frame_a[0]}: A {_rect(a)}; B {_rect(b)}. {detail}",
+    }
 
 
 def _sketch(pair):
@@ -99,7 +121,9 @@ def _verify(pair, status):
     observed, detail = _classify(*sketch)
     if status == "unknown":
         return f"The independent sketch shows {observed}, but does not supply the missing link for the filed claims. {detail}"
-    finding = "agrees" if status == observed else f"disagrees with the filing ({status})"
+    finding = (
+        "agrees" if status == observed else f"disagrees with the filing ({status})"
+    )
     return f"The independent sketch shows {observed} and {finding}. {detail}"
 
 
@@ -110,34 +134,174 @@ def _cases(rng, count):
 
 PAIR = Parameter(("pair", "filing_ref"))
 STATUS = Parameter(("status", "filed_relation"))
-SIMULATIONS = {tool: (direct_case, resolve) for tool, resolve in (
-    ("claims", _claims), ("basis", _basis), ("compare", _compare), ("sketch", _sketch), ("verify", _verify),
-)}
+SIMULATIONS = {
+    tool: (direct_case, resolve)
+    for tool, resolve in (
+        ("claims", _claims),
+        ("basis", _basis),
+        ("compare", _compare),
+        ("sketch", _sketch),
+        ("verify", _verify),
+    )
+}
 
 SCHEMA = Schema(
     "fabric_swatch_shared_cut_origin",
     (
-        Tool("claims", ("read_filed_cut_rectangles", "get_local_cut_claims"), ("Read the recorded local rectangles.", "List local corners and sizes without transforming them."), (PAIR,)),
-        Tool("basis", ("read_parent_frame_links", "inspect_cut_origin_offsets"), ("Read parent origin links and offsets.", "Fetch the filed references for registering rectangles."), (PAIR,)),
-        Tool("compare", ("compare_filed_cut_regions", "check_shared_cut_origin"), ("Compare filed rectangles in a supported common frame.", "Classify overlap, separation, or an unknown basis."), (PAIR,)),
-        Tool("sketch", ("read_intake_cut_sketch", "lookup_independent_rectangles"), ("Read an independent registered intake sketch.", "Get sketch coordinates without assessing the filing."), (PAIR,)),
-        Tool("verify", ("check_cut_filing_against_sketch", "verify_cut_region_relation"), ("Compare a filed relation with independently sketched regions.", "Check a proposed overlap relation against intake evidence."), (PAIR, STATUS)),
+        Tool(
+            "claims",
+            ("read_filed_cut_rectangles", "get_local_cut_claims"),
+            (
+                "Read the recorded local rectangles.",
+                "List local corners and sizes without transforming them.",
+            ),
+            (PAIR,),
+        ),
+        Tool(
+            "basis",
+            ("read_parent_frame_links", "inspect_cut_origin_offsets"),
+            (
+                "Read parent origin links and offsets.",
+                "Fetch the filed references for registering rectangles.",
+            ),
+            (PAIR,),
+        ),
+        Tool(
+            "compare",
+            ("compare_filed_cut_regions", "check_shared_cut_origin"),
+            (
+                "Compare filed rectangles in a supported common frame.",
+                "Classify overlap, separation, or an unknown basis.",
+            ),
+            (PAIR,),
+        ),
+        Tool(
+            "sketch",
+            ("read_intake_cut_sketch", "lookup_independent_rectangles"),
+            (
+                "Read an independent registered intake sketch.",
+                "Get sketch coordinates without assessing the filing.",
+            ),
+            (PAIR,),
+        ),
+        Tool(
+            "verify",
+            ("check_cut_filing_against_sketch", "verify_cut_region_relation"),
+            (
+                "Compare a filed relation with independently sketched regions.",
+                "Check a proposed overlap relation against intake evidence.",
+            ),
+            (PAIR, STATUS),
+        ),
     ),
     (
-        Task("local_claims", ((User(("Read the filed local rectangles for {pair}; don't align or compare them.", "For {pair}, give me the two original corners and sizes.", "Show the local boxes as submitted on {pair}, not their parent positions.")), Call("claims", pair="{pair}"), Assistant(("{result}",))),), _cases),
-        Task("origin_evidence", ((User(("Read the parent origin links for {pair}. Any missing offsets?", "Where do the local frames of {pair} start on the parent?", "For {pair}, inspect only the filed basis for putting the boxes in one frame.")), Call("basis", pair="{pair}"), Assistant(("{result}",))),), _cases),
-        Task("filed_overlap", ((User(("Do the filed regions for {pair} overlap in a documented common parent frame?", "Compare the two existing rectangles under {pair}; say if it's a conflict, compatible, or unsupported.", "For {pair}, determine whether the boxes share positive area, but only when their frame is known.")), Call("compare", pair="{pair}"), Assistant(("{result.detail}",))),), _cases),
-        Task("sketch_coordinates", ((User(("Read just the independent intake sketch for {pair}.", "Show the registered sketch rectangles for {pair}, not what was filed.", "What's on the separate intake drawing for {pair}? Don't compare it yet.")), Call("sketch", pair="{pair}"), Assistant(("{result}",))),), _cases),
-        Task("verify_filed_relation", ((User(("Compare the filed cut regions for {pair}, then check the conclusion against the independent sketch.", "For {pair}, cross-check the filing's overlap finding with the intake drawing; don't change either.", "Work out if the filed boxes of {pair} share area, and verify the finding with the separately recorded sketch.")), Call("compare", pair="{pair}", save_as="filed"), Call("verify", pair="{pair}", status="{filed.status}"), Assistant(("Filing: {filed.detail} {result}",))),), _cases),
-        Task("unregistered_overlay", ((
-            User((
-                "A local-coordinate overlay makes {pair} look like a conflict. Check whether the origin notes support that overlay before I flag it.",
-                "Before flagging {pair} from its raw local positions, check the filed parent links. Don't compare areas yet.",
-                "Can I take raw local coordinates for {pair} to be in one frame? Inspect the basis only; leave the filing alone.",
-            )),
-            Call("basis", pair="{pair}"),
-            Assistant(("{result} Don't flag a conflict from raw local positions; use a supported common frame first. No filing was changed.",)),
-        ),), _cases),
+        Task(
+            "local_claims",
+            (
+                (
+                    User(
+                        (
+                            "Read the filed local rectangles for {pair}; don't align or compare them.",
+                            "For {pair}, give me the two original corners and sizes.",
+                            "Show the local boxes as submitted on {pair}, not their parent positions.",
+                        )
+                    ),
+                    Call("claims", pair="{pair}"),
+                    Assistant(("{result}",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "origin_evidence",
+            (
+                (
+                    User(
+                        (
+                            "Read the parent origin links for {pair}. Any missing offsets?",
+                            "Where do the local frames of {pair} start on the parent?",
+                            "For {pair}, inspect only the filed basis for putting the boxes in one frame.",
+                        )
+                    ),
+                    Call("basis", pair="{pair}"),
+                    Assistant(("{result}",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "filed_overlap",
+            (
+                (
+                    User(
+                        (
+                            "Do the filed regions for {pair} overlap in a documented common parent frame?",
+                            "Compare the two existing rectangles under {pair}; say if it's a conflict, compatible, or unsupported.",
+                            "For {pair}, determine whether the boxes share positive area, but only when their frame is known.",
+                        )
+                    ),
+                    Call("compare", pair="{pair}"),
+                    Assistant(("{result.detail}",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "sketch_coordinates",
+            (
+                (
+                    User(
+                        (
+                            "Read just the independent intake sketch for {pair}.",
+                            "Show the registered sketch rectangles for {pair}, not what was filed.",
+                            "What's on the separate intake drawing for {pair}? Don't compare it yet.",
+                        )
+                    ),
+                    Call("sketch", pair="{pair}"),
+                    Assistant(("{result}",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "verify_filed_relation",
+            (
+                (
+                    User(
+                        (
+                            "Compare the filed cut regions for {pair}, then check the conclusion against the independent sketch.",
+                            "For {pair}, cross-check the filing's overlap finding with the intake drawing; don't change either.",
+                            "Work out if the filed boxes of {pair} share area, and verify the finding with the separately recorded sketch.",
+                        )
+                    ),
+                    Call("compare", pair="{pair}", save_as="filed"),
+                    Call("verify", pair="{pair}", status="{filed.status}"),
+                    Assistant(("Filing: {filed.detail} {result}",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "unregistered_overlay",
+            (
+                (
+                    User(
+                        (
+                            "A local-coordinate overlay makes {pair} look like a conflict. Check whether the origin notes support that overlay before I flag it.",
+                            "Before flagging {pair} from its raw local positions, check the filed parent links. Don't compare areas yet.",
+                            "Can I take raw local coordinates for {pair} to be in one frame? Inspect the basis only; leave the filing alone.",
+                        )
+                    ),
+                    Call("basis", pair="{pair}"),
+                    Assistant(
+                        (
+                            "{result} Don't flag a conflict from raw local positions; use a supported common frame first. No filing was changed.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
     ),
     offer_all_tools=True,
 )

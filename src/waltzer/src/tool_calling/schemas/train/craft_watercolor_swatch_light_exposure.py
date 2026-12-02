@@ -12,13 +12,19 @@ def _samples():
     stock = {}
     lots = ("CP-4", "CP-9", "HP-2", "HP-8", "RP-6", "RP-11")
     sites = (
-        "east window", "west window behind sheer", "daylight cabinet",
-        "south window with UV film", "north skylight", "covered porch",
+        "east window",
+        "west window behind sheer",
+        "daylight cabinet",
+        "south window with UV film",
+        "north skylight",
+        "covered porch",
     )
     cards = rng.sample(range(1 << 24), 864)
     positions = rng.sample(range(len(sites) * 8 * 20), len(cards))
     days = rng.sample(range(len(cards)), len(cards))
-    for index, (card, position, offset) in enumerate(zip(cards, positions, days, strict=True)):
+    for index, (card, position, offset) in enumerate(
+        zip(cards, positions, days, strict=True)
+    ):
         start = date(2024, 1, 1) + timedelta(days=offset)
         paper = rng.choice(lots)
         density = rng.randrange(30, 91)
@@ -72,8 +78,12 @@ def read_exposure(card):
     return {"paper": paper, "start": start, "day": day, "density": value}
 
 
-def compare_readings(base_paper, base_day, base_value, light_paper, light_start, light_day, light_value):
-    observed = f"Readings retained: {base_value} at baseline, {light_value} at follow-up."
+def compare_readings(
+    base_paper, base_day, base_value, light_paper, light_start, light_day, light_value
+):
+    observed = (
+        f"Readings retained: {base_value} at baseline, {light_value} at follow-up."
+    )
     if light_paper == "unknown":
         return f"Loss unknown: follow-up paper is unidentified. {observed}"
     if base_paper != light_paper:
@@ -97,7 +107,9 @@ def read_placement(card):
 def draft_observation(card, paper, start, day, density):
     if (paper, start, day, int(density)) != STOCK[card][1]:
         raise ValueError("draft must preserve the exposure entry")
-    return {"note": f"{card}: paper {paper}; start {start}; read {day}; density {density}."}
+    return {
+        "note": f"{card}: paper {paper}; start {start}; read {day}; density {density}."
+    }
 
 
 CARD = P(("card", "swatch"))
@@ -107,55 +119,175 @@ LIGHT = Call("read_exposure", save_as="light", card="{card}")
 SCHEMA = Schema(
     id="craft_watercolor_swatch_light_exposure",
     tools=(
-        Tool("read_baseline", ("read_baseline", "before_light"), (
-            "Read paper lot, date and pre-exposure density.", "Get the original swatch measurement and its paper lot.",
-        ), (CARD,)),
-        Tool("read_exposure", ("read_exposure", "after_light"), (
-            "Read follow-up density, paper lot, exposure start and reading date.",
-            "Get the recorded follow-up, including unknown dates or paper.",
-        ), (CARD,)),
-        Tool("compare_readings", ("compare_readings", "assess_density_change"), (
-            "Compare density only for matching paper lots and exposure dates.",
-            "Check dated baseline and follow-up for comparable density change.",
-        ), (P(("base_paper", "before_lot")), P(("base_day", "before_date")), P(("base_value", "before_density")),
-            P(("light_paper", "after_lot")), P(("light_start", "exposure_start")), P(("light_day", "after_date")),
-            P(("light_value", "after_density")))),
-        Tool("read_placement", ("read_placement", "swatch_site"), (
-            "Read the swatch's exposure location.", "Get where the card sat in the light trial.",
-        ), (CARD,)),
-        Tool("draft_observation", ("draft_observation", "quote_followup"), (
-            "Draft an unsaved note preserving the follow-up fields.", "Compose an observation note without calculating loss or changing the log.",
-        ), (CARD, P(("paper", "lot")), P(("start", "exposure_start")), P(("day", "reading_date")), P(("density", "reading")))),
+        Tool(
+            "read_baseline",
+            ("read_baseline", "before_light"),
+            (
+                "Read paper lot, date and pre-exposure density.",
+                "Get the original swatch measurement and its paper lot.",
+            ),
+            (CARD,),
+        ),
+        Tool(
+            "read_exposure",
+            ("read_exposure", "after_light"),
+            (
+                "Read follow-up density, paper lot, exposure start and reading date.",
+                "Get the recorded follow-up, including unknown dates or paper.",
+            ),
+            (CARD,),
+        ),
+        Tool(
+            "compare_readings",
+            ("compare_readings", "assess_density_change"),
+            (
+                "Compare density only for matching paper lots and exposure dates.",
+                "Check dated baseline and follow-up for comparable density change.",
+            ),
+            (
+                P(("base_paper", "before_lot")),
+                P(("base_day", "before_date")),
+                P(("base_value", "before_density")),
+                P(("light_paper", "after_lot")),
+                P(("light_start", "exposure_start")),
+                P(("light_day", "after_date")),
+                P(("light_value", "after_density")),
+            ),
+        ),
+        Tool(
+            "read_placement",
+            ("read_placement", "swatch_site"),
+            (
+                "Read the swatch's exposure location.",
+                "Get where the card sat in the light trial.",
+            ),
+            (CARD,),
+        ),
+        Tool(
+            "draft_observation",
+            ("draft_observation", "quote_followup"),
+            (
+                "Draft an unsaved note preserving the follow-up fields.",
+                "Compose an observation note without calculating loss or changing the log.",
+            ),
+            (
+                CARD,
+                P(("paper", "lot")),
+                P(("start", "exposure_start")),
+                P(("day", "reading_date")),
+                P(("density", "reading")),
+            ),
+        ),
     ),
     tasks=(
-        Task("baseline", ((User((
-            "What was the original paper lot, date and density for {card}?",
-            "Pull up the reading taken before exposure on {card}.",
-            "Show me the starting measurement for {card}, including its lot and date.",
-        )), BASE, Assistant(("{base.day}: density {base.density} on {base.paper}.",))),), cases),
-        Task("followup", ((User((
-            "What is actually in the follow-up entry for {card}?",
-            "Read back the exposure entry for {card}, not a fading estimate.",
-            "Give me the recorded follow-up fields for {card} as they stand.",
-        )), LIGHT, Assistant(("Paper {light.paper}; start {light.start}; read {light.day}; density {light.density}.",))),), cases),
-        Task("compare", ((User((
-            "Can we tell how much density {card} lost? Only compare like paper lots and dates.",
-            "Check whether the two readings for {card} support a density change; keep the observations if they don't match.",
-            "For {card}, report the density change if the exposure entries are comparable, or why it's unknown.",
-        )), BASE, LIGHT, Call("compare_readings", base_paper="{base.paper}", base_day="{base.day}", base_value="{base.density}",
-                              light_paper="{light.paper}", light_start="{light.start}", light_day="{light.day}", light_value="{light.density}"),
-             Assistant(("{result}",))),), cases),
-        Task("placement", ((User((
-            "Where was card {card} placed for the exposure?",
-            "Look up where {card} sat during the light trial.",
-            "Which spot was assigned to swatch {card} for the test?",
-        )), Call("read_placement", card="{card}"), Assistant(("Exposure location: {result}.",))),), cases),
-        Task("preserve", ((User((
-            "Draft an unsaved note copying the follow-up fields on {card}. Don't infer a loss.",
-            "Quote the dated exposure observation for {card} in a draft. Keep any unknown fields as entered.",
-            "Make a draft from the raw follow-up for {card}; no edits to the log and no fading claim.",
-        )), LIGHT, Call("draft_observation", card="{card}", paper="{light.paper}", start="{light.start}",
-                        day="{light.day}", density="{light.density}"), Assistant(("Draft only: {result.note}",))),), cases),
+        Task(
+            "baseline",
+            (
+                (
+                    User(
+                        (
+                            "What was the original paper lot, date and density for {card}?",
+                            "Pull up the reading taken before exposure on {card}.",
+                            "Show me the starting measurement for {card}, including its lot and date.",
+                        )
+                    ),
+                    BASE,
+                    Assistant(("{base.day}: density {base.density} on {base.paper}.",)),
+                ),
+            ),
+            cases,
+        ),
+        Task(
+            "followup",
+            (
+                (
+                    User(
+                        (
+                            "What is actually in the follow-up entry for {card}?",
+                            "Read back the exposure entry for {card}, not a fading estimate.",
+                            "Give me the recorded follow-up fields for {card} as they stand.",
+                        )
+                    ),
+                    LIGHT,
+                    Assistant(
+                        (
+                            "Paper {light.paper}; start {light.start}; read {light.day}; density {light.density}.",
+                        )
+                    ),
+                ),
+            ),
+            cases,
+        ),
+        Task(
+            "compare",
+            (
+                (
+                    User(
+                        (
+                            "Can we tell how much density {card} lost? Only compare like paper lots and dates.",
+                            "Check whether the two readings for {card} support a density change; keep the observations if they don't match.",
+                            "For {card}, report the density change if the exposure entries are comparable, or why it's unknown.",
+                        )
+                    ),
+                    BASE,
+                    LIGHT,
+                    Call(
+                        "compare_readings",
+                        base_paper="{base.paper}",
+                        base_day="{base.day}",
+                        base_value="{base.density}",
+                        light_paper="{light.paper}",
+                        light_start="{light.start}",
+                        light_day="{light.day}",
+                        light_value="{light.density}",
+                    ),
+                    Assistant(("{result}",)),
+                ),
+            ),
+            cases,
+        ),
+        Task(
+            "placement",
+            (
+                (
+                    User(
+                        (
+                            "Where was card {card} placed for the exposure?",
+                            "Look up where {card} sat during the light trial.",
+                            "Which spot was assigned to swatch {card} for the test?",
+                        )
+                    ),
+                    Call("read_placement", card="{card}"),
+                    Assistant(("Exposure location: {result}.",)),
+                ),
+            ),
+            cases,
+        ),
+        Task(
+            "preserve",
+            (
+                (
+                    User(
+                        (
+                            "Draft an unsaved note copying the follow-up fields on {card}. Don't infer a loss.",
+                            "Quote the dated exposure observation for {card} in a draft. Keep any unknown fields as entered.",
+                            "Make a draft from the raw follow-up for {card}; no edits to the log and no fading claim.",
+                        )
+                    ),
+                    LIGHT,
+                    Call(
+                        "draft_observation",
+                        card="{card}",
+                        paper="{light.paper}",
+                        start="{light.start}",
+                        day="{light.day}",
+                        density="{light.density}",
+                    ),
+                    Assistant(("Draft only: {result.note}",)),
+                ),
+            ),
+            cases,
+        ),
     ),
     offer_all_tools=True,
 )

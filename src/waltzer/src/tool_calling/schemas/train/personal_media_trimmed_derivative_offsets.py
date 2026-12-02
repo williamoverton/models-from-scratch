@@ -2,7 +2,16 @@
 
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 def _records():
@@ -14,14 +23,26 @@ def _records():
         boundary = start + rng.randrange(5, 20)
         middle = rng.randrange(start + 1, boundary)
         end = boundary + rng.randrange(3, 12)
-        second = rng.choice((start - 1, start, middle, boundary - 1, boundary, boundary, end, None))
+        second = rng.choice(
+            (start - 1, start, middle, boundary - 1, boundary, boundary, end, None)
+        )
         a_start = None if rng.random() < 0.2 else start
-        windows = [(a, source, a_start, boundary), (b, source, middle, end), (c, other, start, end)]
+        windows = [
+            (a, source, a_start, boundary),
+            (b, source, middle, end),
+            (c, other, start, end),
+        ]
         rng.shuffle(windows)
         picked = rng.choice(windows)
         # The player index has its own source offset and may omit a cue entirely.
         playback_start = rng.choice((start, middle, picked[2], picked[2], None))
-        playback = second - playback_start if playback_start is not None and second is not None and second >= playback_start else None
+        playback = (
+            second - playback_start
+            if playback_start is not None
+            and second is not None
+            and second >= playback_start
+            else None
+        )
         yield cue, (source, second, windows, picked, playback, start, end)
 
 
@@ -32,7 +53,11 @@ for source, _, windows, *_ in _CUES.values():
         owner = window[1]
         if owner != source:
             _SOURCES[owner] = [window]
-_WINDOWS = {view: (source, start, end) for row in _CUES.values() for view, source, start, end in row[2]}
+_WINDOWS = {
+    view: (source, start, end)
+    for row in _CUES.values()
+    for view, source, start, end in row[2]
+}
 
 
 def _cue(cue):
@@ -75,53 +100,250 @@ def _view_status(source, second, view):
         return "outside (before start)"
     return f"{second - start} s"
 
+
 def _cases(rng, count):
     for cue, row in rng.sample(tuple(_CUES.items()), count):
         source, second, windows, picked, observed, start, end = row
-        summary = "; ".join(f"{view[0]}: {_view_status(source, second, view)}" for view in windows)
-        roster = "; ".join(f"{view} from {owner}: [{first if first is not None else '?'},{stop})" for view, owner, first, stop in windows)
+        summary = "; ".join(
+            f"{view[0]}: {_view_status(source, second, view)}" for view in windows
+        )
+        roster = "; ".join(
+            f"{view} from {owner}: [{first if first is not None else '?'},{stop})"
+            for view, owner, first, stop in windows
+        )
         picked_start = picked[2]
-        expected = max(0, second - picked_start) if second is not None and picked_start is not None else rng.choice((0, 3, 9))
-        verdict = (f"Player index agrees at {expected} s." if observed == expected else
-                   f"Player index says {observed} s, not {expected} s." if observed is not None else
-                   f"No indexed offset; {expected} s is unverified.")
+        expected = (
+            max(0, second - picked_start)
+            if second is not None and picked_start is not None
+            else rng.choice((0, 3, 9))
+        )
+        verdict = (
+            f"Player index agrees at {expected} s."
+            if observed == expected
+            else f"Player index says {observed} s, not {expected} s."
+            if observed is not None
+            else f"No indexed offset; {expected} s is unverified."
+        )
         point = second if second is not None else rng.choice((start - 1, start, end))
-        yield {"cue": cue, "view": picked[0], "source": source, "summary": summary, "roster": roster,
-               "status": _view_status(source, second, picked), "expected": expected, "verdict": verdict,
-               "point": point, "start": start, "end": end}
+        yield {
+            "cue": cue,
+            "view": picked[0],
+            "source": source,
+            "summary": summary,
+            "roster": roster,
+            "status": _view_status(source, second, picked),
+            "expected": expected,
+            "verdict": verdict,
+            "point": point,
+            "start": start,
+            "end": end,
+        }
 
 
 _RULE = "Require exact source ID and start <= cue < end; subtract start for each match. Report missing evidence; do not edit files."
 _CUE = Call("cue", cue="{cue}", save_as="marker")
-SIMULATIONS = {key: (direct_case, resolver) for key, resolver in (
-    ("cue", _cue), ("views", _views), ("bounds", _bounds), ("playback", _playback), ("relative", _relative),
-)}
+SIMULATIONS = {
+    key: (direct_case, resolver)
+    for key, resolver in (
+        ("cue", _cue),
+        ("views", _views),
+        ("bounds", _bounds),
+        ("playback", _playback),
+        ("relative", _relative),
+    )
+}
 
 
 SCHEMA = Schema(
     id="personal_media_trimmed_derivative_offsets",
     offer_all_tools=True,
     tools=(
-        Tool("cue", ("read_original_cue", "inspect_source_marker"), ("Read a source marker's original time and source ID.", "Look up the cue in original timeline coordinates."), (Parameter(("cue", "marker_id")),)),
-        Tool("views", ("find_trim_candidates", "list_derivative_windows"), ("Read candidate trim windows and their source provenance.", "List nearby derivative views, their owners and bounds."), (Parameter(("source", "original_id")),)),
-        Tool("bounds", ("read_single_trim_bounds", "inspect_view_window"), ("Read one view's source ID and original start/end.", "Look up original-coordinate bounds for one named trim."), (Parameter(("view", "derivative_id")),)),
-        Tool("playback", ("read_player_cue_index", "inspect_playback_offset"), ("Read an independently indexed offset for one view and cue.", "Check the player index, which may not have a cue offset."), (Parameter(("view", "derivative_id")), Parameter(("cue", "marker_id")))),
-        Tool("relative", ("calculate_trim_offset", "subtract_trim_start"), ("Convert supplied seconds within a half-open window, without editing.", "Calculate a relative timestamp using explicit start and exclusive end."), (Parameter(("original", "source_second")), Parameter(("start", "in_second")), Parameter(("end", "out_second")))),
+        Tool(
+            "cue",
+            ("read_original_cue", "inspect_source_marker"),
+            (
+                "Read a source marker's original time and source ID.",
+                "Look up the cue in original timeline coordinates.",
+            ),
+            (Parameter(("cue", "marker_id")),),
+        ),
+        Tool(
+            "views",
+            ("find_trim_candidates", "list_derivative_windows"),
+            (
+                "Read candidate trim windows and their source provenance.",
+                "List nearby derivative views, their owners and bounds.",
+            ),
+            (Parameter(("source", "original_id")),),
+        ),
+        Tool(
+            "bounds",
+            ("read_single_trim_bounds", "inspect_view_window"),
+            (
+                "Read one view's source ID and original start/end.",
+                "Look up original-coordinate bounds for one named trim.",
+            ),
+            (Parameter(("view", "derivative_id")),),
+        ),
+        Tool(
+            "playback",
+            ("read_player_cue_index", "inspect_playback_offset"),
+            (
+                "Read an independently indexed offset for one view and cue.",
+                "Check the player index, which may not have a cue offset.",
+            ),
+            (Parameter(("view", "derivative_id")), Parameter(("cue", "marker_id"))),
+        ),
+        Tool(
+            "relative",
+            ("calculate_trim_offset", "subtract_trim_start"),
+            (
+                "Convert supplied seconds within a half-open window, without editing.",
+                "Calculate a relative timestamp using explicit start and exclusive end.",
+            ),
+            (
+                Parameter(("original", "source_second")),
+                Parameter(("start", "in_second")),
+                Parameter(("end", "out_second")),
+            ),
+        ),
     ),
     tasks=(
-        Task("cue", ((User(("Read cue {cue} in original-media coordinates only.", "What's the original source and source second for marker {cue}?", "Show where cue {cue} came from, not where a player places it.")),
-                       _CUE, Assistant(("Source {marker.source}; original second: {marker.original_second} (None means undocumented).",))),), _cases),
-        Task("views", ((User(("List nearby candidate views for source {source}; no cue lookup.", "Find the derivative windows around {source}, including near matches.", "Show the view roster for original {source}, including owners and bounds.")),
-                         Call("views", source="{source}"), Assistant(("{roster}, in original seconds. A question mark means the start is unrecorded.",))),), _cases),
-        Task("bounds", ((User(("Read view {view}'s source and trim boundaries by themselves.", "What source and original-time window does trim {view} record?", "Inspect just the window metadata for {view}.")),
-                          Call("bounds", view="{view}"), Assistant(("Source {result.source}, start {result.start}, exclusive end {result.end}; None means undocumented.",))),), _cases),
-        Task("all_offsets", ((User(("Map cue {cue} across the nearby views. " + _RULE, "Find every derivative offset for {cue}, including overlapping views. " + _RULE, "Which candidate trims can display marker {cue}, and at what offset? " + _RULE)),
-                               _CUE, Call("views", source="{marker.source}", save_as="windows"), Assistant(("{summary}. No files changed.",))),), _cases),
-        Task("single_offset", ((User(("Map cue {cue} to view {view} alone. " + _RULE, "Can {view} display {cue}, and at what offset? Ignore all other views. " + _RULE, "Check only the {cue}–{view} mapping. " + _RULE)),
-                                 Call("bounds", view="{view}", save_as="bounds"), _CUE, Assistant(("View {view}: {status}. No files changed.",))),), _cases),
-        Task("arithmetic", ((User(("For window [{start}, {end}), convert source second {point} to a trim offset if it fits.", "Just calculate: source cue {point} s, start {start} s, exclusive end {end} s.", "In [{start}, {end}), where does source second {point} land relative to start?")),
-                              Call("relative", original="{point}", start="{start}", end="{end}"), Assistant(("{result}",))),), _cases),
-        Task("verify", ((User(("My cue sheet says {expected} s for cue {cue} in view {view}. Verify against the separate player index.", "Compare the indexed offset for {cue} in {view} with my expected {expected} seconds.", "Does the player independently record {expected} s for {cue} in {view}?")),
-                          Call("playback", view="{view}", cue="{cue}"), Assistant(("{verdict}",))),), _cases),
+        Task(
+            "cue",
+            (
+                (
+                    User(
+                        (
+                            "Read cue {cue} in original-media coordinates only.",
+                            "What's the original source and source second for marker {cue}?",
+                            "Show where cue {cue} came from, not where a player places it.",
+                        )
+                    ),
+                    _CUE,
+                    Assistant(
+                        (
+                            "Source {marker.source}; original second: {marker.original_second} (None means undocumented).",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "views",
+            (
+                (
+                    User(
+                        (
+                            "List nearby candidate views for source {source}; no cue lookup.",
+                            "Find the derivative windows around {source}, including near matches.",
+                            "Show the view roster for original {source}, including owners and bounds.",
+                        )
+                    ),
+                    Call("views", source="{source}"),
+                    Assistant(
+                        (
+                            "{roster}, in original seconds. A question mark means the start is unrecorded.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "bounds",
+            (
+                (
+                    User(
+                        (
+                            "Read view {view}'s source and trim boundaries by themselves.",
+                            "What source and original-time window does trim {view} record?",
+                            "Inspect just the window metadata for {view}.",
+                        )
+                    ),
+                    Call("bounds", view="{view}"),
+                    Assistant(
+                        (
+                            "Source {result.source}, start {result.start}, exclusive end {result.end}; None means undocumented.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "all_offsets",
+            (
+                (
+                    User(
+                        (
+                            "Map cue {cue} across the nearby views. " + _RULE,
+                            "Find every derivative offset for {cue}, including overlapping views. "
+                            + _RULE,
+                            "Which candidate trims can display marker {cue}, and at what offset? "
+                            + _RULE,
+                        )
+                    ),
+                    _CUE,
+                    Call("views", source="{marker.source}", save_as="windows"),
+                    Assistant(("{summary}. No files changed.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "single_offset",
+            (
+                (
+                    User(
+                        (
+                            "Map cue {cue} to view {view} alone. " + _RULE,
+                            "Can {view} display {cue}, and at what offset? Ignore all other views. "
+                            + _RULE,
+                            "Check only the {cue}–{view} mapping. " + _RULE,
+                        )
+                    ),
+                    Call("bounds", view="{view}", save_as="bounds"),
+                    _CUE,
+                    Assistant(("View {view}: {status}. No files changed.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "arithmetic",
+            (
+                (
+                    User(
+                        (
+                            "For window [{start}, {end}), convert source second {point} to a trim offset if it fits.",
+                            "Just calculate: source cue {point} s, start {start} s, exclusive end {end} s.",
+                            "In [{start}, {end}), where does source second {point} land relative to start?",
+                        )
+                    ),
+                    Call("relative", original="{point}", start="{start}", end="{end}"),
+                    Assistant(("{result}",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "verify",
+            (
+                (
+                    User(
+                        (
+                            "My cue sheet says {expected} s for cue {cue} in view {view}. Verify against the separate player index.",
+                            "Compare the indexed offset for {cue} in {view} with my expected {expected} seconds.",
+                            "Does the player independently record {expected} s for {cue} in {view}?",
+                        )
+                    ),
+                    Call("playback", view="{view}", cue="{cue}"),
+                    Assistant(("{verdict}",)),
+                ),
+            ),
+            _cases,
+        ),
     ),
 )

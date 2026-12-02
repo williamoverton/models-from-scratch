@@ -2,7 +2,16 @@
 
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 def _fixtures():
@@ -13,15 +22,29 @@ def _fixtures():
     groups = {"agreed": [], "unclear": [], "not_single": []}
     for _ in range(270):
         for group in groups:
-            book, first, second, docket, receipt = (f"{next(refs):05}" for _ in range(5))
-            one, two = rng.sample(("Mara", "Ivo", "Nell", "Ruth", "Tess", "Bea", "Oren", "Seth"), 2)
+            book, first, second, docket, receipt = (
+                f"{next(refs):05}" for _ in range(5)
+            )
+            one, two = rng.sample(
+                ("Mara", "Ivo", "Nell", "Ruth", "Tess", "Bea", "Oren", "Seth"), 2
+            )
             ids = [f"P{n}" for n in rng.sample(range(100, 999), 10)]
             overlap = rng.choice((0, 2)) if group == "not_single" else 1
             a = rng.sample(ids[:4], rng.choice((2, 3, 4)))
             b = rng.sample(a, overlap) + rng.sample(ids[4:8], rng.choice((1, 2, 3)))
             rng.shuffle(b)
-            slips[first] = (one, tuple(a), ids[8], rng.choice(("awaiting pickup", "sealed", "awaiting recount")))
-            slips[second] = (two, tuple(b), ids[9], rng.choice(("awaiting pickup", "sealed", "awaiting recount")))
+            slips[first] = (
+                one,
+                tuple(a),
+                ids[8],
+                rng.choice(("awaiting pickup", "sealed", "awaiting recount")),
+            )
+            slips[second] = (
+                two,
+                tuple(b),
+                ids[9],
+                rng.choice(("awaiting pickup", "sealed", "awaiting recount")),
+            )
             books[book] = (first, second, docket if overlap == 1 else None)
             if overlap == 1:
                 piece = next(iter(set(a) & set(b)))
@@ -33,8 +56,15 @@ def _fixtures():
                     minutes = rng.choice((None, two if register == one else one))
                     if minutes is None and rng.random() < 0.5:
                         register, minutes = None, register
-                dockets[docket] = (piece, register, minutes, receipt if group == "agreed" else None)
-            groups[group].append({"book": book, "docket": docket, "swap": rng.choice((first, second))})
+                dockets[docket] = (
+                    piece,
+                    register,
+                    minutes,
+                    receipt if group == "agreed" else None,
+                )
+            groups[group].append(
+                {"book": book, "docket": docket, "swap": rng.choice((first, second))}
+            )
     return books, slips, dockets, receipts, groups
 
 
@@ -73,7 +103,12 @@ def _priority(docket):
         status = "priority disputed"
     else:
         status = f"priority corroborated for {register}"
-    result = {"piece": piece, "queue": register or "not filed", "minutes": minutes or "not filed", "status": status}
+    result = {
+        "piece": piece,
+        "queue": register or "not filed",
+        "minutes": minutes or "not filed",
+        "status": status,
+    }
     if receipt is not None:
         result["receipt"] = receipt
     return result
@@ -90,13 +125,17 @@ def _record(receipt):
 def _swap(swap):
     """Quote the two directions of the promise on a single reciprocal slip."""
     recipient, outgoing, returning, _ = SLIPS[swap]
-    return {"promise": f"Desk promises {_piece_list(outgoing)} to {recipient}; {recipient} promises {returning} in return."}
+    return {
+        "promise": f"Desk promises {_piece_list(outgoing)} to {recipient}; {recipient} promises {returning} in return."
+    }
 
 
 def _holds(book):
     """Read staging notes without freeing pieces or completing handoffs."""
     first, second, _ = BOOKS[book]
-    return {"holds": f"{SLIPS[first][0]}: {SLIPS[first][3]}; {SLIPS[second][0]}: {SLIPS[second][3]}"}
+    return {
+        "holds": f"{SLIPS[first][0]}: {SLIPS[first][3]}; {SLIPS[second][0]}: {SLIPS[second][3]}"
+    }
 
 
 def _agreed_cases(rng, count):
@@ -141,50 +180,126 @@ CONDITIONAL = (
 SCHEMA = Schema(
     id="puzzle_swap_reciprocal_piece_commitment_conflict",
     tools=(
-        Tool("promises", ("find_double_promises", "compare_outgoing_pieces"),
-             ("Compare outgoing piece IDs across recipients and locate a sole collision's docket.", "Check both slips for pieces promised to different recipients."), (BOOK,)),
-        Tool("priority", ("check_piece_priority", "verify_priority_sources"),
-             ("Compare the signed queue and minutes; issue a receipt only if they agree.", "Verify priority for the docket's exact piece using both signed records."), (DOCKET,)),
-        Tool("record", ("record_priority_only", "file_piece_allocation"),
-             ("Record priority with a corroborated receipt; do not complete swaps.", "File the verified piece allocation alone, without a handoff."), (Parameter(("receipt", "proof_ref")),)),
-        Tool("swap", ("read_reciprocal_slip", "get_swap_promises"),
-             ("Read the outgoing and return promises on one swap slip.", "Read what each side promised on a named swap."), (Parameter(("swap", "slip_ref")),)),
-        Tool("holds", ("read_pickup_holds", "get_staging_status"),
-             ("Read staging notes for the case without changing holds.", "Show both swaps' current pickup stages."), (BOOK,)),
+        Tool(
+            "promises",
+            ("find_double_promises", "compare_outgoing_pieces"),
+            (
+                "Compare outgoing piece IDs across recipients and locate a sole collision's docket.",
+                "Check both slips for pieces promised to different recipients.",
+            ),
+            (BOOK,),
+        ),
+        Tool(
+            "priority",
+            ("check_piece_priority", "verify_priority_sources"),
+            (
+                "Compare the signed queue and minutes; issue a receipt only if they agree.",
+                "Verify priority for the docket's exact piece using both signed records.",
+            ),
+            (DOCKET,),
+        ),
+        Tool(
+            "record",
+            ("record_priority_only", "file_piece_allocation"),
+            (
+                "Record priority with a corroborated receipt; do not complete swaps.",
+                "File the verified piece allocation alone, without a handoff.",
+            ),
+            (Parameter(("receipt", "proof_ref")),),
+        ),
+        Tool(
+            "swap",
+            ("read_reciprocal_slip", "get_swap_promises"),
+            (
+                "Read the outgoing and return promises on one swap slip.",
+                "Read what each side promised on a named swap.",
+            ),
+            (Parameter(("swap", "slip_ref")),),
+        ),
+        Tool(
+            "holds",
+            ("read_pickup_holds", "get_staging_status"),
+            (
+                "Read staging notes for the case without changing holds.",
+                "Show both swaps' current pickup stages.",
+            ),
+            (BOOK,),
+        ),
     ),
     tasks=(
-        _task("record_corroborated_priority", CONDITIONAL, "{result.finding} {record.note}",
-              PROMISES, PRIORITY, Call("record", save_as="record", receipt="{proof.receipt}"), cases=_agreed_cases),
-        _task("withhold_uncorroborated_priority", CONDITIONAL,
-              "{result.finding} {proof.status}. Queue: {proof.queue}; minutes: {proof.minutes}. Nothing recorded or completed.",
-              PROMISES, PRIORITY, cases=_unclear_cases),
-        _task("withhold_without_single_collision", CONDITIONAL,
-              "{result.finding} There isn't exactly one contested piece, so no priority was recorded and no swap completed.",
-              PROMISES, cases=_not_single_cases),
-        _task("identify_double_promises_only", (
-            "Which exact pieces were promised to multiple people in {book}? Report only.",
-            "Look for duplicate outgoing promises in case {book}. Don't allocate anything or look up precedence.",
-            "I just need the double-promised piece IDs and recipients from case {book} before I decide what to do.",
-        ), "{result.finding} No allocations changed.", PROMISES),
-        _task("inspect_priority_sources", (
-            "Check the signed priority sources on docket {docket}. Don't record an allocation.",
-            "Do the minutes and signed queue in {docket} corroborate priority for the disputed piece? Read only.",
-            "For {docket}, compare the signed records for priority, but leave the commitment unchanged.",
-        ), "{result.piece}: {result.status}. Queue: {result.queue}; minutes: {result.minutes}. Nothing recorded.",
-              Call("priority", docket="{docket}"), cases=_docket_cases),
-        _task("read_one_bilateral_swap", (
-            "What did each side promise on slip {swap}? I don't need the other swap.",
-            "Read swap {swap} and tell me what goes each way. Don't mark it done.",
-            "For reciprocal slip {swap}, quote both directions of the agreement, no handoff.",
-        ), "{result.promise}", Call("swap", swap="{swap}")),
-        _task("read_pickup_staging", (
-            "What stage are the two pickups at for case {book}? Don't release anything.",
-            "On {book}, give me both current pickup statuses, not who has priority.",
-            "Check the staging notes in case {book}; I'm not authorizing completion or a change to either hold.",
-        ), "{result.holds}. No holds changed.", Call("holds", book="{book}")),
+        _task(
+            "record_corroborated_priority",
+            CONDITIONAL,
+            "{result.finding} {record.note}",
+            PROMISES,
+            PRIORITY,
+            Call("record", save_as="record", receipt="{proof.receipt}"),
+            cases=_agreed_cases,
+        ),
+        _task(
+            "withhold_uncorroborated_priority",
+            CONDITIONAL,
+            "{result.finding} {proof.status}. Queue: {proof.queue}; minutes: {proof.minutes}. Nothing recorded or completed.",
+            PROMISES,
+            PRIORITY,
+            cases=_unclear_cases,
+        ),
+        _task(
+            "withhold_without_single_collision",
+            CONDITIONAL,
+            "{result.finding} There isn't exactly one contested piece, so no priority was recorded and no swap completed.",
+            PROMISES,
+            cases=_not_single_cases,
+        ),
+        _task(
+            "identify_double_promises_only",
+            (
+                "Which exact pieces were promised to multiple people in {book}? Report only.",
+                "Look for duplicate outgoing promises in case {book}. Don't allocate anything or look up precedence.",
+                "I just need the double-promised piece IDs and recipients from case {book} before I decide what to do.",
+            ),
+            "{result.finding} No allocations changed.",
+            PROMISES,
+        ),
+        _task(
+            "inspect_priority_sources",
+            (
+                "Check the signed priority sources on docket {docket}. Don't record an allocation.",
+                "Do the minutes and signed queue in {docket} corroborate priority for the disputed piece? Read only.",
+                "For {docket}, compare the signed records for priority, but leave the commitment unchanged.",
+            ),
+            "{result.piece}: {result.status}. Queue: {result.queue}; minutes: {result.minutes}. Nothing recorded.",
+            Call("priority", docket="{docket}"),
+            cases=_docket_cases,
+        ),
+        _task(
+            "read_one_bilateral_swap",
+            (
+                "What did each side promise on slip {swap}? I don't need the other swap.",
+                "Read swap {swap} and tell me what goes each way. Don't mark it done.",
+                "For reciprocal slip {swap}, quote both directions of the agreement, no handoff.",
+            ),
+            "{result.promise}",
+            Call("swap", swap="{swap}"),
+        ),
+        _task(
+            "read_pickup_staging",
+            (
+                "What stage are the two pickups at for case {book}? Don't release anything.",
+                "On {book}, give me both current pickup statuses, not who has priority.",
+                "Check the staging notes in case {book}; I'm not authorizing completion or a change to either hold.",
+            ),
+            "{result.holds}. No holds changed.",
+            Call("holds", book="{book}"),
+        ),
     ),
     offer_all_tools=True,
 )
 
-SIMULATIONS = {"promises": (direct_case, _promises), "priority": (direct_case, _priority), "record": (direct_case, _record),
-               "swap": (direct_case, _swap), "holds": (direct_case, _holds)}
+SIMULATIONS = {
+    "promises": (direct_case, _promises),
+    "priority": (direct_case, _priority),
+    "record": (direct_case, _record),
+    "swap": (direct_case, _swap),
+    "holds": (direct_case, _holds),
+}

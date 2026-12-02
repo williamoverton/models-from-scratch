@@ -4,7 +4,16 @@ from decimal import Decimal
 from functools import partial
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 _BASES = {
@@ -25,19 +34,29 @@ def _fixtures():
     ids = iter(rng.sample(range(10000, 99999), 2400))
     for _ in range(1200):
         dossier, proof = (f"{next(ids)}" for _ in range(2))
-        left, right = rng.choice(("Ash / Cove", "Reed / Moss", "Fern / Elm", "Sable / Hill")).split(" / ")
+        left, right = rng.choice(
+            ("Ash / Cove", "Reed / Moss", "Fern / Elm", "Sable / Hill")
+        ).split(" / ")
         listing, maker, observed = {}, {}, {}
         for side, basis in ((s, b) for s in (left, right) for b in _BASES):
             key = side, basis
             inches = rng.randrange(14, 30)
             mm = inches * _MM["in"]
             listing_unit = rng.choice(tuple(_MM))
-            listing[key] = (mm / _MM[listing_unit], listing_unit if rng.randrange(12) else None, basis)
+            listing[key] = (
+                mm / _MM[listing_unit],
+                listing_unit if rng.randrange(12) else None,
+                basis,
+            )
             status = rng.choice(("same",) * 6 + ("missing", "different", "other basis"))
             if status != "missing":
-                reading = inches + rng.choice((-1, 1, 2)) if status == "different" else inches
+                reading = (
+                    inches + rng.choice((-1, 1, 2)) if status == "different" else inches
+                )
                 unit = rng.choice(tuple(_MM))
-                recorded_basis = _NEARBY_BASIS[basis] if status == "other basis" else basis
+                recorded_basis = (
+                    _NEARBY_BASIS[basis] if status == "other basis" else basis
+                )
                 maker[key] = (reading * _MM["in"] / _MM[unit], unit, recorded_basis)
             # A physical reread is a separate observation; it can find a new value
             # or be unable to measure a basis even when the paperwork agrees.
@@ -90,7 +109,9 @@ def _mm(reading):
 
 
 def _pair(left, right, records, basis, unit):
-    return "/".join(_text(_mm(records[side, basis]) / _MM[unit], unit) for side in (left, right))
+    return "/".join(
+        _text(_mm(records[side, basis]) / _MM[unit], unit) for side in (left, right)
+    )
 
 
 def _crosswalk(dossier, bases, unit):
@@ -112,8 +133,12 @@ def _crosswalk(dossier, bases, unit):
             exclusions.append(f"{basis}: {', '.join(gaps)}")
         else:
             pairs.append(f"{basis}: {_pair(left, right, makers, basis, unit)}")
-    return {"items": f"{left}/{right}", "pairs": "; ".join(pairs) or "none",
-            "exclusions": "; ".join(exclusions) or "none", "proof": proof}
+    return {
+        "items": f"{left}/{right}",
+        "pairs": "; ".join(pairs) or "none",
+        "exclusions": "; ".join(exclusions) or "none",
+        "proof": proof,
+    }
 
 
 def _audit(proof, unit, pairs):
@@ -130,31 +155,55 @@ def _audit(proof, unit, pairs):
                 statuses.append(f"{side} reread missing")
                 continue
             observed = _text(_mm(reading) / _MM[unit], unit)
-            statuses.append(f"{side} matches" if observed == expected else f"{side} differs ({observed})")
+            statuses.append(
+                f"{side} matches"
+                if observed == expected
+                else f"{side} differs ({observed})"
+            )
         findings.append(f"{basis}: {', '.join(statuses)}")
     return "; ".join(findings)
 
 
 def _cases(rng, count, *, checkable=None):
-    for dossier in rng.sample(tuple(_ROWS), len(_ROWS) if checkable is not None else count):
+    for dossier in rng.sample(
+        tuple(_ROWS), len(_ROWS) if checkable is not None else count
+    ):
         bases = ", ".join(rng.sample(tuple(_BASES), rng.choice((2, 3))))
         unit = rng.choice(tuple(_MM))
-        if checkable is not None and (_crosswalk(dossier, bases, unit)["pairs"] != "none") != checkable:
+        if (
+            checkable is not None
+            and (_crosswalk(dossier, bases, unit)["pairs"] != "none") != checkable
+        ):
             continue
-        yield {"dossier": dossier, "bases": bases, "basis": rng.choice(tuple(_BASES)), "unit": unit}
+        yield {
+            "dossier": dossier,
+            "bases": bases,
+            "basis": rng.choice(tuple(_BASES)),
+            "unit": unit,
+        }
         count -= 1
         if not count:
             return
 
 
 def _task(task_id, prompts, calls, reply, *, checkable=None):
-    return Task(task_id, ((User(prompts), *calls, Assistant((reply,))),), partial(_cases, checkable=checkable))
+    return Task(
+        task_id,
+        ((User(prompts), *calls, Assistant((reply,))),),
+        partial(_cases, checkable=checkable),
+    )
 
 
 _DOSSIER = Parameter(("dossier", "catalogue_pair"))
 _BASIS = Parameter(("basis", "measurement_kind"))
 _UNIT = Parameter(("unit", "output_unit"))
-_COMPARE = Call("crosswalk", dossier="{dossier}", bases="{bases}", unit="{unit}", save_as="comparison")
+_COMPARE = Call(
+    "crosswalk",
+    dossier="{dossier}",
+    bases="{bases}",
+    unit="{unit}",
+    save_as="comparison",
+)
 _RESULT = "{comparison.items}, respectively: {comparison.pairs}. Blocked bases: {comparison.exclusions}."
 _VERIFY = (
     "Compare {bases} in {unit} for {dossier}, then check any usable pair against the independent reread.",
@@ -162,55 +211,133 @@ _VERIFY = (
     "Show {bases} in {unit} for {dossier} where the paperwork agrees; tell me if a separate measurement differs.",
 )
 
-SCHEMA = Schema("furniture_catalogue_dimension_basis_crosswalk", (
-    Tool("crosswalk", ("compare_dimensions", "crosswalk_measurements"), (
-        "Compare requested bases only where listing and maker agree for both items.",
-        "Normalize corroborated same-basis pairs; flag gaps and conflicts.",
-    ), (_DOSSIER, Parameter(("bases", "requested_bases")), _UNIT)),
-    Tool("listing", ("read_listing_sizes", "seller_measurements"), (
-        "Read both seller entries for one basis in their printed units.",
-        "Fetch original listing dimensions without normalization.",
-    ), (_DOSSIER, _BASIS)),
-    Tool("maker", ("read_maker_sizes", "maker_card_dimensions"), (
-        "Read both maker entries for one basis, including omissions.",
-        "Fetch the original maker dimensions for a measurement kind.",
-    ), (_DOSSIER, _BASIS)),
-    Tool("basis", ("define_dimension_basis", "measurement_scope"), (
-        "Explain what a catalogue measurement includes.",
-        "Read the measurement glossary, not item sizes.",
-    ), (_BASIS,)),
-    Tool("audit", ("verify_dimension_rows", "check_independent_reread"), (
-        "Check comparison rows against independent readings using the returned proof reference.",
-        "Compare corroborated rows with a separate observation; report mismatches.",
-    ), (Parameter(("proof", "reread_ref")), _UNIT, Parameter(("pairs", "corroborated_rows")))),
-), (
-    _task("compare_requested_bases", (
-        "Compare {bases} in {unit} for catalogue pair {dossier}. Skip any basis the paperwork can't corroborate.",
-        "For {dossier}, which of {bases} can I compare in {unit}? Keep the gaps visible.",
-        "Put {bases} side by side in {unit} for {dossier}, but only where both entries are backed up.",
-    ), (_COMPARE,), _RESULT),
-    _task("verify_requested_bases", _VERIFY,
-          (_COMPARE, Call("audit", proof="{comparison.proof}", unit="{unit}", pairs="{comparison.pairs}")),
-          _RESULT + " Independent check: {result}.", checkable=True),
-    _task("verify_no_comparable_basis", _VERIFY, (_COMPARE,),
-          "No comparable {comparison.items} pair to verify. {comparison.exclusions}.", checkable=False),
-    _task("transcribe_listing", (
-        "What {basis} did the seller print for each item in {dossier}? Leave the units alone.",
-        "Read the original listing's {basis} for {dossier}; don't substitute maker figures.",
-        "I need the seller's exact {basis} entries for pair {dossier}, not a comparison.",
-    ), (Call("listing", dossier="{dossier}", basis="{basis}"),), "Seller entries: {result}."),
-    _task("inspect_maker_card", (
-        "Does the maker card give {basis} for both pieces in {dossier}? Show that card only.",
-        "Read {basis} from the maker records for {dossier}, keeping any gaps and original units.",
-        "For {dossier}, what did the maker actually state for {basis}? Don't fill from the listing.",
-    ), (Call("maker", dossier="{dossier}", basis="{basis}"),), "Maker entries: {result}."),
-    _task("clarify_basis_before_selecting", (
-        "I'm not ready to compare pair {dossier}. What exactly does {basis} cover here?",
-        "Before I pick fields for {dossier}, define {basis}; no item figures yet.",
-        "For my {dossier} notes, is {basis} a packaging or furniture measurement? Just give the catalogue definition.",
-    ), (Call("basis", basis="{basis}"),), "{basis}: {result}"),
-), offer_all_tools=True)
+SCHEMA = Schema(
+    "furniture_catalogue_dimension_basis_crosswalk",
+    (
+        Tool(
+            "crosswalk",
+            ("compare_dimensions", "crosswalk_measurements"),
+            (
+                "Compare requested bases only where listing and maker agree for both items.",
+                "Normalize corroborated same-basis pairs; flag gaps and conflicts.",
+            ),
+            (_DOSSIER, Parameter(("bases", "requested_bases")), _UNIT),
+        ),
+        Tool(
+            "listing",
+            ("read_listing_sizes", "seller_measurements"),
+            (
+                "Read both seller entries for one basis in their printed units.",
+                "Fetch original listing dimensions without normalization.",
+            ),
+            (_DOSSIER, _BASIS),
+        ),
+        Tool(
+            "maker",
+            ("read_maker_sizes", "maker_card_dimensions"),
+            (
+                "Read both maker entries for one basis, including omissions.",
+                "Fetch the original maker dimensions for a measurement kind.",
+            ),
+            (_DOSSIER, _BASIS),
+        ),
+        Tool(
+            "basis",
+            ("define_dimension_basis", "measurement_scope"),
+            (
+                "Explain what a catalogue measurement includes.",
+                "Read the measurement glossary, not item sizes.",
+            ),
+            (_BASIS,),
+        ),
+        Tool(
+            "audit",
+            ("verify_dimension_rows", "check_independent_reread"),
+            (
+                "Check comparison rows against independent readings using the returned proof reference.",
+                "Compare corroborated rows with a separate observation; report mismatches.",
+            ),
+            (
+                Parameter(("proof", "reread_ref")),
+                _UNIT,
+                Parameter(("pairs", "corroborated_rows")),
+            ),
+        ),
+    ),
+    (
+        _task(
+            "compare_requested_bases",
+            (
+                "Compare {bases} in {unit} for catalogue pair {dossier}. Skip any basis the paperwork can't corroborate.",
+                "For {dossier}, which of {bases} can I compare in {unit}? Keep the gaps visible.",
+                "Put {bases} side by side in {unit} for {dossier}, but only where both entries are backed up.",
+            ),
+            (_COMPARE,),
+            _RESULT,
+        ),
+        _task(
+            "verify_requested_bases",
+            _VERIFY,
+            (
+                _COMPARE,
+                Call(
+                    "audit",
+                    proof="{comparison.proof}",
+                    unit="{unit}",
+                    pairs="{comparison.pairs}",
+                ),
+            ),
+            _RESULT + " Independent check: {result}.",
+            checkable=True,
+        ),
+        _task(
+            "verify_no_comparable_basis",
+            _VERIFY,
+            (_COMPARE,),
+            "No comparable {comparison.items} pair to verify. {comparison.exclusions}.",
+            checkable=False,
+        ),
+        _task(
+            "transcribe_listing",
+            (
+                "What {basis} did the seller print for each item in {dossier}? Leave the units alone.",
+                "Read the original listing's {basis} for {dossier}; don't substitute maker figures.",
+                "I need the seller's exact {basis} entries for pair {dossier}, not a comparison.",
+            ),
+            (Call("listing", dossier="{dossier}", basis="{basis}"),),
+            "Seller entries: {result}.",
+        ),
+        _task(
+            "inspect_maker_card",
+            (
+                "Does the maker card give {basis} for both pieces in {dossier}? Show that card only.",
+                "Read {basis} from the maker records for {dossier}, keeping any gaps and original units.",
+                "For {dossier}, what did the maker actually state for {basis}? Don't fill from the listing.",
+            ),
+            (Call("maker", dossier="{dossier}", basis="{basis}"),),
+            "Maker entries: {result}.",
+        ),
+        _task(
+            "clarify_basis_before_selecting",
+            (
+                "I'm not ready to compare pair {dossier}. What exactly does {basis} cover here?",
+                "Before I pick fields for {dossier}, define {basis}; no item figures yet.",
+                "For my {dossier} notes, is {basis} a packaging or furniture measurement? Just give the catalogue definition.",
+            ),
+            (Call("basis", basis="{basis}"),),
+            "{basis}: {result}",
+        ),
+    ),
+    offer_all_tools=True,
+)
 
-SIMULATIONS = {tool: (direct_case, resolver) for tool, resolver in (
-    ("crosswalk", _crosswalk), ("listing", _listing), ("maker", _maker), ("basis", _basis), ("audit", _audit),
-)}
+SIMULATIONS = {
+    tool: (direct_case, resolver)
+    for tool, resolver in (
+        ("crosswalk", _crosswalk),
+        ("listing", _listing),
+        ("maker", _maker),
+        ("basis", _basis),
+        ("audit", _audit),
+    )
+}

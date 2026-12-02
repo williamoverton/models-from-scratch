@@ -1,6 +1,15 @@
 """Price historical tickets with inclusive tariff boundaries and uncertain times."""
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 def _minute(clock):
@@ -44,9 +53,12 @@ def _revenue(tariff, tickets):
             known += qty * min_rate
         else:
             pending += 1
-    return {"known": known, "pending": pending,
-            "total_range": _show_band(min(totals), max(totals)),
-            "attainable": "/".join(map(str, sorted(totals)))}
+    return {
+        "known": known,
+        "pending": pending,
+        "total_range": _show_band(min(totals), max(totals)),
+        "attainable": "/".join(map(str, sorted(totals))),
+    }
 
 
 def _audit_times(tickets):
@@ -92,22 +104,44 @@ def _cases(rng, count):
         additional = cut + rng.randint(-12, 12)
         actual_times.append(additional)
         precise = _clock(additional)
-        intervals = (_clock(additional - 20) + "~" + _clock(additional + 20),
-                     _clock(additional) + "~" + _clock(additional + 3) if additional >= cut
-                     else _clock(additional - 3) + "~" + _clock(additional))
-        recorded = [*map(_clock, actual_times[:3]), rng.choice((precise, "?", *intervals))]
+        intervals = (
+            _clock(additional - 20) + "~" + _clock(additional + 20),
+            _clock(additional) + "~" + _clock(additional + 3)
+            if additional >= cut
+            else _clock(additional - 3) + "~" + _clock(additional),
+        )
+        recorded = [
+            *map(_clock, actual_times[:3]),
+            rng.choice((precise, "?", *intervals)),
+        ]
         quantities = [rng.randint(1, 6) for _ in actual_times]
-        slips = [f"{qty}@{time}" for qty, time in zip(quantities, recorded, strict=True)]
+        slips = [
+            f"{qty}@{time}" for qty, time in zip(quantities, recorded, strict=True)
+        ]
         rng.shuffle(slips)
-        actual = sum(qty * (old if time < cut else new) for qty, time in zip(quantities, actual_times, strict=True))
-        filings = [actual, actual, actual + rng.randint(1, 4) * 25, actual + abs(old - new) * 7, "?"]
+        actual = sum(
+            qty * (old if time < cut else new)
+            for qty, time in zip(quantities, actual_times, strict=True)
+        )
+        filings = [
+            actual,
+            actual,
+            actual + rng.randint(1, 4) * 25,
+            actual + abs(old - new) * 7,
+            "?",
+        ]
         if recorded[-1] in ("?", intervals[0]):
             final_qty = quantities[-1]
             fixed = actual - final_qty * (old if additional < cut else new)
             low, high = sorted((fixed + final_qty * old, fixed + final_qty * new))
             filings.append(rng.randint(low + 1, high - 1))
         proceeds = rng.choice(filings)
-        yield dict(tariff=tariff, tickets=",".join(slips), proceeds=str(proceeds), time=rng.choice(recorded))
+        yield dict(
+            tariff=tariff,
+            tickets=",".join(slips),
+            proceeds=str(proceeds),
+            time=rng.choice(recorded),
+        )
 
 
 def _prompts(*variants, evidence):
@@ -128,47 +162,151 @@ FILED = ("proceeds", "filed_cents")
 PRICE = Call("price_tickets", tariff="{tariff}", tickets="{tickets}")
 TOTAL = "Known subtotal {result.known} cents; {result.pending} unresolved ticket(s); total bounds {result.total_range} cents."
 
-SCHEMA = Schema("bake_sale_price_change_ticket_boundary", (
-    _tool("quote_at_time", "historical_unit_rate", "Find tariff cents at a time or time interval.", "Look up a historical unit price or price bounds.", RATE, ("time", "ticket_time")),
-    _tool("price_tickets", "total_historical_sales", "Total tickets, returning subtotal and attainable cents.", "Price tickets and list exact totals supported by their times.", RATE, ROWS),
-    _tool("audit_ticket_times", "count_time_evidence", "Count exact, interval and missing ticket times.", "Inspect ticket time completeness without pricing.", ROWS),
-    _tool("read_proceeds", "read_cash_record", "Read independently filed proceeds, retaining blanks.", "Transcribe official cents without estimating revenue.", FILED),
-    _tool("check_proceeds", "verify_ticket_total", "Check filed proceeds against attainable ticket totals.",
-          "Test whether a separate filing equals any possible ticket total.", ("attainable", "possible_totals"), FILED),
-), (
-    Task("unit_rate", ((
-        _prompts("What price per item applies at this ticket time?", "Look up the unit tariff for the recorded time.",
-                 "Give me the historical unit rate, or its bounds if unclear.", evidence=TARIFF + " Time: {time}." + TIMES),
-        Call("quote_at_time", tariff="{tariff}", time="{time}"), Assistant(("Unit rate: {result.unit_cents} cents.",)),
-    ),), _cases),
-    Task("ticket_revenue", ((
-        _prompts("Calculate historical revenue; keep unpriceable tickets separate.", "Total the tickets at their own rates, not a single current price.",
-                 "What is provably priced, and what range could the full till total be?", evidence=TARIFF + TICKETS + TIMES),
-        PRICE, Assistant((TOTAL,)),
-    ),), _cases),
-    Task("time_audit", ((
-        _prompts("How many tickets have exact, ranged or missing times?", "Audit the timestamps, not the money.",
-                 "Count tickets by what kind of time was actually recorded; don't fill any blanks.", evidence=TICKETS + TIMES),
-        Call("audit_ticket_times", tickets="{tickets}"),
-        Assistant(("Times: {result.exact} exact, {result.ranges} ranges, {result.blank} missing.",)),
-    ),), _cases),
-    Task("file_only", ((
-        _prompts("What did the proceeds filing actually say? I haven't approved changes.",
-                 "Read the filed cents only. Don't close or adjust the till.",
-                 "I don't have the evidence to correct the filing; read it back unchanged.", evidence=PROCEEDS),
-        Call("read_proceeds", proceeds="{proceeds}"), Assistant(("The filing says {result.filed_cents} cents (? = missing). Nothing changed.",)),
-    ),), _cases),
-    Task("proceeds_check", ((
-        _prompts("Recalculate ticket revenue and test the independent filing.", "Do the proceeds agree with what these timed tickets support?",
-                 "Check if the filed cash is possible at all, and whether ticket times prove that total.",
-                 evidence=TARIFF + TICKETS + TIMES + PROCEEDS),
-        PRICE, Call("check_proceeds", save_as="check", attainable="{result.attainable}", proceeds="{proceeds}"),
-        Assistant((TOTAL + " Filed proceeds: {check.finding}.",)),
-    ),), _cases),
-), offer_all_tools=True)
+SCHEMA = Schema(
+    "bake_sale_price_change_ticket_boundary",
+    (
+        _tool(
+            "quote_at_time",
+            "historical_unit_rate",
+            "Find tariff cents at a time or time interval.",
+            "Look up a historical unit price or price bounds.",
+            RATE,
+            ("time", "ticket_time"),
+        ),
+        _tool(
+            "price_tickets",
+            "total_historical_sales",
+            "Total tickets, returning subtotal and attainable cents.",
+            "Price tickets and list exact totals supported by their times.",
+            RATE,
+            ROWS,
+        ),
+        _tool(
+            "audit_ticket_times",
+            "count_time_evidence",
+            "Count exact, interval and missing ticket times.",
+            "Inspect ticket time completeness without pricing.",
+            ROWS,
+        ),
+        _tool(
+            "read_proceeds",
+            "read_cash_record",
+            "Read independently filed proceeds, retaining blanks.",
+            "Transcribe official cents without estimating revenue.",
+            FILED,
+        ),
+        _tool(
+            "check_proceeds",
+            "verify_ticket_total",
+            "Check filed proceeds against attainable ticket totals.",
+            "Test whether a separate filing equals any possible ticket total.",
+            ("attainable", "possible_totals"),
+            FILED,
+        ),
+    ),
+    (
+        Task(
+            "unit_rate",
+            (
+                (
+                    _prompts(
+                        "What price per item applies at this ticket time?",
+                        "Look up the unit tariff for the recorded time.",
+                        "Give me the historical unit rate, or its bounds if unclear.",
+                        evidence=TARIFF + " Time: {time}." + TIMES,
+                    ),
+                    Call("quote_at_time", tariff="{tariff}", time="{time}"),
+                    Assistant(("Unit rate: {result.unit_cents} cents.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "ticket_revenue",
+            (
+                (
+                    _prompts(
+                        "Calculate historical revenue; keep unpriceable tickets separate.",
+                        "Total the tickets at their own rates, not a single current price.",
+                        "What is provably priced, and what range could the full till total be?",
+                        evidence=TARIFF + TICKETS + TIMES,
+                    ),
+                    PRICE,
+                    Assistant((TOTAL,)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "time_audit",
+            (
+                (
+                    _prompts(
+                        "How many tickets have exact, ranged or missing times?",
+                        "Audit the timestamps, not the money.",
+                        "Count tickets by what kind of time was actually recorded; don't fill any blanks.",
+                        evidence=TICKETS + TIMES,
+                    ),
+                    Call("audit_ticket_times", tickets="{tickets}"),
+                    Assistant(
+                        (
+                            "Times: {result.exact} exact, {result.ranges} ranges, {result.blank} missing.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "file_only",
+            (
+                (
+                    _prompts(
+                        "What did the proceeds filing actually say? I haven't approved changes.",
+                        "Read the filed cents only. Don't close or adjust the till.",
+                        "I don't have the evidence to correct the filing; read it back unchanged.",
+                        evidence=PROCEEDS,
+                    ),
+                    Call("read_proceeds", proceeds="{proceeds}"),
+                    Assistant(
+                        (
+                            "The filing says {result.filed_cents} cents (? = missing). Nothing changed.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "proceeds_check",
+            (
+                (
+                    _prompts(
+                        "Recalculate ticket revenue and test the independent filing.",
+                        "Do the proceeds agree with what these timed tickets support?",
+                        "Check if the filed cash is possible at all, and whether ticket times prove that total.",
+                        evidence=TARIFF + TICKETS + TIMES + PROCEEDS,
+                    ),
+                    PRICE,
+                    Call(
+                        "check_proceeds",
+                        save_as="check",
+                        attainable="{result.attainable}",
+                        proceeds="{proceeds}",
+                    ),
+                    Assistant((TOTAL + " Filed proceeds: {check.finding}.",)),
+                ),
+            ),
+            _cases,
+        ),
+    ),
+    offer_all_tools=True,
+)
 
 SIMULATIONS = {
-    "quote_at_time": (direct_case, _quote), "price_tickets": (direct_case, _revenue),
-    "audit_ticket_times": (direct_case, _audit_times), "read_proceeds": (direct_case, _read_proceeds),
+    "quote_at_time": (direct_case, _quote),
+    "price_tickets": (direct_case, _revenue),
+    "audit_ticket_times": (direct_case, _audit_times),
+    "read_proceeds": (direct_case, _read_proceeds),
     "check_proceeds": (direct_case, _verify),
 }

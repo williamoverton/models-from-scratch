@@ -4,7 +4,16 @@ from collections import Counter
 from functools import partial
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 _UNREADABLE = "?"
 _VARIANTS = ("mira", "mina", "nera", "nira", "lina", "lira", "sena", "sera")
@@ -24,8 +33,12 @@ def _tables():
         original = _UNREADABLE if branch == 2 else a
 
         def transcribe(third):
-            sheet = [(node, parent, reading)
-                     for (node, parent), reading in zip(lineage, (a, b, third, copy_reading, copy_reading))]
+            sheet = [
+                (node, parent, reading)
+                for (node, parent), reading in zip(
+                    lineage, (a, b, third, copy_reading, copy_reading)
+                )
+            ]
             rng.shuffle(sheet)
             return sheet
 
@@ -48,23 +61,39 @@ def _votes(sheet):
             node = parents[node]
         if reading != _UNREADABLE:
             groups[node].add(reading)
-    votes = Counter(next(iter(readings)) for readings in groups.values() if len(readings) == 1)
+    votes = Counter(
+        next(iter(readings)) for readings in groups.values() if len(readings) == 1
+    )
     peak = max(votes.values(), default=0)
     top = sorted(variant for variant, count in votes.items() if count == peak)
     return groups, votes, top
 
 
 def _sheet(entry):
-    return {"readings": "; ".join(f"{node}<{parent or '-'}:{reading}"
-                                   for node, parent, reading in _ENTRIES[entry][1])}
+    return {
+        "readings": "; ".join(
+            f"{node}<{parent or '-'}:{reading}"
+            for node, parent, reading in _ENTRIES[entry][1]
+        )
+    }
 
 
 def _tally(entry):
     bundle, sheet, _, _ = _ENTRIES[entry]
     groups, votes, top = _votes(sheet)
-    roots = "; ".join(f"{root}={'/'.join(sorted(readings)) or '?'}" for root, readings in sorted(groups.items()))
-    counts = ", ".join(f"{variant} {votes[variant]}" for variant in sorted(votes)) or "none"
-    return {"roots": roots, "votes": counts, "leader": "/".join(top) or "none", "audit": bundle}
+    roots = "; ".join(
+        f"{root}={'/'.join(sorted(readings)) or '?'}"
+        for root, readings in sorted(groups.items())
+    )
+    counts = (
+        ", ".join(f"{variant} {votes[variant]}" for variant in sorted(votes)) or "none"
+    )
+    return {
+        "roots": roots,
+        "votes": counts,
+        "leader": "/".join(top) or "none",
+        "audit": bundle,
+    }
 
 
 def _audit(bundle):
@@ -97,53 +126,193 @@ ENTRY = Parameter(("entry", "transcript_id"))
 BUNDLE = Parameter(("bundle", "audit_ref"))
 TALLY = Call("tally", entry="{entry}", save_as="tally")
 AUDIT = Call("audit", bundle="{tally.audit}", save_as="check")
-SETTLE = User((
-    "For {entry}, file a variant only if it leads on independent source votes and the separate audit has the same sole leader.",
-    "Settle {entry} only if counting sources instead of copies gives one winner and the audit confirms it.",
-    "Record the unique top reading for {entry} if the independent audit also picks it; otherwise leave it unchanged.",
-))
+SETTLE = User(
+    (
+        "For {entry}, file a variant only if it leads on independent source votes and the separate audit has the same sole leader.",
+        "Settle {entry} only if counting sources instead of copies gives one winner and the audit confirms it.",
+        "Record the unique top reading for {entry} if the independent audit also picks it; otherwise leave it unchanged.",
+    )
+)
 
 SIMULATIONS = {
-    "sheet": (direct_case, _sheet), "tally": (direct_case, _tally),
-    "audit": (direct_case, _audit), "file": (direct_case, _file), "history": (direct_case, _history),
+    "sheet": (direct_case, _sheet),
+    "tally": (direct_case, _tally),
+    "audit": (direct_case, _audit),
+    "file": (direct_case, _file),
+    "history": (direct_case, _history),
 }
 
 SCHEMA = Schema(
     "glaze_registry_transcription_variant_vote_provenance",
     (
-        Tool("sheet", ("reading_lineage", "transcription_sheet"), ("List readings and copy parents; dash marks a root.", "Read uncollapsed readings as source<parent:value."), (ENTRY,)),
-        Tool("tally", ("root_votes", "count_independent_readings"), ("Count one vote per agreeing root; show conflicts and audit ref.", "Collapse copies to vote by source; exclude conflicting roots."), (ENTRY,)),
-        Tool("audit", ("audit_root_votes", "second_reader_tally"), ("Read the second reader's independent root tally.", "Get the audit's leader and counts by root."), (BUNDLE,)),
-        Tool("file", ("file_reading", "set_registry_variant"), ("File the confirmed sole winning variant.", "Record an independently verified leading reading."), (ENTRY, Parameter(("variant", "reading")))),
-        Tool("history", ("old_variant", "read_filed_history"), ("Read the previously filed variant.", "Show historical reading by entry."), (ENTRY,)),
+        Tool(
+            "sheet",
+            ("reading_lineage", "transcription_sheet"),
+            (
+                "List readings and copy parents; dash marks a root.",
+                "Read uncollapsed readings as source<parent:value.",
+            ),
+            (ENTRY,),
+        ),
+        Tool(
+            "tally",
+            ("root_votes", "count_independent_readings"),
+            (
+                "Count one vote per agreeing root; show conflicts and audit ref.",
+                "Collapse copies to vote by source; exclude conflicting roots.",
+            ),
+            (ENTRY,),
+        ),
+        Tool(
+            "audit",
+            ("audit_root_votes", "second_reader_tally"),
+            (
+                "Read the second reader's independent root tally.",
+                "Get the audit's leader and counts by root.",
+            ),
+            (BUNDLE,),
+        ),
+        Tool(
+            "file",
+            ("file_reading", "set_registry_variant"),
+            (
+                "File the confirmed sole winning variant.",
+                "Record an independently verified leading reading.",
+            ),
+            (ENTRY, Parameter(("variant", "reading"))),
+        ),
+        Tool(
+            "history",
+            ("old_variant", "read_filed_history"),
+            ("Read the previously filed variant.", "Show historical reading by entry."),
+            (ENTRY,),
+        ),
     ),
     (
-        Task("read_lineage", ((User((
-            "Show all readings and copy parents for {entry}; no consolidation.",
-            "Give me the original source and copy chain behind {entry}.",
-            "For {entry}, I need the uncollapsed readings, including who copied whom.",
-        )), Call("sheet", entry="{entry}"), Assistant(("Source < parent: reading (dash means root): {result.readings}.",))),), _cases),
-        Task("count_votes", ((User((
-            "Tally independent readings for {entry}; include conflicts and ties. Don't file anything.",
-            "What does {entry}'s vote look like after collapsing copies into roots?",
-            "For {entry}, count each source once and call out conflicting provenance.",
-        )), TALLY, Assistant(("Roots (slash means conflict, ? unreadable): {tally.roots}. Votes: {tally.votes}; top: {tally.leader}.",))),), _cases),
-        Task("read_audit", ((User((
-            "Read the second-reader tally on audit {bundle} only.",
-            "What's the independent vote count in audit bundle {bundle}?",
-            "For {bundle}, list the vote totals and leading variant(s) from the separate audit.",
-        )), Call("audit", bundle="{bundle}"), Assistant(("Audit votes: {result.votes}; top: {result.leader}.",))),), _cases),
-        Task("read_history", ((User((
-            "What variant was previously filed for {entry}? Don't retally.",
-            "Pull the old reading from the archive for {entry}.",
-            "Show {entry}'s previous registry spelling, if one was filed.",
-        )), Call("history", entry="{entry}"), Assistant(("Previous filed variant: {result.previous}.",))),), _cases),
-        Task("file_agreement", ((SETTLE, TALLY, AUDIT, Call("file", entry="{entry}", variant="{tally.leader}"),
-            Assistant(("Both independent tallies put {tally.leader} alone on top. It was {result.status}.",))),), partial(_cases, outcome="agrees")),
-        Task("hold_audit_disagreement", ((SETTLE, TALLY, AUDIT,
-            Assistant(("No variant filed: the registry tally favors {tally.leader}, but the separate audit favors {check.leader}.",))),), partial(_cases, outcome="differs")),
-        Task("hold_tie", ((SETTLE, TALLY,
-            Assistant(("No variant filed: the independent votes tie at {tally.votes}. Root readings: {tally.roots} (slash marks conflict).",))),), partial(_cases, outcome="tie")),
+        Task(
+            "read_lineage",
+            (
+                (
+                    User(
+                        (
+                            "Show all readings and copy parents for {entry}; no consolidation.",
+                            "Give me the original source and copy chain behind {entry}.",
+                            "For {entry}, I need the uncollapsed readings, including who copied whom.",
+                        )
+                    ),
+                    Call("sheet", entry="{entry}"),
+                    Assistant(
+                        (
+                            "Source < parent: reading (dash means root): {result.readings}.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "count_votes",
+            (
+                (
+                    User(
+                        (
+                            "Tally independent readings for {entry}; include conflicts and ties. Don't file anything.",
+                            "What does {entry}'s vote look like after collapsing copies into roots?",
+                            "For {entry}, count each source once and call out conflicting provenance.",
+                        )
+                    ),
+                    TALLY,
+                    Assistant(
+                        (
+                            "Roots (slash means conflict, ? unreadable): {tally.roots}. Votes: {tally.votes}; top: {tally.leader}.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "read_audit",
+            (
+                (
+                    User(
+                        (
+                            "Read the second-reader tally on audit {bundle} only.",
+                            "What's the independent vote count in audit bundle {bundle}?",
+                            "For {bundle}, list the vote totals and leading variant(s) from the separate audit.",
+                        )
+                    ),
+                    Call("audit", bundle="{bundle}"),
+                    Assistant(("Audit votes: {result.votes}; top: {result.leader}.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "read_history",
+            (
+                (
+                    User(
+                        (
+                            "What variant was previously filed for {entry}? Don't retally.",
+                            "Pull the old reading from the archive for {entry}.",
+                            "Show {entry}'s previous registry spelling, if one was filed.",
+                        )
+                    ),
+                    Call("history", entry="{entry}"),
+                    Assistant(("Previous filed variant: {result.previous}.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "file_agreement",
+            (
+                (
+                    SETTLE,
+                    TALLY,
+                    AUDIT,
+                    Call("file", entry="{entry}", variant="{tally.leader}"),
+                    Assistant(
+                        (
+                            "Both independent tallies put {tally.leader} alone on top. It was {result.status}.",
+                        )
+                    ),
+                ),
+            ),
+            partial(_cases, outcome="agrees"),
+        ),
+        Task(
+            "hold_audit_disagreement",
+            (
+                (
+                    SETTLE,
+                    TALLY,
+                    AUDIT,
+                    Assistant(
+                        (
+                            "No variant filed: the registry tally favors {tally.leader}, but the separate audit favors {check.leader}.",
+                        )
+                    ),
+                ),
+            ),
+            partial(_cases, outcome="differs"),
+        ),
+        Task(
+            "hold_tie",
+            (
+                (
+                    SETTLE,
+                    TALLY,
+                    Assistant(
+                        (
+                            "No variant filed: the independent votes tie at {tally.votes}. Root readings: {tally.roots} (slash marks conflict).",
+                        )
+                    ),
+                ),
+            ),
+            partial(_cases, outcome="tie"),
+        ),
     ),
     offer_all_tools=True,
 )

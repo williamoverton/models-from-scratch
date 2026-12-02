@@ -2,7 +2,16 @@
 
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 def _record(span, interval, origin):
@@ -33,11 +42,16 @@ def _records():
         b = (b_start, b_start + rng.randint(1, 6))
         copy_start = start + rng.choice((0, 0, 0, -1, 1))
         copy = (copy_start, end)
-        yield str(frame), (
-            span,
-            _record(span, None if rng.randrange(7) == 0 else a, rng.choice(edges)),
-            _record(span, None if rng.randrange(7) == 0 else b, rng.choice(edges)),
-            _record(span, None if rng.randrange(9) == 0 else copy, rng.choice(edges)),
+        yield (
+            str(frame),
+            (
+                span,
+                _record(span, None if rng.randrange(7) == 0 else a, rng.choice(edges)),
+                _record(span, None if rng.randrange(7) == 0 else b, rng.choice(edges)),
+                _record(
+                    span, None if rng.randrange(9) == 0 else copy, rng.choice(edges)
+                ),
+            ),
         )
 
 
@@ -91,53 +105,156 @@ SCHEMA = Schema(
     id="campus_poster_corridor_mirrored_wall_coordinates",
     offer_all_tools=True,
     tools=(
-        Tool("source", ("read_offsets", "original_wall_entries"),
-             ("Read both entries as filed from their own edges.", "Fetch raw offsets with their stated origins."), (FRAME,)),
-        Tool("frame_info", ("read_frame", "wall_grid_spec"),
-             ("Read the frame span, common origin and unit.", "Get grid metadata without reading intervals."), (FRAME,)),
-        Tool("normalize", ("left_coordinates", "align_wall_offsets"),
-             ("Convert both entries to the left-origin frame.", "Express filed intervals from the left edge; keep unknowns."),
-             (FRAME,)),
-        Tool("relation", ("compare_wall_intervals", "wall_contact"),
-             ("Classify contact, overlap, gap or missing bounds.", "Measure shared length or gap after origin conversion."),
-             (FRAME,)),
-        Tool("witness", ("check_witness_a", "audit_left_entry_a"),
-             ("Compare normalized A to an independent entry.", "Check primary A against the witness record in left coordinates."),
-             (FRAME, Parameter(("left_a", "normalized_a")))),
+        Tool(
+            "source",
+            ("read_offsets", "original_wall_entries"),
+            (
+                "Read both entries as filed from their own edges.",
+                "Fetch raw offsets with their stated origins.",
+            ),
+            (FRAME,),
+        ),
+        Tool(
+            "frame_info",
+            ("read_frame", "wall_grid_spec"),
+            (
+                "Read the frame span, common origin and unit.",
+                "Get grid metadata without reading intervals.",
+            ),
+            (FRAME,),
+        ),
+        Tool(
+            "normalize",
+            ("left_coordinates", "align_wall_offsets"),
+            (
+                "Convert both entries to the left-origin frame.",
+                "Express filed intervals from the left edge; keep unknowns.",
+            ),
+            (FRAME,),
+        ),
+        Tool(
+            "relation",
+            ("compare_wall_intervals", "wall_contact"),
+            (
+                "Classify contact, overlap, gap or missing bounds.",
+                "Measure shared length or gap after origin conversion.",
+            ),
+            (FRAME,),
+        ),
+        Tool(
+            "witness",
+            ("check_witness_a", "audit_left_entry_a"),
+            (
+                "Compare normalized A to an independent entry.",
+                "Check primary A against the witness record in left coordinates.",
+            ),
+            (FRAME, Parameter(("left_a", "normalized_a"))),
+        ),
     ),
     tasks=(
-        Task("normalize", ((User((
-            "On frame {frame}, express entries A and B from the left edge regardless of how they were filed.",
-            "Convert both intervals on {frame} to left-origin offsets. Don't fill in missing values.",
-            "I need A and B in the same left-based coordinate frame for wall {frame}.",
-        )), Call("normalize", frame="{frame}"),
-            Assistant(("Left-origin offsets: A {result.a}; B {result.b}.",))),), cases),
-        Task("contact_or_overlap", ((User((
-            "Do A and B on frame {frame} overlap, just touch, or have a gap?",
-            "Check for shared length between the two entries on {frame}, allowing for opposite origins.",
-            "What's the relationship of A to B on {frame}? Endpoint-only contact doesn't count as overlap.",
-        )), Call("relation", frame="{frame}"), Assistant(("In left coordinates: {result.relation}.",))),), cases),
-        Task("verify_primary", ((User((
-            "For {frame}, compare A in left coordinates with the witness's independently filed A.",
-            "Check the primary A on {frame} against the witness record in the same orientation.",
-            "Does the independent record agree with A on {frame} after converting both to left offsets?",
-        )), Call("normalize", save_as="left", frame="{frame}"), Call("witness", frame="{frame}", left_a="{left.a}"),
-            Assistant(("{result.finding}: primary A {left.a}; witness A {result.witness_a} (left origin).",))),), cases),
-        Task("originals_only", ((User((
-            "Show the entries for {frame} exactly as filed. Don't make corrections without approval.",
-            "Read both original offsets and edge labels on {frame}. The correction ticket isn't approved.",
-            "For now, pull the raw interval records on {frame}; no rewriting while the reference edge is under review.",
-        )), Call("source", frame="{frame}"), Assistant(("Original A ({result.a}); original B ({result.b}). No edits.",))),), cases),
-        Task("frame_not_entries", ((User((
-            "How long is frame {frame} in the records, and what origin and unit does that frame use?",
-            "Read the coordinate specification for {frame}. I'm asking about the whole frame, not A or B.",
-            "Give me the frame span, origin and unit for {frame}; no interval conversion needed.",
-        )), Call("frame_info", frame="{frame}"),
-            Assistant(("Frame span: {result.span} {result.unit}, measured from the {result.origin} edge.",))),), cases),
+        Task(
+            "normalize",
+            (
+                (
+                    User(
+                        (
+                            "On frame {frame}, express entries A and B from the left edge regardless of how they were filed.",
+                            "Convert both intervals on {frame} to left-origin offsets. Don't fill in missing values.",
+                            "I need A and B in the same left-based coordinate frame for wall {frame}.",
+                        )
+                    ),
+                    Call("normalize", frame="{frame}"),
+                    Assistant(("Left-origin offsets: A {result.a}; B {result.b}.",)),
+                ),
+            ),
+            cases,
+        ),
+        Task(
+            "contact_or_overlap",
+            (
+                (
+                    User(
+                        (
+                            "Do A and B on frame {frame} overlap, just touch, or have a gap?",
+                            "Check for shared length between the two entries on {frame}, allowing for opposite origins.",
+                            "What's the relationship of A to B on {frame}? Endpoint-only contact doesn't count as overlap.",
+                        )
+                    ),
+                    Call("relation", frame="{frame}"),
+                    Assistant(("In left coordinates: {result.relation}.",)),
+                ),
+            ),
+            cases,
+        ),
+        Task(
+            "verify_primary",
+            (
+                (
+                    User(
+                        (
+                            "For {frame}, compare A in left coordinates with the witness's independently filed A.",
+                            "Check the primary A on {frame} against the witness record in the same orientation.",
+                            "Does the independent record agree with A on {frame} after converting both to left offsets?",
+                        )
+                    ),
+                    Call("normalize", save_as="left", frame="{frame}"),
+                    Call("witness", frame="{frame}", left_a="{left.a}"),
+                    Assistant(
+                        (
+                            "{result.finding}: primary A {left.a}; witness A {result.witness_a} (left origin).",
+                        )
+                    ),
+                ),
+            ),
+            cases,
+        ),
+        Task(
+            "originals_only",
+            (
+                (
+                    User(
+                        (
+                            "Show the entries for {frame} exactly as filed. Don't make corrections without approval.",
+                            "Read both original offsets and edge labels on {frame}. The correction ticket isn't approved.",
+                            "For now, pull the raw interval records on {frame}; no rewriting while the reference edge is under review.",
+                        )
+                    ),
+                    Call("source", frame="{frame}"),
+                    Assistant(
+                        ("Original A ({result.a}); original B ({result.b}). No edits.",)
+                    ),
+                ),
+            ),
+            cases,
+        ),
+        Task(
+            "frame_not_entries",
+            (
+                (
+                    User(
+                        (
+                            "How long is frame {frame} in the records, and what origin and unit does that frame use?",
+                            "Read the coordinate specification for {frame}. I'm asking about the whole frame, not A or B.",
+                            "Give me the frame span, origin and unit for {frame}; no interval conversion needed.",
+                        )
+                    ),
+                    Call("frame_info", frame="{frame}"),
+                    Assistant(
+                        (
+                            "Frame span: {result.span} {result.unit}, measured from the {result.origin} edge.",
+                        )
+                    ),
+                ),
+            ),
+            cases,
+        ),
     ),
 )
 
 SIMULATIONS = {
-    "source": (direct_case, source), "frame_info": (direct_case, frame_info),
-    "normalize": (direct_case, normalize), "relation": (direct_case, relation), "witness": (direct_case, witness),
+    "source": (direct_case, source),
+    "frame_info": (direct_case, frame_info),
+    "normalize": (direct_case, normalize),
+    "relation": (direct_case, relation),
+    "witness": (direct_case, witness),
 }

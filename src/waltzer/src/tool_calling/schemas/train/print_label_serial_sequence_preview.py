@@ -3,7 +3,16 @@
 from functools import partial
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 _ROWS = "AB"
@@ -31,9 +40,15 @@ def _records():
             "column-major": ("A1", "B1", "A2", "B2", "A3", "B3"),
             "serpentine rows": ("A1", "A2", "A3", "B3", "B2", "B1"),
         }[staged_order]
-        available = (serial for serial in range(staged_start, staged_start + len(_CELLS) + len(void))
-                     if serial not in void)
-        proofs[proof] = run, dict(zip((cell for cell in raster if cell not in occupied), available))
+        available = (
+            serial
+            for serial in range(staged_start, staged_start + len(_CELLS) + len(void))
+            if serial not in void
+        )
+        proofs[proof] = (
+            run,
+            dict(zip((cell for cell in raster if cell not in occupied), available)),
+        )
     return jobs, runs, proofs
 
 
@@ -65,7 +80,11 @@ def _traverse(order):
                 yield f"{row}{col}"
     else:
         for index, row in enumerate(_ROWS):
-            cols = reversed(_COLUMNS) if order == "serpentine rows" and index % 2 else _COLUMNS
+            cols = (
+                reversed(_COLUMNS)
+                if order == "serpentine rows" and index % 2
+                else _COLUMNS
+            )
             for col in cols:
                 yield f"{row}{col}"
 
@@ -96,9 +115,16 @@ def _compare(run, proof):
     if run != owner:
         return "staging proof belongs to another run"
     expected, _, _ = _assign(run)
-    differences = [f"{cell} expected {expected.get(cell, 'blank')}, staged {printed.get(cell, 'blank')}"
-                   for cell in _CELLS if expected.get(cell) != printed.get(cell)]
-    return "; ".join(differences) if differences else "staged cell assignments match the preview"
+    differences = [
+        f"{cell} expected {expected.get(cell, 'blank')}, staged {printed.get(cell, 'blank')}"
+        for cell in _CELLS
+        if expected.get(cell) != printed.get(cell)
+    ]
+    return (
+        "; ".join(differences)
+        if differences
+        else "staged cell assignments match the preview"
+    )
 
 
 def _cases(rng, count, *, verify=False):
@@ -113,55 +139,153 @@ def _cases(rng, count, *, verify=False):
 J = Parameter(("job", "print_order"))
 R = Parameter(("run", "numbering_run"))
 P = Parameter(("proof", "staging_export"))
-SIMULATIONS = {name: (direct_case, resolver) for name, resolver in (
-    ("find", _find), ("cells", _cells), ("serials", _serials),
-    ("preview", _preview), ("compare", _compare),
-)}
+SIMULATIONS = {
+    name: (direct_case, resolver)
+    for name, resolver in (
+        ("find", _find),
+        ("cells", _cells),
+        ("serials", _serials),
+        ("preview", _preview),
+        ("compare", _compare),
+    )
+}
 
 SCHEMA = Schema(
-    id="print_label_serial_sequence_preview", offer_all_tools=True,
+    id="print_label_serial_sequence_preview",
+    offer_all_tools=True,
     tools=(
-        Tool("find", ("find_numbering_run", "read_job_serial_ref"),
-             ("Find the numbering run ID for a job.", "Read a job's serial assignment reference."), (J,)),
-        Tool("cells", ("inspect_sheet_cells", "list_cell_occupancy"),
-             ("Read grid size, traversal and occupied cells.", "Show the sheet order and unavailable positions."), (R,)),
-        Tool("serials", ("read_serial_exclusions", "inspect_number_pool"),
-             ("Read the first candidate and void serials.", "List the starting number and serial exclusions."), (R,)),
-        Tool("preview", ("preview_serial_cells", "draft_sheet_numbering"),
-             ("Map available numbers to free cells in traversal order without consuming either.",
-              "Preview cell-to-serial assignments and report both kinds of skips."), (R,)),
-        Tool("compare", ("compare_staged_serials", "audit_staged_cell_numbers"),
-             ("Compare a staging export's cell map with the computed preview.",
-              "Verify a staged proof independently against planned numbering."), (R, P)),
+        Tool(
+            "find",
+            ("find_numbering_run", "read_job_serial_ref"),
+            (
+                "Find the numbering run ID for a job.",
+                "Read a job's serial assignment reference.",
+            ),
+            (J,),
+        ),
+        Tool(
+            "cells",
+            ("inspect_sheet_cells", "list_cell_occupancy"),
+            (
+                "Read grid size, traversal and occupied cells.",
+                "Show the sheet order and unavailable positions.",
+            ),
+            (R,),
+        ),
+        Tool(
+            "serials",
+            ("read_serial_exclusions", "inspect_number_pool"),
+            (
+                "Read the first candidate and void serials.",
+                "List the starting number and serial exclusions.",
+            ),
+            (R,),
+        ),
+        Tool(
+            "preview",
+            ("preview_serial_cells", "draft_sheet_numbering"),
+            (
+                "Map available numbers to free cells in traversal order without consuming either.",
+                "Preview cell-to-serial assignments and report both kinds of skips.",
+            ),
+            (R,),
+        ),
+        Tool(
+            "compare",
+            ("compare_staged_serials", "audit_staged_cell_numbers"),
+            (
+                "Compare a staging export's cell map with the computed preview.",
+                "Verify a staged proof independently against planned numbering.",
+            ),
+            (R, P),
+        ),
     ),
     tasks=(
-        Task("ticket_preview", ((User((
-            "Preview the serial layout on {job}, including cells and serials you skip. Don't reserve or print anything.",
-            "For {job}, where would the next label numbers go? Keep the cells and serial pool untouched.",
-            "Give me a dry run for {job} in sheet order. Make it clear which skips are cells and which are numbers.",
-        )), Call("find", job="{job}", save_as="refs"), Call("preview", run="{refs.run}"), Assistant((
-            "Preview only — {result}. Nothing consumed.",
-        ))),), _cases),
-        Task("run_preview", ((User((
-            "Show the serial assignment preview for run {run} without consuming anything.",
-            "Dry-run {run}; map numbers to free cells in sheet order and show what was skipped.",
-            "Preview where {run}'s numbers would land. Do not commit the numbering.",
-        )), Call("preview", run="{run}"), Assistant(("No numbers or cells used: {result}.",))),), _cases),
-        Task("inspect_occupied", ((User((
-            "Show me the grid, traversal and blocked cells on {run}; no numbers yet.",
-            "Read the sheet occupancy and cell order for {run} without assigning serials.",
-            "How is the sheet laid out and which slots are already taken on {run}?",
-        )), Call("cells", run="{run}"), Assistant(("Sheet: {result}.",))),), _cases),
-        Task("inspect_voids", ((User((
-            "Read the starting number and void serials for {run}; don't assign them.",
-            "Which serial numbers are void on {run}, and where does numbering start?",
-            "Give me the number pool settings for {run}. I don't need the sheet layout.",
-        )), Call("serials", run="{run}"), Assistant(("Number pool: {result}.",))),), _cases),
-        Task("check_staging_proof", ((User((
-            "Does staging proof {proof} match the expected cell numbers for {run}?",
-            "Check the staged cell assignments in {proof} against run {run} without reserving anything.",
-            "Compare the sheet export {proof} to the numbering preview for {run}. Call out any mismatched cells.",
-        )), Call("compare", run="{run}", proof="{proof}"), Assistant(("Staging check: {result}.",))),),
-             partial(_cases, verify=True)),
+        Task(
+            "ticket_preview",
+            (
+                (
+                    User(
+                        (
+                            "Preview the serial layout on {job}, including cells and serials you skip. Don't reserve or print anything.",
+                            "For {job}, where would the next label numbers go? Keep the cells and serial pool untouched.",
+                            "Give me a dry run for {job} in sheet order. Make it clear which skips are cells and which are numbers.",
+                        )
+                    ),
+                    Call("find", job="{job}", save_as="refs"),
+                    Call("preview", run="{refs.run}"),
+                    Assistant(("Preview only — {result}. Nothing consumed.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "run_preview",
+            (
+                (
+                    User(
+                        (
+                            "Show the serial assignment preview for run {run} without consuming anything.",
+                            "Dry-run {run}; map numbers to free cells in sheet order and show what was skipped.",
+                            "Preview where {run}'s numbers would land. Do not commit the numbering.",
+                        )
+                    ),
+                    Call("preview", run="{run}"),
+                    Assistant(("No numbers or cells used: {result}.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "inspect_occupied",
+            (
+                (
+                    User(
+                        (
+                            "Show me the grid, traversal and blocked cells on {run}; no numbers yet.",
+                            "Read the sheet occupancy and cell order for {run} without assigning serials.",
+                            "How is the sheet laid out and which slots are already taken on {run}?",
+                        )
+                    ),
+                    Call("cells", run="{run}"),
+                    Assistant(("Sheet: {result}.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "inspect_voids",
+            (
+                (
+                    User(
+                        (
+                            "Read the starting number and void serials for {run}; don't assign them.",
+                            "Which serial numbers are void on {run}, and where does numbering start?",
+                            "Give me the number pool settings for {run}. I don't need the sheet layout.",
+                        )
+                    ),
+                    Call("serials", run="{run}"),
+                    Assistant(("Number pool: {result}.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "check_staging_proof",
+            (
+                (
+                    User(
+                        (
+                            "Does staging proof {proof} match the expected cell numbers for {run}?",
+                            "Check the staged cell assignments in {proof} against run {run} without reserving anything.",
+                            "Compare the sheet export {proof} to the numbering preview for {run}. Call out any mismatched cells.",
+                        )
+                    ),
+                    Call("compare", run="{run}", proof="{proof}"),
+                    Assistant(("Staging check: {result}.",)),
+                ),
+            ),
+            partial(_cases, verify=True),
+        ),
     ),
 )

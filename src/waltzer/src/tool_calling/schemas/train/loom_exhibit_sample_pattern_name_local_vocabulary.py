@@ -3,7 +3,16 @@
 from itertools import product
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 GLOSSARIES = ("Alder", "Beech", "Cedar", "Elm", "Hazel", "Holly", "Larch", "Yew")
@@ -17,12 +26,20 @@ SENSES = {
     "ridge": ("raised rib", "corded edge", "alternating narrow stripe"),
     "shell": ("scalloped edge", "fan motif", "curving repeat"),
     "willow": ("drooping sprig", "paired leaves", "thin branch border"),
-    "arrowhead": ("paired diagonals meeting at a point", "repeating chevron", "single directional motif"),
+    "arrowhead": (
+        "paired diagonals meeting at a point",
+        "repeating chevron",
+        "single directional motif",
+    ),
     "braid": ("three-strand band", "plaited selvedge", "interlaced diagonal stripe"),
     "checker": ("alternating squares", "offset block repeat", "two-tone grid"),
     "comb": ("row of short teeth", "striped end border", "toothed lozenge"),
     "cross": ("four equal arms", "crossed diagonals", "intersecting bands"),
-    "feather": ("slanted bars on a stem", "tapered leaf repeat", "alternating fine diagonals"),
+    "feather": (
+        "slanted bars on a stem",
+        "tapered leaf repeat",
+        "alternating fine diagonals",
+    ),
     "fern": ("opposed fronds", "staggered sprigs", "branching border"),
     "flame": ("tapered tongue", "stepped zigzag", "pointed oval"),
     "honeycomb": ("recessed cells", "hexagonal repeat", "raised cell borders"),
@@ -55,7 +72,9 @@ def _fixtures():
             printed = sense if rng.randrange(3) else rng.choice((*senses, None))
             printings[proof] = (key, printed)
             labels[card] = key
-        uses[glossary, term] = tuple(f"A{next(refs)}" for _ in range(rng.choice((0, 1, 2, 2))))
+        uses[glossary, term] = tuple(
+            f"A{next(refs)}" for _ in range(rng.choice((0, 1, 2, 2)))
+        )
     return entries, printings, labels, uses
 
 
@@ -72,7 +91,11 @@ def _definition(glossary, edition, term):
 
 
 def _editions(glossary, term):
-    versions = [edition for edition in EDITIONS if ENTRIES[glossary, edition, term][0] is not None]
+    versions = [
+        edition
+        for edition in EDITIONS
+        if ENTRIES[glossary, edition, term][0] is not None
+    ]
     return {"editions": ", ".join(versions) or "none"}
 
 
@@ -91,7 +114,9 @@ def _printing(proof):
     if printed is None:
         return {"check": "The printed appendix has no definition to corroborate this."}
     relation = "agrees with" if printed == listed else "differs from"
-    return {"check": f"The printed appendix says {printed}; it {relation} the glossary."}
+    return {
+        "check": f"The printed appendix says {printed}; it {relation} the glossary."
+    }
 
 
 def _cases(rng, count):
@@ -116,51 +141,120 @@ LOOKUP = Call("definition", glossary="{glossary}", edition="{edition}", term="{t
 SCHEMA = Schema(
     id="loom_exhibit_sample_pattern_name_local_vocabulary",
     tools=(
-        Tool("definition", ("read_qualified_pattern_term", "lookup_glossary_sense"),
-             ("Read a term's definition in the exact local glossary edition.",
-              "Resolve one edition-specific sense and return its print reference."), (GLOSSARY, EDITION, TERM)),
-        Tool("editions", ("list_term_editions", "find_glossary_versions"),
-             ("List local editions that define the term without choosing one.",
-              "Find candidate versions when a word is unqualified."), (GLOSSARY, TERM)),
-        Tool("label", ("read_sample_term_label", "get_card_glossary_citation"),
-             ("Read a card's recorded term and glossary citation.", "Find the edition and word actually cited by a label."),
-             (Parameter(("card", "label_card")),)),
-        Tool("uses", ("list_objects_labelled_with_term", "find_accessions_by_pattern_word"),
-             ("List exhibit accessions indexed under the same label word, without merging them.",
-              "Search the object-label index for this local spelling, not the glossary definition."), (GLOSSARY, TERM)),
-        Tool("printing", ("compare_printed_glossary", "verify_appendix_wording"),
-             ("Use the print reference to compare the glossary with the independent appendix.",
-              "Check the cited definition against separately transcribed print."), (Parameter(("proof", "print_ref")),)),
+        Tool(
+            "definition",
+            ("read_qualified_pattern_term", "lookup_glossary_sense"),
+            (
+                "Read a term's definition in the exact local glossary edition.",
+                "Resolve one edition-specific sense and return its print reference.",
+            ),
+            (GLOSSARY, EDITION, TERM),
+        ),
+        Tool(
+            "editions",
+            ("list_term_editions", "find_glossary_versions"),
+            (
+                "List local editions that define the term without choosing one.",
+                "Find candidate versions when a word is unqualified.",
+            ),
+            (GLOSSARY, TERM),
+        ),
+        Tool(
+            "label",
+            ("read_sample_term_label", "get_card_glossary_citation"),
+            (
+                "Read a card's recorded term and glossary citation.",
+                "Find the edition and word actually cited by a label.",
+            ),
+            (Parameter(("card", "label_card")),),
+        ),
+        Tool(
+            "uses",
+            ("list_objects_labelled_with_term", "find_accessions_by_pattern_word"),
+            (
+                "List exhibit accessions indexed under the same label word, without merging them.",
+                "Search the object-label index for this local spelling, not the glossary definition.",
+            ),
+            (GLOSSARY, TERM),
+        ),
+        Tool(
+            "printing",
+            ("compare_printed_glossary", "verify_appendix_wording"),
+            (
+                "Use the print reference to compare the glossary with the independent appendix.",
+                "Check the cited definition against separately transcribed print.",
+            ),
+            (Parameter(("proof", "print_ref")),),
+        ),
     ),
     tasks=(
-        _task("qualified", ("What does '{term}' mean in the {edition} edition of {glossary}?",
-                            "Use {glossary}, version {edition}, for '{term}'; no fallback to another edition.",
-                            "Look up '{term}' under {glossary} {edition}, not a general weaving definition."),
-              "{glossary} {edition}, '{term}': {result.meaning}.", LOOKUP),
-        _task("verify", ("Read '{term}' in {glossary} {edition} and compare it with the printed appendix.",
-                         "Does the independent appendix back up the {edition} {glossary} definition of '{term}'?",
-                         "Resolve '{term}' in {glossary} edition {edition}, then check the linked print wording."),
-              "Glossary: {result.meaning}. {check.check}", LOOKUP,
-              Call("printing", save_as="check", proof="{result.proof}")),
-        _task("unqualified", ("I only have '{term}' and the {glossary} glossary name. Which editions could define it? Don't relabel.",
-                              "Before anyone edits a label for '{term}', list its {glossary} editions; I don't have a version.",
-                              "Find candidate {glossary} editions for '{term}'. Leave the exhibit label alone."),
-              "Editions with a definition: {result.editions}. No definition selected or label changed.",
-              Call("editions", glossary="{glossary}", term="{term}"), cases=_word_cases),
-        _task("cited_label", ("Read {card}'s label and interpret its word using the exact edition it cites.",
-                             "Follow the vocabulary citation on {card}; what does that edition say the word means?",
-                             "For card {card}, recover the term and then look it up in its cited glossary version."),
-              "The label cites {label.glossary} {label.edition}. Entry for '{label.term}': {result.meaning}.",
-              Call("label", save_as="label", card="{card}"),
-              Call("definition", glossary="{label.glossary}", edition="{label.edition}", term="{label.term}")),
-        _task("same_word", ("List the distinct objects indexed as '{term}' under {glossary}. Don't merge them.",
-                            "Which {glossary} exhibit objects are labelled '{term}'? Shared spelling isn't shared identity.",
-                            "Find the exhibit labels using '{term}' under {glossary}; I want accession IDs, not a definition."),
-              "Matching accessions: {result.accessions}. The shared term does not establish identity.",
-              Call("uses", glossary="{glossary}", term="{term}"), cases=_word_cases),
+        _task(
+            "qualified",
+            (
+                "What does '{term}' mean in the {edition} edition of {glossary}?",
+                "Use {glossary}, version {edition}, for '{term}'; no fallback to another edition.",
+                "Look up '{term}' under {glossary} {edition}, not a general weaving definition.",
+            ),
+            "{glossary} {edition}, '{term}': {result.meaning}.",
+            LOOKUP,
+        ),
+        _task(
+            "verify",
+            (
+                "Read '{term}' in {glossary} {edition} and compare it with the printed appendix.",
+                "Does the independent appendix back up the {edition} {glossary} definition of '{term}'?",
+                "Resolve '{term}' in {glossary} edition {edition}, then check the linked print wording.",
+            ),
+            "Glossary: {result.meaning}. {check.check}",
+            LOOKUP,
+            Call("printing", save_as="check", proof="{result.proof}"),
+        ),
+        _task(
+            "unqualified",
+            (
+                "I only have '{term}' and the {glossary} glossary name. Which editions could define it? Don't relabel.",
+                "Before anyone edits a label for '{term}', list its {glossary} editions; I don't have a version.",
+                "Find candidate {glossary} editions for '{term}'. Leave the exhibit label alone.",
+            ),
+            "Editions with a definition: {result.editions}. No definition selected or label changed.",
+            Call("editions", glossary="{glossary}", term="{term}"),
+            cases=_word_cases,
+        ),
+        _task(
+            "cited_label",
+            (
+                "Read {card}'s label and interpret its word using the exact edition it cites.",
+                "Follow the vocabulary citation on {card}; what does that edition say the word means?",
+                "For card {card}, recover the term and then look it up in its cited glossary version.",
+            ),
+            "The label cites {label.glossary} {label.edition}. Entry for '{label.term}': {result.meaning}.",
+            Call("label", save_as="label", card="{card}"),
+            Call(
+                "definition",
+                glossary="{label.glossary}",
+                edition="{label.edition}",
+                term="{label.term}",
+            ),
+        ),
+        _task(
+            "same_word",
+            (
+                "List the distinct objects indexed as '{term}' under {glossary}. Don't merge them.",
+                "Which {glossary} exhibit objects are labelled '{term}'? Shared spelling isn't shared identity.",
+                "Find the exhibit labels using '{term}' under {glossary}; I want accession IDs, not a definition.",
+            ),
+            "Matching accessions: {result.accessions}. The shared term does not establish identity.",
+            Call("uses", glossary="{glossary}", term="{term}"),
+            cases=_word_cases,
+        ),
     ),
     offer_all_tools=True,
 )
 
-SIMULATIONS = {"definition": (direct_case, _definition), "editions": (direct_case, _editions),
-               "label": (direct_case, _label), "uses": (direct_case, _same_word), "printing": (direct_case, _printing)}
+SIMULATIONS = {
+    "definition": (direct_case, _definition),
+    "editions": (direct_case, _editions),
+    "label": (direct_case, _label),
+    "uses": (direct_case, _same_word),
+    "printing": (direct_case, _printing),
+}

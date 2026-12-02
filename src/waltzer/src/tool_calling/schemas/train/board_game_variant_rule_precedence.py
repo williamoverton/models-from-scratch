@@ -3,15 +3,78 @@
 from itertools import product
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
-_PIECES = ("arc", "bead", "bud", "disk", "fan", "fern", "kite", "leaf", "moon", "ring", "star", "wave")
-_ZONES = ("arch", "bay", "bridge", "court", "dock", "dune", "field", "gate", "grove", "hall",
-          "hill", "isle", "lawn", "path", "pond", "quay", "ridge", "yard")
-_SOURCES = ("Alder", "Birch", "Chalk", "Dawn", "Elm", "Flint", "Gale", "Hazel", "Iris", "Jade",
-            "Kelp", "Lime", "Moss", "Nacre", "Oak", "Pearl", "Quartz", "Reed", "Sedge", "Thyme",
-            "Umber", "Vine", "Willow", "Yew")
+_PIECES = (
+    "arc",
+    "bead",
+    "bud",
+    "disk",
+    "fan",
+    "fern",
+    "kite",
+    "leaf",
+    "moon",
+    "ring",
+    "star",
+    "wave",
+)
+_ZONES = (
+    "arch",
+    "bay",
+    "bridge",
+    "court",
+    "dock",
+    "dune",
+    "field",
+    "gate",
+    "grove",
+    "hall",
+    "hill",
+    "isle",
+    "lawn",
+    "path",
+    "pond",
+    "quay",
+    "ridge",
+    "yard",
+)
+_SOURCES = (
+    "Alder",
+    "Birch",
+    "Chalk",
+    "Dawn",
+    "Elm",
+    "Flint",
+    "Gale",
+    "Hazel",
+    "Iris",
+    "Jade",
+    "Kelp",
+    "Lime",
+    "Moss",
+    "Nacre",
+    "Oak",
+    "Pearl",
+    "Quartz",
+    "Reed",
+    "Sedge",
+    "Thyme",
+    "Umber",
+    "Vine",
+    "Willow",
+    "Yew",
+)
 _OUTCOMES = ("both", "one_wrong_piece", "one_wrong_zone", "neither")
 
 
@@ -35,7 +98,10 @@ def _fixture():
             }[outcome]
             if rng.randrange(2):
                 scopes = scopes[::-1]
-            rules = [f"{source}:{applies}:{cost}" for source, applies, cost in zip(sources, scopes, costs)]
+            rules = [
+                f"{source}:{applies}:{cost}"
+                for source, applies, cost in zip(sources, scopes, costs)
+            ]
             rng.shuffle(rules)
             # On single-override cases make the inapplicable override outrank the valid one.
             if outcome.startswith("one_"):
@@ -43,9 +109,15 @@ def _fixture():
             else:
                 order = rng.sample(sources, 2)
             table, book, charter = (f"{prefix}{next(ids):06X}" for prefix in "MBC")
-            rows[table] = {"outcome": outcome, "scope": scope, "book": book, "charter": charter,
-                           "rules": f"{base};{';'.join(rules)}", "priority": ">".join(order),
-                           "posted": str(rng.randrange(1, 10))}
+            rows[table] = {
+                "outcome": outcome,
+                "scope": scope,
+                "book": book,
+                "charter": charter,
+                "rules": f"{base};{';'.join(rules)}",
+                "priority": ">".join(order),
+                "posted": str(rng.randrange(1, 10)),
+            }
     return rows
 
 
@@ -86,15 +158,23 @@ def _decide(scope, rules, priority):
 
 def _cases(outcome=None, distinct=None):
     def cases(rng, count):
-        pool = [table for table, row in _ROWS.items() if outcome is None or row["outcome"] == outcome]
+        pool = [
+            table
+            for table, row in _ROWS.items()
+            if outcome is None or row["outcome"] == outcome
+        ]
         if distinct is not None:
             rng.shuffle(pool)
-            pool = list({ _ROWS[table][distinct]: table for table in pool }.values())
+            pool = list({_ROWS[table][distinct]: table for table in pool}.values())
         for table in rng.sample(pool, count):
             row = _ROWS[table]
             cost = _decide(row["scope"], row["rules"], row["priority"])["cost"]
-            yield {"table": table, "book": row["book"], "charter": row["charter"],
-                   "finding": "matches" if cost == row["posted"] else "does not match"}
+            yield {
+                "table": table,
+                "book": row["book"],
+                "charter": row["charter"],
+                "finding": "matches" if cost == row["posted"] else "does not match",
+            }
 
     return cases
 
@@ -105,73 +185,188 @@ _CHARTER = Parameter(("charter", "precedence_ref"))
 _SCENARIO = Call("scenario", save_as="scenario", table="{table}")
 _RULES = Call("book", save_as="packet", book="{scenario.book}")
 _RANK = Call("charter", save_as="order", charter="{scenario.charter}")
-_APPLY = Call("interpret", save_as="ruling", scope="{scenario.scope}", rules="{packet.rules}",
-              priority="{order.priority}")
-_PREVIEW = User((
-    "What would the pending placement cost at {table} under the applicable overrides? Don't play it.",
-    "Give me the rule and cost for the move pending at {table}. Apply the precedence on paper only.",
-    "At {table}, resolve any variant conflict for the placement cost and leave the turn untouched.",
-))
+_APPLY = Call(
+    "interpret",
+    save_as="ruling",
+    scope="{scenario.scope}",
+    rules="{packet.rules}",
+    priority="{order.priority}",
+)
+_PREVIEW = User(
+    (
+        "What would the pending placement cost at {table} under the applicable overrides? Don't play it.",
+        "Give me the rule and cost for the move pending at {table}. Apply the precedence on paper only.",
+        "At {table}, resolve any variant conflict for the placement cost and leave the turn untouched.",
+    )
+)
 
 
 def _preview(outcome):
-    return Task(f"preview_{outcome}", ((
-        _PREVIEW, _SCENARIO, _RULES, _RANK, _APPLY,
-        Assistant(("The placement would cost {ruling.cost} under {ruling.source}. The turn has not advanced.",)),
-    ),), _cases(outcome))
+    return Task(
+        f"preview_{outcome}",
+        (
+            (
+                _PREVIEW,
+                _SCENARIO,
+                _RULES,
+                _RANK,
+                _APPLY,
+                Assistant(
+                    (
+                        "The placement would cost {ruling.cost} under {ruling.source}. The turn has not advanced.",
+                    )
+                ),
+            ),
+        ),
+        _cases(outcome),
+    )
 
 
 SCHEMA = Schema(
-    id="board_game_variant_rule_precedence", offer_all_tools=True,
+    id="board_game_variant_rule_precedence",
+    offer_all_tools=True,
     tools=(
-        Tool("scenario", ("read_mosaic_scenario", "inspect_pending_placement"), (
-            "Read the pending piece@zone and its rule packet and precedence charter refs.",
-            "Inspect the scoped move and rule references without making the move.",
-        ), (_TABLE,)),
-        Tool("book", ("read_variant_packet", "list_mosaic_cost_rules"), (
-            "Get base cost and source:piece@zone:cost clauses; each scope is exact.",
-            "Read base cost followed by semicolon-separated exact-scope override clauses.",
-        ), (_BOOK,)),
-        Tool("charter", ("read_override_rank", "lookup_precedence_charter"), (
-            "Read overlay precedence, strongest first.", "Get the source precedence chain from a charter.",
-        ), (_CHARTER,)),
-        Tool("interpret", ("evaluate_placement_cost", "resolve_variant_cost"), (
-            "Apply exact scope and supplied source priority to rule clauses, without moving.",
-            "Choose the highest-priority applicable cost, else the base cost. Read-only calculation.",
-        ), (Parameter(("scope", "piece_zone")), Parameter(("rules", "cost_clauses")),
-            Parameter(("priority", "source_order")))),
-        Tool("notice", ("read_posted_placement_cost", "inspect_cost_display"), (
-            "Read the cost shown by the independent table display; it may lag.",
-            "Get the posted cost, not a live interpretation.",
-        ), (_TABLE,)),
+        Tool(
+            "scenario",
+            ("read_mosaic_scenario", "inspect_pending_placement"),
+            (
+                "Read the pending piece@zone and its rule packet and precedence charter refs.",
+                "Inspect the scoped move and rule references without making the move.",
+            ),
+            (_TABLE,),
+        ),
+        Tool(
+            "book",
+            ("read_variant_packet", "list_mosaic_cost_rules"),
+            (
+                "Get base cost and source:piece@zone:cost clauses; each scope is exact.",
+                "Read base cost followed by semicolon-separated exact-scope override clauses.",
+            ),
+            (_BOOK,),
+        ),
+        Tool(
+            "charter",
+            ("read_override_rank", "lookup_precedence_charter"),
+            (
+                "Read overlay precedence, strongest first.",
+                "Get the source precedence chain from a charter.",
+            ),
+            (_CHARTER,),
+        ),
+        Tool(
+            "interpret",
+            ("evaluate_placement_cost", "resolve_variant_cost"),
+            (
+                "Apply exact scope and supplied source priority to rule clauses, without moving.",
+                "Choose the highest-priority applicable cost, else the base cost. Read-only calculation.",
+            ),
+            (
+                Parameter(("scope", "piece_zone")),
+                Parameter(("rules", "cost_clauses")),
+                Parameter(("priority", "source_order")),
+            ),
+        ),
+        Tool(
+            "notice",
+            ("read_posted_placement_cost", "inspect_cost_display"),
+            (
+                "Read the cost shown by the independent table display; it may lag.",
+                "Get the posted cost, not a live interpretation.",
+            ),
+            (_TABLE,),
+        ),
     ),
     tasks=(
-        Task("inspect_scope", ((User(("Which piece and zone are pending at {table}, and which rule refs are loaded?",
-             "Read {table}'s current placement scope and book/charter refs; no adjudication.",
-             "What move is being considered at {table}, and where should I look up its rules?")), _SCENARIO,
-            Assistant(("Pending: {scenario.scope}. Packet {scenario.book}; charter {scenario.charter}.",)),
-        ),), _cases(distinct="scope")),
-        Task("inspect_clauses", ((User(("Read the base and override clauses in packet {book}, not the active ruling.",
-             "What's written in Mosaic packet {book}? I need its placement costs as printed.",
-             "Look up packet {book} and show the base cost and the scoped clauses.")), Call("book", book="{book}"),
-            Assistant(("Base first, then source:piece@zone:cost: {result.rules}.",)),
-        ),), _cases(distinct="rules")),
-        Task("inspect_authority", ((User(("Which overlay outranks which in charter {charter}?",
-             "Read Mosaic charter {charter}; give me the order from strongest to weakest.",
-             "I only need the precedence chain for {charter}, not a placement ruling.")), Call("charter", charter="{charter}"),
-            Assistant(("From strongest to weakest: {result.priority}.",)),
-        ),), _cases(distinct="priority")),
+        Task(
+            "inspect_scope",
+            (
+                (
+                    User(
+                        (
+                            "Which piece and zone are pending at {table}, and which rule refs are loaded?",
+                            "Read {table}'s current placement scope and book/charter refs; no adjudication.",
+                            "What move is being considered at {table}, and where should I look up its rules?",
+                        )
+                    ),
+                    _SCENARIO,
+                    Assistant(
+                        (
+                            "Pending: {scenario.scope}. Packet {scenario.book}; charter {scenario.charter}.",
+                        )
+                    ),
+                ),
+            ),
+            _cases(distinct="scope"),
+        ),
+        Task(
+            "inspect_clauses",
+            (
+                (
+                    User(
+                        (
+                            "Read the base and override clauses in packet {book}, not the active ruling.",
+                            "What's written in Mosaic packet {book}? I need its placement costs as printed.",
+                            "Look up packet {book} and show the base cost and the scoped clauses.",
+                        )
+                    ),
+                    Call("book", book="{book}"),
+                    Assistant(
+                        ("Base first, then source:piece@zone:cost: {result.rules}.",)
+                    ),
+                ),
+            ),
+            _cases(distinct="rules"),
+        ),
+        Task(
+            "inspect_authority",
+            (
+                (
+                    User(
+                        (
+                            "Which overlay outranks which in charter {charter}?",
+                            "Read Mosaic charter {charter}; give me the order from strongest to weakest.",
+                            "I only need the precedence chain for {charter}, not a placement ruling.",
+                        )
+                    ),
+                    Call("charter", charter="{charter}"),
+                    Assistant(("From strongest to weakest: {result.priority}.",)),
+                ),
+            ),
+            _cases(distinct="priority"),
+        ),
         *(_preview(outcome) for outcome in _OUTCOMES),
-        Task("audit_cost_notice", ((User(("Is {table}'s displayed cost correct under the scoped overrides? Don't make the move.",
-             "Audit {table}'s cost notice against the live placement and precedence; leave play paused.",
-             "Compare the cost posted at {table} with the actual rule for its pending move.")),
-            Call("notice", save_as="posted", table="{table}"), _SCENARIO, _RULES, _RANK, _APPLY,
-            Assistant(("The display shows {posted.cost}. The ruling is {ruling.cost} ({ruling.source}), so it {finding}. Nothing moved.",)),
-        ),), _cases()),
+        Task(
+            "audit_cost_notice",
+            (
+                (
+                    User(
+                        (
+                            "Is {table}'s displayed cost correct under the scoped overrides? Don't make the move.",
+                            "Audit {table}'s cost notice against the live placement and precedence; leave play paused.",
+                            "Compare the cost posted at {table} with the actual rule for its pending move.",
+                        )
+                    ),
+                    Call("notice", save_as="posted", table="{table}"),
+                    _SCENARIO,
+                    _RULES,
+                    _RANK,
+                    _APPLY,
+                    Assistant(
+                        (
+                            "The display shows {posted.cost}. The ruling is {ruling.cost} ({ruling.source}), so it {finding}. Nothing moved.",
+                        )
+                    ),
+                ),
+            ),
+            _cases(),
+        ),
     ),
 )
 
 SIMULATIONS = {
-    "scenario": (direct_case, _scenario), "book": (direct_case, _book), "charter": (direct_case, _charter),
-    "interpret": (direct_case, _decide), "notice": (direct_case, _notice),
+    "scenario": (direct_case, _scenario),
+    "book": (direct_case, _book),
+    "charter": (direct_case, _charter),
+    "interpret": (direct_case, _decide),
+    "notice": (direct_case, _notice),
 }

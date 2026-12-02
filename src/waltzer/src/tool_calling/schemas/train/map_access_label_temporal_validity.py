@@ -4,10 +4,27 @@ from datetime import date, timedelta
 from functools import partial
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
-_COHORTS = ("predates", "postdates", "same_day", "no_effective_date", "unrelated_entrance", "unrelated_feature", "no_observation_date")
+_COHORTS = (
+    "predates",
+    "postdates",
+    "same_day",
+    "no_effective_date",
+    "unrelated_entrance",
+    "unrelated_feature",
+    "no_observation_date",
+)
 _DOORS = {
     "Ivy Baths": ("north", "canal", "garden"),
     "Ash Pavilion": ("north", "court", "garden", "plaza"),
@@ -27,7 +44,9 @@ def _fixtures():
         for index in rng.sample(range(size), size):
             feature, other_feature = rng.sample(tuple(_DOORS), 2)
             doors = _DOORS[feature]
-            entrance = rng.choice([door for door in doors if door in _DOORS[other_feature]])
+            entrance = rng.choice(
+                [door for door in doors if door in _DOORS[other_feature]]
+            )
             other_entrance = rng.choice([door for door in doors if door != entrance])
             # At least one published date is unique by index in each cohort.
             change_day = date(2025, 1, 1) + timedelta(days=index)
@@ -38,17 +57,58 @@ def _fixtures():
                 observed = change_day
             elif cohort == "no_effective_date":
                 observed = date(2024, 10, 1) + timedelta(days=index)
-            label = {"site": feature, "entrance": entrance, "label": "step-free",
-                     "observed": None if cohort == "no_observation_date" else observed.isoformat(),
-                     "work": f"W{next(records)}"}
-            work = {"site": other_feature if cohort == "unrelated_feature" else feature,
-                    "entrance": other_entrance if cohort == "unrelated_entrance" else entrance,
-                    "effective": None if cohort == "no_effective_date" else change_day.isoformat(),
-                    "change": rng.choice(("ramp rebuilt", "threshold replaced", "landing rebuilt", "entry regraded"))}
-            publisher = rng.choice(("Capital Works", "Site Maintenance", "Building Services", "Access Projects"))
-            note = rng.choice(("scheduled walk-through", "post-repair survey", "routine map check", "annual entry audit"))
+            label = {
+                "site": feature,
+                "entrance": entrance,
+                "label": "step-free",
+                "observed": None
+                if cohort == "no_observation_date"
+                else observed.isoformat(),
+                "work": f"W{next(records)}",
+            }
+            work = {
+                "site": other_feature if cohort == "unrelated_feature" else feature,
+                "entrance": other_entrance
+                if cohort == "unrelated_entrance"
+                else entrance,
+                "effective": None
+                if cohort == "no_effective_date"
+                else change_day.isoformat(),
+                "change": rng.choice(
+                    (
+                        "ramp rebuilt",
+                        "threshold replaced",
+                        "landing rebuilt",
+                        "entry regraded",
+                    )
+                ),
+            }
+            publisher = rng.choice(
+                (
+                    "Capital Works",
+                    "Site Maintenance",
+                    "Building Services",
+                    "Access Projects",
+                )
+            )
+            note = rng.choice(
+                (
+                    "scheduled walk-through",
+                    "post-repair survey",
+                    "routine map check",
+                    "annual entry audit",
+                )
+            )
             directory = ", ".join(doors)
-            yield _outcome(label, work), f"M{next(labels)}", label, work, publisher, note, directory
+            yield (
+                _outcome(label, work),
+                f"M{next(labels)}",
+                label,
+                work,
+                publisher,
+                note,
+                directory,
+            )
 
 
 def _outcome(label, work):
@@ -99,11 +159,13 @@ def _cases(rng, count, *, cohort=None):
 
 _LABEL = Parameter(("label", "map_ref"))
 _WORK = Parameter(("work", "works_ref"))
-_CHECK = User((
-    "Does the step-free observation on {label} predate the linked entrance work? Just check the record; no edits.",
-    "Compare the observation behind {label} with its linked work record. Tell me whether those works make the observation out of date.",
-    "For {label}, check whether the step-free survey came before an applicable entrance change. Leave the label as is.",
-))
+_CHECK = User(
+    (
+        "Does the step-free observation on {label} predate the linked entrance work? Just check the record; no edits.",
+        "Compare the observation behind {label} with its linked work record. Tell me whether those works make the observation out of date.",
+        "For {label}, check whether the step-free survey came before an applicable entrance change. Leave the label as is.",
+    )
+)
 _FINDINGS = {
     "predates": "The {label_rec.entrance} entrance was observed on {label_rec.observed}, before its change took effect on {work_rec.effective}. That observation needs a fresh check; it doesn't establish current access.",
     "postdates": "The {label_rec.entrance} entrance was observed on {label_rec.observed}, after the change effective {work_rec.effective}. That work doesn't make this observation stale.",
@@ -115,38 +177,129 @@ _FINDINGS = {
 }
 
 SIMULATIONS = {
-    "label": (direct_case, _label), "work": (direct_case, _work), "publisher": (direct_case, _publisher),
-    "survey_note": (direct_case, _survey_note), "directory": (direct_case, _directory),
+    "label": (direct_case, _label),
+    "work": (direct_case, _work),
+    "publisher": (direct_case, _publisher),
+    "survey_note": (direct_case, _survey_note),
+    "directory": (direct_case, _directory),
 }
 
 SCHEMA = Schema(
-    id="map_access_label_temporal_validity", offer_all_tools=True,
+    id="map_access_label_temporal_validity",
+    offer_all_tools=True,
     tools=(
-        Tool("label", ("step_free_record", "read_access_label"), ("Read the observation date, entrance and work link.", "Get the label's scope and dated survey reference."), (_LABEL,)),
-        Tool("work", ("entrance_work_log", "read_entrance_change"), ("Read entrance work scope and actual effective date.", "Get the affected entrance and effective day from a work record."), (_WORK,)),
-        Tool("publisher", ("works_record_owner", "change_publisher"), ("Find the team that filed a work record.", "Read the issuing team on an entrance work log."), (_WORK,)),
-        Tool("survey_note", ("survey_occasion", "observation_reason"), ("Get the reason for the label's survey visit.", "Read the visit type in the observation log."), (_LABEL,)),
-        Tool("directory", ("mapped_entry_list", "lookup_site_doors"), ("List entrances at the label's site.", "Get the mapped entrance names, not their claims."), (_LABEL,)),
+        Tool(
+            "label",
+            ("step_free_record", "read_access_label"),
+            (
+                "Read the observation date, entrance and work link.",
+                "Get the label's scope and dated survey reference.",
+            ),
+            (_LABEL,),
+        ),
+        Tool(
+            "work",
+            ("entrance_work_log", "read_entrance_change"),
+            (
+                "Read entrance work scope and actual effective date.",
+                "Get the affected entrance and effective day from a work record.",
+            ),
+            (_WORK,),
+        ),
+        Tool(
+            "publisher",
+            ("works_record_owner", "change_publisher"),
+            (
+                "Find the team that filed a work record.",
+                "Read the issuing team on an entrance work log.",
+            ),
+            (_WORK,),
+        ),
+        Tool(
+            "survey_note",
+            ("survey_occasion", "observation_reason"),
+            (
+                "Get the reason for the label's survey visit.",
+                "Read the visit type in the observation log.",
+            ),
+            (_LABEL,),
+        ),
+        Tool(
+            "directory",
+            ("mapped_entry_list", "lookup_site_doors"),
+            (
+                "List entrances at the label's site.",
+                "Get the mapped entrance names, not their claims.",
+            ),
+            (_LABEL,),
+        ),
     ),
     tasks=(
-        *(Task(cohort, ((_CHECK, Call("label", label="{label}", save_as="label_rec"),
+        *(
+            Task(
+                cohort,
+                (
+                    (
+                        _CHECK,
+                        Call("label", label="{label}", save_as="label_rec"),
                         Call("work", work="{label_rec.work}", save_as="work_rec"),
-                        Assistant((_FINDINGS[cohort],))),), partial(_cases, cohort=cohort))
-          for cohort in _COHORTS),
-        Task("issuer", ((User((
-            "Which team filed the work record {work}?",
-            "Can you get the department responsible for issuing {work}?",
-            "Tell me who published entrance work log {work}.",
-        )), Call("publisher", work="{work}"), Assistant(("The record was issued by {result.publisher}.",))),), _cases),
-        Task("visit_purpose", ((User((
-            "Why did the surveyor visit the entrance behind {label}?",
-            "What kind of visit produced the observation on {label}?",
-            "Check the survey occasion for {label}; I don't need dates.",
-        )), Call("survey_note", label="{label}"), Assistant(("The occasion was a {result.occasion}.",))),), _cases),
-        Task("site_directory", ((User((
-            "What entrances does the map list for the site behind {label}?",
-            "Read the entrance directory for {label}'s site, without checking the work log.",
-            "Give me the door names mapped for the place on {label}.",
-        )), Call("directory", label="{label}"), Assistant(("{result.site}: {result.entrances}.",))),), _cases),
+                        Assistant((_FINDINGS[cohort],)),
+                    ),
+                ),
+                partial(_cases, cohort=cohort),
+            )
+            for cohort in _COHORTS
+        ),
+        Task(
+            "issuer",
+            (
+                (
+                    User(
+                        (
+                            "Which team filed the work record {work}?",
+                            "Can you get the department responsible for issuing {work}?",
+                            "Tell me who published entrance work log {work}.",
+                        )
+                    ),
+                    Call("publisher", work="{work}"),
+                    Assistant(("The record was issued by {result.publisher}.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "visit_purpose",
+            (
+                (
+                    User(
+                        (
+                            "Why did the surveyor visit the entrance behind {label}?",
+                            "What kind of visit produced the observation on {label}?",
+                            "Check the survey occasion for {label}; I don't need dates.",
+                        )
+                    ),
+                    Call("survey_note", label="{label}"),
+                    Assistant(("The occasion was a {result.occasion}.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "site_directory",
+            (
+                (
+                    User(
+                        (
+                            "What entrances does the map list for the site behind {label}?",
+                            "Read the entrance directory for {label}'s site, without checking the work log.",
+                            "Give me the door names mapped for the place on {label}.",
+                        )
+                    ),
+                    Call("directory", label="{label}"),
+                    Assistant(("{result.site}: {result.entrances}.",)),
+                ),
+            ),
+            _cases,
+        ),
     ),
 )

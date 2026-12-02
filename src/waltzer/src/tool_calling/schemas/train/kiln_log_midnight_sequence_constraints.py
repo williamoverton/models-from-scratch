@@ -4,10 +4,23 @@ from datetime import date, timedelta
 from itertools import product
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
-_ORDER = {"A": "A strictly before B", "B": "B strictly before A", "?": "No precedence legible"}
+_ORDER = {
+    "A": "A strictly before B",
+    "B": "B strictly before A",
+    "?": "No precedence legible",
+}
 
 
 def _clock(minute):
@@ -16,10 +29,21 @@ def _clock(minute):
 
 def _feasible(marks, end_day, start, end, order):
     ceiling = end_day * 1440 + end
-    choices = [[(day, day * 1440 + minute) for day in range(end_day + 1)
-                if start <= day * 1440 + minute <= ceiling] for minute in marks]
-    return [(a_day, b_day) for (a_day, a_time), (b_day, b_time) in product(*choices)
-            if order == "?" or (order == "A" and a_time < b_time) or (order == "B" and b_time < a_time)]
+    choices = [
+        [
+            (day, day * 1440 + minute)
+            for day in range(end_day + 1)
+            if start <= day * 1440 + minute <= ceiling
+        ]
+        for minute in marks
+    ]
+    return [
+        (a_day, b_day)
+        for (a_day, a_time), (b_day, b_time) in product(*choices)
+        if order == "?"
+        or (order == "A" and a_time < b_time)
+        or (order == "B" and b_time < a_time)
+    ]
 
 
 def _fixtures():
@@ -64,7 +88,11 @@ def _fixtures():
         bookended_marks = first_day, marks, span, lower, upper
         order_slip = order, marks
         dated_line = (first_day + timedelta(days=observed)).isoformat(), marks[0]
-        if bookended_marks in seen_sheets or order_slip in seen_cues or dated_line in seen_copies:
+        if (
+            bookended_marks in seen_sheets
+            or order_slip in seen_cues
+            or dated_line in seen_copies
+        ):
             continue
         seen_sheets.add(bookended_marks)
         seen_cues.add(order_slip)
@@ -87,9 +115,17 @@ def _cases(rng, count):
 
 def _sheet(sheet):
     day, (a, b), span, lower, upper, first, cue, copy = SHEETS[sheet]
-    rows = f"A {_clock(a)}; B {_clock(b)}" if first == "A" else f"B {_clock(b)}; A {_clock(a)}"
-    return {"marks": rows, "bookends": f"{day} {_clock(lower)} to {day + timedelta(days=span)} {_clock(upper)} inclusive",
-            "cue": cue, "copy": copy}
+    rows = (
+        f"A {_clock(a)}; B {_clock(b)}"
+        if first == "A"
+        else f"B {_clock(b)}; A {_clock(a)}"
+    )
+    return {
+        "marks": rows,
+        "bookends": f"{day} {_clock(lower)} to {day + timedelta(days=span)} {_clock(upper)} inclusive",
+        "cue": cue,
+        "copy": copy,
+    }
 
 
 def _cue(cue):
@@ -135,55 +171,109 @@ SCHEMA = Schema(
     id="kiln_log_midnight_sequence_constraints",
     offer_all_tools=True,
     tools=(
-        Tool("sheet", ("read_sequence_sheet", "open_date_bookends"),
-             ("Read scan-order marks and dated bookends.", "Get paper marks, date limits, and slip IDs."),
-             (Parameter(("sheet", "folio")),)),
-        Tool("cue", ("read_precedence_slip", "lookup_order_cue"),
-             ("Read the separate order slip.", "Report any recorded precedence."),
-             (Parameter(("cue", "order_ref")),)),
-        Tool("solve", ("solve_row_dates", "enumerate_date_placements"),
-             ("Solve dates using a sheet and order slip.", "Apply dated bookends and precedence."),
-             (Parameter(("sheet", "folio")), Parameter(("cue", "order_ref")))),
-        Tool("copy", ("read_dated_copy", "open_duplicate_date"),
-             ("Read row A's independent copy date.", "Get the separately recorded date for A."),
-             (Parameter(("copy", "copy_ref")),)),
-        Tool("compare", ("compare_row_a_date", "check_duplicate_placement"),
-             ("Check copy against allowed A dates (ISO CSV or 'none').", "Compare A's independent date with ISO dates or 'none'."),
-             (Parameter(("copy", "copy_ref")), Parameter(("a_dates", "allowed_dates")))),
+        Tool(
+            "sheet",
+            ("read_sequence_sheet", "open_date_bookends"),
+            (
+                "Read scan-order marks and dated bookends.",
+                "Get paper marks, date limits, and slip IDs.",
+            ),
+            (Parameter(("sheet", "folio")),),
+        ),
+        Tool(
+            "cue",
+            ("read_precedence_slip", "lookup_order_cue"),
+            ("Read the separate order slip.", "Report any recorded precedence."),
+            (Parameter(("cue", "order_ref")),),
+        ),
+        Tool(
+            "solve",
+            ("solve_row_dates", "enumerate_date_placements"),
+            (
+                "Solve dates using a sheet and order slip.",
+                "Apply dated bookends and precedence.",
+            ),
+            (Parameter(("sheet", "folio")), Parameter(("cue", "order_ref"))),
+        ),
+        Tool(
+            "copy",
+            ("read_dated_copy", "open_duplicate_date"),
+            (
+                "Read row A's independent copy date.",
+                "Get the separately recorded date for A.",
+            ),
+            (Parameter(("copy", "copy_ref")),),
+        ),
+        Tool(
+            "compare",
+            ("compare_row_a_date", "check_duplicate_placement"),
+            (
+                "Check copy against allowed A dates (ISO CSV or 'none').",
+                "Compare A's independent date with ISO dates or 'none'.",
+            ),
+            (Parameter(("copy", "copy_ref")), Parameter(("a_dates", "allowed_dates"))),
+        ),
     ),
     tasks=(
-        _task("derive_dates", (
-            "Place both rows on dates for {sheet} using precedence slip {cue}. Keep all feasible placements.",
-            "With {sheet} and {cue}, is there one dating, a tie, or no solution? Give the possible pairs.",
-            "Which dates could these marks belong to? Apply slip {cue} and the bookends on {sheet}.",
-        ), Call("solve", sheet="{sheet}", cue="{cue}"), reply="{result.finding}"),
-        _task("audit_copy", (
-            "For {sheet}, place both rows and check if its independent copy date for A fits.",
-            "Solve {sheet} with its linked order slip; compare row A against the dated copy.",
-            "Audit {sheet}: show feasible pairs, then check the independent date for A.",
-        ), Call("sheet", save_as="source", sheet="{sheet}"),
+        _task(
+            "derive_dates",
+            (
+                "Place both rows on dates for {sheet} using precedence slip {cue}. Keep all feasible placements.",
+                "With {sheet} and {cue}, is there one dating, a tie, or no solution? Give the possible pairs.",
+                "Which dates could these marks belong to? Apply slip {cue} and the bookends on {sheet}.",
+            ),
+            Call("solve", sheet="{sheet}", cue="{cue}"),
+            reply="{result.finding}",
+        ),
+        _task(
+            "audit_copy",
+            (
+                "For {sheet}, place both rows and check if its independent copy date for A fits.",
+                "Solve {sheet} with its linked order slip; compare row A against the dated copy.",
+                "Audit {sheet}: show feasible pairs, then check the independent date for A.",
+            ),
+            Call("sheet", save_as="source", sheet="{sheet}"),
             Call("solve", save_as="solution", sheet="{sheet}", cue="{source.cue}"),
             Call("compare", copy="{source.copy}", a_dates="{solution.a_dates}"),
-            reply="{solution.finding} Copy A: {result.date}. {result.relation}"),
-        _task("precedence_only", (
-            "What marks and order, if any, are written on slip {cue}? Don't assign dates.",
-            "Read {cue}'s arrow cue and the two marks it refers to.",
-            "Give me {cue}'s anchor marks and tell me which row comes first, if legible.",
-        ), Call("cue", cue="{cue}"), reply="{result.anchors}. {result.order}."),
-        _task("copy_only", (
-            "Read row A's dated line from copy {copy}. No comparison yet.",
-            "What date and time are written for A in independent duplicate {copy}?",
-            "Transcribe A's dated mark in {copy}, without dating the original sheet.",
-        ), Call("copy", copy="{copy}"), reply="Copy {copy}, row A: {result.date} {result.mark}."),
-        _task("hold_date_entry", (
-            "Don't record a date yet. For {sheet}, give me the rows in scan order and the bookends.",
-            "I'm not authorizing a catalog date change. Read the paper marks and dated limits on {sheet}.",
-            "Before I decide whether to update {sheet}, show its rows as listed and the inclusive bookends only.",
-        ), Call("sheet", sheet="{sheet}"), reply="{result.marks}. Bookends: {result.bookends}. No date entered."),
+            reply="{solution.finding} Copy A: {result.date}. {result.relation}",
+        ),
+        _task(
+            "precedence_only",
+            (
+                "What marks and order, if any, are written on slip {cue}? Don't assign dates.",
+                "Read {cue}'s arrow cue and the two marks it refers to.",
+                "Give me {cue}'s anchor marks and tell me which row comes first, if legible.",
+            ),
+            Call("cue", cue="{cue}"),
+            reply="{result.anchors}. {result.order}.",
+        ),
+        _task(
+            "copy_only",
+            (
+                "Read row A's dated line from copy {copy}. No comparison yet.",
+                "What date and time are written for A in independent duplicate {copy}?",
+                "Transcribe A's dated mark in {copy}, without dating the original sheet.",
+            ),
+            Call("copy", copy="{copy}"),
+            reply="Copy {copy}, row A: {result.date} {result.mark}.",
+        ),
+        _task(
+            "hold_date_entry",
+            (
+                "Don't record a date yet. For {sheet}, give me the rows in scan order and the bookends.",
+                "I'm not authorizing a catalog date change. Read the paper marks and dated limits on {sheet}.",
+                "Before I decide whether to update {sheet}, show its rows as listed and the inclusive bookends only.",
+            ),
+            Call("sheet", sheet="{sheet}"),
+            reply="{result.marks}. Bookends: {result.bookends}. No date entered.",
+        ),
     ),
 )
 
 SIMULATIONS = {
-    "sheet": (direct_case, _sheet), "cue": (direct_case, _cue), "solve": (direct_case, _solve),
-    "copy": (direct_case, _copy), "compare": (direct_case, _compare),
+    "sheet": (direct_case, _sheet),
+    "cue": (direct_case, _cue),
+    "solve": (direct_case, _solve),
+    "copy": (direct_case, _copy),
+    "compare": (direct_case, _compare),
 }

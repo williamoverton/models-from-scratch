@@ -4,7 +4,16 @@ from functools import partial
 from itertools import product
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 LOTS = {
@@ -16,9 +25,23 @@ LOTS = {
     "weeding": ("stirrup hoe", "dandelion puller", "crack knife", "grub hoe"),
 }
 SHEDS = ("Alder", "Birch", "Cedar", "Hazel", "Maple", "Rowan")
-DRIVES = ("open day", "allotment swap", "spring appeal", "school drive", "Sunday drop", "autumn appeal")
+DRIVES = (
+    "open day",
+    "allotment swap",
+    "spring appeal",
+    "school drive",
+    "Sunday drop",
+    "autumn appeal",
+)
 WINDOWS = ("Tue 10–12", "Wed 15–17", "Thu 9–11", "Fri 14–16", "Sat 8–10", "Sun 11–13")
-OUTCOMES = ("recorded", "mismatch", "ambiguous", "unsigned", "not_offered", "none_accepted")
+OUTCOMES = (
+    "recorded",
+    "mismatch",
+    "ambiguous",
+    "unsigned",
+    "not_offered",
+    "none_accepted",
+)
 
 
 def _fixtures():
@@ -35,7 +58,14 @@ def _fixtures():
                 selected[rng.randrange(len(selected))] = absent
             wording = ", ".join(selected)
             if outcome == "ambiguous":
-                wording = rng.choice(("the good ones", "up to two", "whichever fit the rack", "one of these"))
+                wording = rng.choice(
+                    (
+                        "the good ones",
+                        "up to two",
+                        "whichever fit the rack",
+                        "one of these",
+                    )
+                )
             elif outcome == "none_accepted":
                 wording = "none"
             signed = outcome != "unsigned"
@@ -43,10 +73,14 @@ def _fixtures():
             if outcome in ("recorded", "mismatch"):
                 observed = list(selected)
                 if outcome == "mismatch":
-                    observed.append(rng.choice([item for item in offered if item not in selected]))
+                    observed.append(
+                        rng.choice([item for item in offered if item not in selected])
+                    )
                 rng.shuffle(observed)
                 intake[receipt] = {"in_intake": ", ".join(observed)}
-            pools[outcome].append({"offer": offer, "context": f"{shed} shed / {drive} / {group}"})
+            pools[outcome].append(
+                {"offer": offer, "context": f"{shed} shed / {drive} / {group}"}
+            )
     return donations, intake, pools
 
 
@@ -69,7 +103,11 @@ def _window(offer):
 def _record(offer, accepted):
     offered, wording, signed, receipt, _ = DONATIONS[offer]
     approved = set(wording.split(", "))
-    if not signed or set(accepted.split(", ")) != approved or not approved.issubset(offered):
+    if (
+        not signed
+        or set(accepted.split(", ")) != approved
+        or not approved.issubset(offered)
+    ):
         return {"status": "refused"}
     return {"receipt": receipt}
 
@@ -91,11 +129,13 @@ def _cases(rng, count, *, outcomes):
     return cases
 
 
-INTAKE_REQUEST = User((
-    "{context}: For offer {offer}, record intake only for the exact offered tools on the signed acceptance. If that subset is unclear or invalid, record nothing. Check any posting.",
-    "Match offer {offer} ({context}) to the signed decision. Take in only the specifically accepted offered items, or none if the decision is missing or unclear. Verify the intake list.",
-    "{context} / {offer}: The offer isn't approval. Log only a clear signed list drawn from the offer and check what reached intake; leave it alone if they don't line up.",
-))
+INTAKE_REQUEST = User(
+    (
+        "{context}: For offer {offer}, record intake only for the exact offered tools on the signed acceptance. If that subset is unclear or invalid, record nothing. Check any posting.",
+        "Match offer {offer} ({context}) to the signed decision. Take in only the specifically accepted offered items, or none if the decision is missing or unclear. Verify the intake list.",
+        "{context} / {offer}: The offer isn't approval. Log only a clear signed list drawn from the offer and check what reached intake; leave it alone if they don't line up.",
+    )
+)
 REPLIES = {
     "recorded": "Intake {write.receipt} lists exactly the signed subset: {approval.accepted}. The remaining offered tools weren't included.",
     "mismatch": "Intake {write.receipt} shows {result.in_intake}, not just the signed subset ({approval.accepted}). I can't confirm the intake is correct.",
@@ -107,53 +147,129 @@ REPLIES = {
 
 
 def _review(outcome):
-    trace = (INTAKE_REQUEST, Call("offer", offer="{offer}", save_as="lot"),
-             Call("approval", offer="{offer}", save_as="approval"))
+    trace = (
+        INTAKE_REQUEST,
+        Call("offer", offer="{offer}", save_as="lot"),
+        Call("approval", offer="{offer}", save_as="approval"),
+    )
     if outcome in ("recorded", "mismatch"):
-        trace += (Call("record", offer="{offer}", accepted="{approval.accepted}", save_as="write"),
-                  Call("intake", receipt="{write.receipt}"))
-    return Task(outcome, ((*trace, Assistant((REPLIES[outcome],))),), partial(_cases, outcomes=(outcome,)))
+        trace += (
+            Call(
+                "record",
+                offer="{offer}",
+                accepted="{approval.accepted}",
+                save_as="write",
+            ),
+            Call("intake", receipt="{write.receipt}"),
+        )
+    return Task(
+        outcome,
+        ((*trace, Assistant((REPLIES[outcome],))),),
+        partial(_cases, outcomes=(outcome,)),
+    )
 
 
 def _lookup(tool, prompts, reply, *outcomes):
-    return Task(tool, ((User(prompts), Call(tool, offer="{offer}"), Assistant((reply,))),),
-                partial(_cases, outcomes=outcomes))
+    return Task(
+        tool,
+        ((User(prompts), Call(tool, offer="{offer}"), Assistant((reply,))),),
+        partial(_cases, outcomes=outcomes),
+    )
 
 
 OFFER = Parameter(("offer", "donation_ref"))
 SCHEMA = Schema(
     id="garden_shed_donation_acceptance_boundary",
     tools=(
-        Tool("offer", ("read_offered_tools", "lookup_donation_manifest"),
-             ("List the donor's offered tools, not the acceptance.", "Get the items on the original offer."), (OFFER,)),
-        Tool("approval", ("read_acceptance_note", "lookup_intake_decision"),
-             ("Read the acceptance wording and signature status.", "Get the reviewer decision, separate from what was offered."), (OFFER,)),
-        Tool("window", ("read_dropoff_window", "lookup_donation_slot"),
-             ("Read the scheduled drop-off window for an offer.", "Get the delivery slot; it does not imply acceptance."), (OFFER,)),
-        Tool("record", ("record_accepted_tools", "post_donation_subset"),
-             ("Log intake for the exact comma-separated approved items.", "Post only the specific tools accepted from an offer."),
-             (OFFER, Parameter(("accepted", "item_list")))),
-        Tool("intake", ("read_intake_register", "check_donation_projection"),
-             ("Read what the intake register shows for a posting receipt.", "Look up independently recorded intake items by receipt."),
-             (Parameter(("receipt", "intake_ref")),)),
+        Tool(
+            "offer",
+            ("read_offered_tools", "lookup_donation_manifest"),
+            (
+                "List the donor's offered tools, not the acceptance.",
+                "Get the items on the original offer.",
+            ),
+            (OFFER,),
+        ),
+        Tool(
+            "approval",
+            ("read_acceptance_note", "lookup_intake_decision"),
+            (
+                "Read the acceptance wording and signature status.",
+                "Get the reviewer decision, separate from what was offered.",
+            ),
+            (OFFER,),
+        ),
+        Tool(
+            "window",
+            ("read_dropoff_window", "lookup_donation_slot"),
+            (
+                "Read the scheduled drop-off window for an offer.",
+                "Get the delivery slot; it does not imply acceptance.",
+            ),
+            (OFFER,),
+        ),
+        Tool(
+            "record",
+            ("record_accepted_tools", "post_donation_subset"),
+            (
+                "Log intake for the exact comma-separated approved items.",
+                "Post only the specific tools accepted from an offer.",
+            ),
+            (OFFER, Parameter(("accepted", "item_list"))),
+        ),
+        Tool(
+            "intake",
+            ("read_intake_register", "check_donation_projection"),
+            (
+                "Read what the intake register shows for a posting receipt.",
+                "Look up independently recorded intake items by receipt.",
+            ),
+            (Parameter(("receipt", "intake_ref")),),
+        ),
     ),
     tasks=(
         *(_review(outcome) for outcome in OUTCOMES),
-        _lookup("offer", ("What did the donor offer in {offer} ({context})? Don't record anything.",
-                          "{context}: Read the original offer list for {offer}, not the acceptance.",
-                          "List everything proposed by the donor under {offer} for {context}."),
-                "The donor offered {result.offered}. This is not an acceptance list.", "recorded"),
-        _lookup("approval", ("Read the decision on {offer} ({context}) and say if it's signed.",
-                             "{context}: What does the acceptance note for {offer} say? Don't log intake.",
-                             "Show the reviewer wording and signature status for {offer} in {context}."),
-                "Decision ({result.signature}): {result.accepted}.", "recorded", "unsigned"),
-        _lookup("window", ("When is offer {offer} scheduled to be dropped off ({context})?",
-                           "{context}: Look up the booked delivery slot for {offer}.",
-                           "Read the drop-off window for {offer} in {context}; no intake changes."),
-                "The scheduled window is {result.window}.", "ambiguous"),
+        _lookup(
+            "offer",
+            (
+                "What did the donor offer in {offer} ({context})? Don't record anything.",
+                "{context}: Read the original offer list for {offer}, not the acceptance.",
+                "List everything proposed by the donor under {offer} for {context}.",
+            ),
+            "The donor offered {result.offered}. This is not an acceptance list.",
+            "recorded",
+        ),
+        _lookup(
+            "approval",
+            (
+                "Read the decision on {offer} ({context}) and say if it's signed.",
+                "{context}: What does the acceptance note for {offer} say? Don't log intake.",
+                "Show the reviewer wording and signature status for {offer} in {context}.",
+            ),
+            "Decision ({result.signature}): {result.accepted}.",
+            "recorded",
+            "unsigned",
+        ),
+        _lookup(
+            "window",
+            (
+                "When is offer {offer} scheduled to be dropped off ({context})?",
+                "{context}: Look up the booked delivery slot for {offer}.",
+                "Read the drop-off window for {offer} in {context}; no intake changes.",
+            ),
+            "The scheduled window is {result.window}.",
+            "ambiguous",
+        ),
     ),
     offer_all_tools=True,
 )
-SIMULATIONS = {tool: (direct_case, resolve) for tool, resolve in {
-    "offer": _offer, "approval": _approval, "window": _window, "record": _record, "intake": _intake,
-}.items()}
+SIMULATIONS = {
+    tool: (direct_case, resolve)
+    for tool, resolve in {
+        "offer": _offer,
+        "approval": _approval,
+        "window": _window,
+        "record": _record,
+        "intake": _intake,
+    }.items()
+}

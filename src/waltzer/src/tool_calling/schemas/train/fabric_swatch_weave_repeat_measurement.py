@@ -3,7 +3,16 @@
 from fractions import Fraction
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 def _records():
@@ -88,7 +97,11 @@ def _measure(swatch):
 
 def _bench(swatch):
     tape = _ROWS[swatch][5]
-    return f"Independent bench repeat: {tape} mm on the warp axis." if tape is not None else "No independent bench measurement."
+    return (
+        f"Independent bench repeat: {tape} mm on the warp axis."
+        if tape is not None
+        else "No independent bench measurement."
+    )
 
 
 def _verify(swatch, claim):
@@ -114,37 +127,174 @@ def _cases(rng, count):
 
 SWATCH = Parameter(("swatch", "image_ref"))
 CLAIM = Parameter(("claim", "image_measurement"))
-SIMULATIONS = {tool: (direct_case, resolve) for tool, resolve in (
-    ("endpoints", _endpoints), ("ruler", _ruler), ("measure", _measure), ("bench", _bench), ("verify", _verify),
-)}
+SIMULATIONS = {
+    tool: (direct_case, resolve)
+    for tool, resolve in (
+        ("endpoints", _endpoints),
+        ("ruler", _ruler),
+        ("measure", _measure),
+        ("bench", _bench),
+        ("verify", _verify),
+    )
+}
 
 SCHEMA = Schema(
     "fabric_swatch_weave_repeat_measurement",
     (
-        Tool("endpoints", ("read_weave_matches", "inspect_crop_endpoints"), ("Read motif matches and crop coverage.", "List consecutive endpoints without scale conversion."), (SWATCH,)),
-        Tool("ruler", ("read_image_ruler", "inspect_repeat_calibration"), ("Read the photo ruler and its scope.", "Fetch calibrated ticks or an explicit scale gap."), (SWATCH,)),
-        Tool("measure", ("measure_weave_repeat", "derive_photo_repeat"),
-             ("Exact needs a same-plane, same-axis ruler and at least two equal consecutive motif gaps; otherwise give a supported bound or uncertainty.",
-              "Return an exact repeat only with usable ruler scale and two or more consecutive matching intervals that agree. Otherwise report a bound or uncertainty."),
-             (SWATCH,)),
-        Tool("bench", ("read_bench_repeat", "lookup_manual_repeat"), ("Read the independent bench measurement.", "Get the manual warp-axis measurement without comparing."), (SWATCH,)),
-        Tool("verify", ("compare_bench_repeat", "verify_repeat_claim"), ("Compare an image claim with the bench reading.", "Check an exact or minimum photo value against manual observation."), (SWATCH, CLAIM)),
+        Tool(
+            "endpoints",
+            ("read_weave_matches", "inspect_crop_endpoints"),
+            (
+                "Read motif matches and crop coverage.",
+                "List consecutive endpoints without scale conversion.",
+            ),
+            (SWATCH,),
+        ),
+        Tool(
+            "ruler",
+            ("read_image_ruler", "inspect_repeat_calibration"),
+            (
+                "Read the photo ruler and its scope.",
+                "Fetch calibrated ticks or an explicit scale gap.",
+            ),
+            (SWATCH,),
+        ),
+        Tool(
+            "measure",
+            ("measure_weave_repeat", "derive_photo_repeat"),
+            (
+                "Exact needs a same-plane, same-axis ruler and at least two equal consecutive motif gaps; otherwise give a supported bound or uncertainty.",
+                "Return an exact repeat only with usable ruler scale and two or more consecutive matching intervals that agree. Otherwise report a bound or uncertainty.",
+            ),
+            (SWATCH,),
+        ),
+        Tool(
+            "bench",
+            ("read_bench_repeat", "lookup_manual_repeat"),
+            (
+                "Read the independent bench measurement.",
+                "Get the manual warp-axis measurement without comparing.",
+            ),
+            (SWATCH,),
+        ),
+        Tool(
+            "verify",
+            ("compare_bench_repeat", "verify_repeat_claim"),
+            (
+                "Compare an image claim with the bench reading.",
+                "Check an exact or minimum photo value against manual observation.",
+            ),
+            (SWATCH, CLAIM),
+        ),
     ),
     (
-        Task("crop_evidence", ((User(("For {swatch}, list the matched endpoints and crop edge, in pixels only.", "Show the motif landmarks and whether the crop edge was checked for {swatch}.", "What consecutive matches can we see on {swatch}, and where does the image stop?")), Call("endpoints", swatch="{swatch}"), Assistant(("{result}",))),), _cases),
-        Task("ruler_evidence", ((User(("What ruler evidence does {swatch} have? Don't estimate the weave pitch.", "Read the photo's scale and tell me if it applies to {swatch}.", "For {swatch}, inspect the ruler ticks and whether they're in the fabric plane.")), Call("ruler", swatch="{swatch}"), Assistant(("{result}",))),), _cases),
-        Task("derive_repeat", ((User(("Measure the weave repeat from the photos of {swatch}. A defensible lower bound is fine.", "What's the repeat length of {swatch} from the image? Say if all we have is a bound or no usable scale.", "Use the matches, crop and ruler to report only the strongest photo repeat claim for {swatch}.")), Call("measure", swatch="{swatch}"), Assistant(("{result.claim}. {result.basis}",))),), _cases),
-        Task("manual_reading", ((User(("What repeat did the bench operator measure for {swatch}? No photo estimate.", "Look up the manual warp-axis reading for {swatch}, if one exists.", "Only give me the independent bench measurement on {swatch}.")), Call("bench", swatch="{swatch}"), Assistant(("{result}",))),), _cases),
-        Task("corroborate", ((User(("Measure the photo repeat for {swatch} and check it against the independent bench reading.", "Does the bench reading support whatever the image can establish for {swatch}? Keep conflicts visible.", "Find the photo claim for {swatch}, then independently check it with the manual repeat. Don't change the record.")), Call("measure", swatch="{swatch}", save_as="photo"), Call("verify", swatch="{swatch}", claim="{photo.claim}"), Assistant(("Image: {photo.claim}. {photo.basis} {result}",))),), _cases),
-        Task("exact_entry_evidence", ((
-            User((
-                "Before anyone fills the exact-repeat field on {swatch}, tell me what the photo alone supports.",
-                "The catalog wants a single exact value for {swatch}. Check whether its crop can justify one; leave the field alone.",
-                "Is the image enough to enter an exact repeat for {swatch}? Show the supported claim without writing it.",
-            )),
-            Call("measure", swatch="{swatch}"),
-            Assistant(("Image claim: {result.claim}. {result.basis} Nothing was entered.",)),
-        ),), _cases),
+        Task(
+            "crop_evidence",
+            (
+                (
+                    User(
+                        (
+                            "For {swatch}, list the matched endpoints and crop edge, in pixels only.",
+                            "Show the motif landmarks and whether the crop edge was checked for {swatch}.",
+                            "What consecutive matches can we see on {swatch}, and where does the image stop?",
+                        )
+                    ),
+                    Call("endpoints", swatch="{swatch}"),
+                    Assistant(("{result}",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "ruler_evidence",
+            (
+                (
+                    User(
+                        (
+                            "What ruler evidence does {swatch} have? Don't estimate the weave pitch.",
+                            "Read the photo's scale and tell me if it applies to {swatch}.",
+                            "For {swatch}, inspect the ruler ticks and whether they're in the fabric plane.",
+                        )
+                    ),
+                    Call("ruler", swatch="{swatch}"),
+                    Assistant(("{result}",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "derive_repeat",
+            (
+                (
+                    User(
+                        (
+                            "Measure the weave repeat from the photos of {swatch}. A defensible lower bound is fine.",
+                            "What's the repeat length of {swatch} from the image? Say if all we have is a bound or no usable scale.",
+                            "Use the matches, crop and ruler to report only the strongest photo repeat claim for {swatch}.",
+                        )
+                    ),
+                    Call("measure", swatch="{swatch}"),
+                    Assistant(("{result.claim}. {result.basis}",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "manual_reading",
+            (
+                (
+                    User(
+                        (
+                            "What repeat did the bench operator measure for {swatch}? No photo estimate.",
+                            "Look up the manual warp-axis reading for {swatch}, if one exists.",
+                            "Only give me the independent bench measurement on {swatch}.",
+                        )
+                    ),
+                    Call("bench", swatch="{swatch}"),
+                    Assistant(("{result}",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "corroborate",
+            (
+                (
+                    User(
+                        (
+                            "Measure the photo repeat for {swatch} and check it against the independent bench reading.",
+                            "Does the bench reading support whatever the image can establish for {swatch}? Keep conflicts visible.",
+                            "Find the photo claim for {swatch}, then independently check it with the manual repeat. Don't change the record.",
+                        )
+                    ),
+                    Call("measure", swatch="{swatch}", save_as="photo"),
+                    Call("verify", swatch="{swatch}", claim="{photo.claim}"),
+                    Assistant(("Image: {photo.claim}. {photo.basis} {result}",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "exact_entry_evidence",
+            (
+                (
+                    User(
+                        (
+                            "Before anyone fills the exact-repeat field on {swatch}, tell me what the photo alone supports.",
+                            "The catalog wants a single exact value for {swatch}. Check whether its crop can justify one; leave the field alone.",
+                            "Is the image enough to enter an exact repeat for {swatch}? Show the supported claim without writing it.",
+                        )
+                    ),
+                    Call("measure", swatch="{swatch}"),
+                    Assistant(
+                        (
+                            "Image claim: {result.claim}. {result.basis} Nothing was entered.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
     ),
     offer_all_tools=True,
 )

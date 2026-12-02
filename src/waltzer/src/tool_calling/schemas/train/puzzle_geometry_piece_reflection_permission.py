@@ -4,7 +4,16 @@ from functools import partial
 from hashlib import blake2s
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 _GRID = tuple((x, y) for y in range(6) for x in range(6))
@@ -14,8 +23,13 @@ _PIECES = {
     "S": (((1, 0), (2, 0), (0, 1), (1, 1)), True),
     "P": (((0, 0), (1, 0), (0, 1), (1, 1), (0, 2)), False),
 }
-_MOVES = tuple((piece, angle, face, anchor) for piece in _PIECES for angle in (0, 90, 180, 270)
-               for face in ("front", "back") for anchor in _GRID)
+_MOVES = tuple(
+    (piece, angle, face, anchor)
+    for piece in _PIECES
+    for angle in (0, 90, 180, 270)
+    for face in ("front", "back")
+    for anchor in _GRID
+)
 
 
 def _cell(cell):
@@ -24,7 +38,10 @@ def _cell(cell):
 
 
 def _cells(cells):
-    return " ".join(map(_cell, sorted(cells, key=lambda cell: (cell[1], cell[0])))) or "none"
+    return (
+        " ".join(map(_cell, sorted(cells, key=lambda cell: (cell[1], cell[0]))))
+        or "none"
+    )
 
 
 def _pose(move):
@@ -68,7 +85,10 @@ def _fixture(board):
 
 def footprint(pose):
     cells, mark = _transform(_parse(pose))
-    return {"cells": _cells(cells), "mark": _cell(mark) if mark is not None else "not visible"}
+    return {
+        "cells": _cells(cells),
+        "mark": _cell(mark) if mark is not None else "not visible",
+    }
 
 
 def board_rules(board):
@@ -122,11 +142,17 @@ def survey_placement(board, ref):
     check = check_placement(board)
     if ref != _ref(board, check["pose"]) or check["finding"] != "fits":
         return {"pose": "unlocated"}
-    observed = Random(f"second observer:{board}").choice(("same", "same", "turned", "unseen"))
+    observed = Random(f"second observer:{board}").choice(
+        ("same", "same", "turned", "unseen")
+    )
     if observed == "unseen":
         return {"pose": "not yet seen"}
     piece, angle, face, anchor = _parse(check["pose"])
-    return {"pose": _pose((piece, (angle + 90) % 360, face, anchor)) if observed == "turned" else check["pose"]}
+    return {
+        "pose": _pose((piece, (angle + 90) % 360, face, anchor))
+        if observed == "turned"
+        else check["pose"]
+    }
 
 
 def _board_cases(rng, count, *, fits=None, rules_only=False):
@@ -147,8 +173,11 @@ def _board_cases(rng, count, *, fits=None, rules_only=False):
         if fits:
             pose = check["pose"]
             observed = survey_placement(board, _ref(board, pose))["pose"]
-            fields["audit"] = ("The survey agrees with the submission." if observed == pose
-                               else "The survey does not confirm the submitted pose.")
+            fields["audit"] = (
+                "The survey agrees with the submission."
+                if observed == pose
+                else "The survey does not confirm the submitted pose."
+            )
         yield fields
         count -= 1
         if not count:
@@ -162,68 +191,162 @@ def _pose_cases(rng, count):
 
 _RULES = Call("rules", board="{board}")
 _CHECK = Call("fit", save_as="fit", board="{board}")
-_CONDITIONAL = User((
-    "If {board}'s proposed pose meets its reflection and dot rules and fits the grid, record it and verify the surveyed pose.",
-    "Record the pending move on {board} only if it clears the grid, flip permission and face mark checks. Then read back the survey.",
-    "Check {board}'s queued move against all placement rules. If it passes, submit it and compare with the survey.",
-))
+_CONDITIONAL = User(
+    (
+        "If {board}'s proposed pose meets its reflection and dot rules and fits the grid, record it and verify the surveyed pose.",
+        "Record the pending move on {board} only if it clears the grid, flip permission and face mark checks. Then read back the survey.",
+        "Check {board}'s queued move against all placement rules. If it passes, submit it and compare with the survey.",
+    )
+)
 
 SCHEMA = Schema(
     id="puzzle_geometry_piece_reflection_permission",
     offer_all_tools=True,
     tools=(
-        Tool("rules", ("read_placement_rules", "inspect_puzzle_grid"),
-             ("Read grid bounds, blockers, flip permission and dot rule.", "Show the board layout constraints without testing a pose."),
-             (Parameter(("board", "grid_ref")),)),
-        Tool("footprint", ("transform_piece_cells", "map_rigid_footprint"),
-             ("Map piece/clockwise degrees/face/top-left anchor to cells and visible dot; degrees must be a multiple of 90.",
-              "Get cells and mark for a signed quarter-turn pose; back mirrors before rotation."),
-             (Parameter(("pose", "rigid_move")),)),
-        Tool("fit", ("check_proposed_placement", "test_pending_pose"),
-             ("Compare pending pose with grid, reflection and visible mark rules.", "Test the queued move without recording it."),
-             (Parameter(("board", "grid_ref")),)),
-        Tool("record", ("record_board_placement", "submit_checked_pose"),
-             ("Record the exact pending pose if it passes all board rules.", "Accept a passing placement and return its survey reference."),
-             (Parameter(("board", "grid_ref")), Parameter(("pose", "rigid_move")))),
-        Tool("survey", ("read_placement_survey", "look_up_observed_pose"),
-             ("Read independently surveyed pose for a submission reference.", "Look up actual observed placement by board and receipt."),
-             (Parameter(("board", "grid_ref")), Parameter(("ref", "survey_ref")))),
+        Tool(
+            "rules",
+            ("read_placement_rules", "inspect_puzzle_grid"),
+            (
+                "Read grid bounds, blockers, flip permission and dot rule.",
+                "Show the board layout constraints without testing a pose.",
+            ),
+            (Parameter(("board", "grid_ref")),),
+        ),
+        Tool(
+            "footprint",
+            ("transform_piece_cells", "map_rigid_footprint"),
+            (
+                "Map piece/clockwise degrees/face/top-left anchor to cells and visible dot; degrees must be a multiple of 90.",
+                "Get cells and mark for a signed quarter-turn pose; back mirrors before rotation.",
+            ),
+            (Parameter(("pose", "rigid_move")),),
+        ),
+        Tool(
+            "fit",
+            ("check_proposed_placement", "test_pending_pose"),
+            (
+                "Compare pending pose with grid, reflection and visible mark rules.",
+                "Test the queued move without recording it.",
+            ),
+            (Parameter(("board", "grid_ref")),),
+        ),
+        Tool(
+            "record",
+            ("record_board_placement", "submit_checked_pose"),
+            (
+                "Record the exact pending pose if it passes all board rules.",
+                "Accept a passing placement and return its survey reference.",
+            ),
+            (Parameter(("board", "grid_ref")), Parameter(("pose", "rigid_move"))),
+        ),
+        Tool(
+            "survey",
+            ("read_placement_survey", "look_up_observed_pose"),
+            (
+                "Read independently surveyed pose for a submission reference.",
+                "Look up actual observed placement by board and receipt.",
+            ),
+            (Parameter(("board", "grid_ref")), Parameter(("ref", "survey_ref"))),
+        ),
     ),
     tasks=(
-        Task("rules_intake", ((
-            User(("I may place a piece on {board}. Show the grid and its rules before I decide.",
-                  "What squares, flip restrictions and dot requirements apply on {board}? Read only.",
-                  "Pull the board constraints for {board}; don't test or record a move.")),
-            _RULES, Assistant(("{result}. No move recorded.",)),
-        ),), partial(_board_cases, rules_only=True)),
-        Task("map_rigid_move", ((
-            User(("Map pose {pose} to the occupied cells and visible dot. No board check.",
-                  "For piece/turn/face/anchor {pose}, where does the piece and its visible mark land?",
-                  "Give me the footprint and mark at {pose}, even if it goes past a grid edge.")),
-            Call("footprint", pose="{pose}"),
-            Assistant(("Cells: {result.cells}. Dot: {result.mark}.",)),
-        ),), _pose_cases),
-        Task("preview_fit", ((
-            User(("Can the queued piece on {board} be placed as proposed? Check without recording.",
-                  "Assess the pending pose on {board} against the grid and face rules. Leave it unrecorded.",
-                  "Preview {board}'s move and explain the fit, flip and mark ruling. No submission.")),
-            _CHECK,
-            Assistant(("{fit.pose}: cells {fit.cells}, dot {fit.mark}. Board: {fit.rules}. Result: {fit.finding}. Nothing recorded.",)),
-        ),), _board_cases),
-        Task("record_allowed", ((
-            _CONDITIONAL, _CHECK,
-            Call("record", save_as="ack", board="{board}", pose="{fit.pose}"),
-            Call("survey", board="{board}", ref="{ack.ref}"),
-            Assistant(("Submission accepted for {fit.pose}. Survey: {result.pose}. {audit}",)),
-        ),), partial(_board_cases, fits=True)),
-        Task("record_blocked", ((
-            _CONDITIONAL, _CHECK,
-            Assistant(("Nothing recorded for {fit.pose}: {fit.finding}. Cells {fit.cells}; dot {fit.mark}.",)),
-        ),), partial(_board_cases, fits=False)),
+        Task(
+            "rules_intake",
+            (
+                (
+                    User(
+                        (
+                            "I may place a piece on {board}. Show the grid and its rules before I decide.",
+                            "What squares, flip restrictions and dot requirements apply on {board}? Read only.",
+                            "Pull the board constraints for {board}; don't test or record a move.",
+                        )
+                    ),
+                    _RULES,
+                    Assistant(("{result}. No move recorded.",)),
+                ),
+            ),
+            partial(_board_cases, rules_only=True),
+        ),
+        Task(
+            "map_rigid_move",
+            (
+                (
+                    User(
+                        (
+                            "Map pose {pose} to the occupied cells and visible dot. No board check.",
+                            "For piece/turn/face/anchor {pose}, where does the piece and its visible mark land?",
+                            "Give me the footprint and mark at {pose}, even if it goes past a grid edge.",
+                        )
+                    ),
+                    Call("footprint", pose="{pose}"),
+                    Assistant(("Cells: {result.cells}. Dot: {result.mark}.",)),
+                ),
+            ),
+            _pose_cases,
+        ),
+        Task(
+            "preview_fit",
+            (
+                (
+                    User(
+                        (
+                            "Can the queued piece on {board} be placed as proposed? Check without recording.",
+                            "Assess the pending pose on {board} against the grid and face rules. Leave it unrecorded.",
+                            "Preview {board}'s move and explain the fit, flip and mark ruling. No submission.",
+                        )
+                    ),
+                    _CHECK,
+                    Assistant(
+                        (
+                            "{fit.pose}: cells {fit.cells}, dot {fit.mark}. Board: {fit.rules}. Result: {fit.finding}. Nothing recorded.",
+                        )
+                    ),
+                ),
+            ),
+            _board_cases,
+        ),
+        Task(
+            "record_allowed",
+            (
+                (
+                    _CONDITIONAL,
+                    _CHECK,
+                    Call("record", save_as="ack", board="{board}", pose="{fit.pose}"),
+                    Call("survey", board="{board}", ref="{ack.ref}"),
+                    Assistant(
+                        (
+                            "Submission accepted for {fit.pose}. Survey: {result.pose}. {audit}",
+                        )
+                    ),
+                ),
+            ),
+            partial(_board_cases, fits=True),
+        ),
+        Task(
+            "record_blocked",
+            (
+                (
+                    _CONDITIONAL,
+                    _CHECK,
+                    Assistant(
+                        (
+                            "Nothing recorded for {fit.pose}: {fit.finding}. Cells {fit.cells}; dot {fit.mark}.",
+                        )
+                    ),
+                ),
+            ),
+            partial(_board_cases, fits=False),
+        ),
     ),
 )
 
-SIMULATIONS = {tool: (direct_case, fn) for tool, fn in (
-    ("rules", board_rules), ("footprint", footprint), ("fit", check_placement),
-    ("record", record_placement), ("survey", survey_placement),
-)}
+SIMULATIONS = {
+    tool: (direct_case, fn)
+    for tool, fn in (
+        ("rules", board_rules),
+        ("footprint", footprint),
+        ("fit", check_placement),
+        ("record", record_placement),
+        ("survey", survey_placement),
+    )
+}

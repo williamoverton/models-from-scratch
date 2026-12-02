@@ -2,7 +2,16 @@
 
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 CRITERIA = ("art", "balance", "clarity", "pace")
@@ -29,9 +38,13 @@ def _fixtures():
     rows = {}
     for ref in rng.sample(range(1000, 9999), 320):
         values = {key: rng.randint(2, 9) for key in CRITERIA}
-        initial = {key: values[key] for key in rng.sample(CRITERIA, rng.choice((1, 2, 3)))}
-        proposed = {key: rng.choice([n for n in range(1, 11) if n != values[key]])
-                    for key in rng.sample(CRITERIA, rng.choice((1, 2)))}
+        initial = {
+            key: values[key] for key in rng.sample(CRITERIA, rng.choice((1, 2, 3)))
+        }
+        proposed = {
+            key: rng.choice([n for n in range(1, 11) if n != values[key]])
+            for key in rng.sample(CRITERIA, rng.choice((1, 2)))
+        }
         after = initial.copy()
         unsigned = {}
         for key, value in proposed.items():
@@ -75,8 +88,14 @@ def _register(packet):
 def _changes(old, new):
     added = {key: new[key] for key in new.keys() - old.keys()}
     removed = {key: old[key] for key in old.keys() - new.keys()}
-    revised = ", ".join(f"{key}:{old[key]}->{new[key]}" for key in sorted(old.keys() & new.keys())
-                        if old[key] != new[key]) or "none"
+    revised = (
+        ", ".join(
+            f"{key}:{old[key]}->{new[key]}"
+            for key in sorted(old.keys() & new.keys())
+            if old[key] != new[key]
+        )
+        or "none"
+    )
     return {"added": _format(added), "removed": _format(removed), "revised": revised}
 
 
@@ -91,8 +110,12 @@ def _delta(before, after):
     if invalid:
         return {"finding": f"No reliable delta: {'; '.join(invalid)}."}
     diff = _changes(*parsed)
-    return {"finding": (f"Newly certified: {diff['added']}; no longer certified: {diff['removed']}; "
-                        f"revised scores: {diff['revised']}.")}
+    return {
+        "finding": (
+            f"Newly certified: {diff['added']}; no longer certified: {diff['removed']}; "
+            f"revised scores: {diff['revised']}."
+        )
+    }
 
 
 def _audit(signed, listed):
@@ -103,8 +126,10 @@ def _audit(signed, listed):
     if all(value == "none" for value in diff.values()):
         finding = "The register agrees with the signed correction on scope and scores."
     else:
-        finding = (f"Register mismatch: extra {diff['added']}; missing {diff['removed']}; "
-                   f"different values (signed->listed) {diff['revised']}.")
+        finding = (
+            f"Register mismatch: extra {diff['added']}; missing {diff['removed']}; "
+            f"different values (signed->listed) {diff['revised']}."
+        )
     return {"finding": finding}
 
 
@@ -143,49 +168,168 @@ DELTA = Assistant(("{result.finding}",))
 SCHEMA = Schema(
     id="boardgame_ribbon_certification_handoff_delta",
     tools=(
-        Tool("handoff", ("read_original_handoff", "get_initial_acceptance"),
-             ("Read original partial certification.", "Get criteria accepted at handoff."), (P,)),
-        Tool("correction", ("read_signed_correction", "get_reviewed_correction"),
-             ("Read certified scope and unsigned proposals after review.", "Get the correction's sign-off and pending edits."), (P,)),
-        Tool("register", ("read_ribbon_register", "get_certification_index"),
-             ("Read the clerk's separate register.", "Get listed criterion scores from the index."), (P,)),
-        Tool("delta", ("diff_certified_criteria", "compare_certified_snapshots"),
-             ("Find additions, removals and revised values in two criterion:score lists.", "Compare certification before and after."), (B, A)),
-        Tool("audit", ("audit_certification_register", "check_index_against_signoff"),
-             ("Compare signed criterion scores with the separate register.", "Check for missing, extra or wrong register entries."),
-             (Parameter(("signed", "signed_scope")), Parameter(("listed", "registered_scope")))),
+        Tool(
+            "handoff",
+            ("read_original_handoff", "get_initial_acceptance"),
+            (
+                "Read original partial certification.",
+                "Get criteria accepted at handoff.",
+            ),
+            (P,),
+        ),
+        Tool(
+            "correction",
+            ("read_signed_correction", "get_reviewed_correction"),
+            (
+                "Read certified scope and unsigned proposals after review.",
+                "Get the correction's sign-off and pending edits.",
+            ),
+            (P,),
+        ),
+        Tool(
+            "register",
+            ("read_ribbon_register", "get_certification_index"),
+            (
+                "Read the clerk's separate register.",
+                "Get listed criterion scores from the index.",
+            ),
+            (P,),
+        ),
+        Tool(
+            "delta",
+            ("diff_certified_criteria", "compare_certified_snapshots"),
+            (
+                "Find additions, removals and revised values in two criterion:score lists.",
+                "Compare certification before and after.",
+            ),
+            (B, A),
+        ),
+        Tool(
+            "audit",
+            ("audit_certification_register", "check_index_against_signoff"),
+            (
+                "Compare signed criterion scores with the separate register.",
+                "Check for missing, extra or wrong register entries.",
+            ),
+            (
+                Parameter(("signed", "signed_scope")),
+                Parameter(("listed", "registered_scope")),
+            ),
+        ),
     ),
     tasks=(
-        Task("initial_acceptance", ((User((
-            "What did the first handoff for {packet} actually certify? Ignore later paperwork.",
-            "Show the partial acceptance at handoff for {packet}, not the correction.",
-            "Read only the originally signed criteria for {packet}."
-        )), HANDOFF, Assistant(("The original certification covered {initial.certified}.",))),), _cases),
-        Task("correction_status", ((User((
-            "For {packet}, tell me what the correction certifies and what it merely proposes. Don't certify anything else.",
-            "Read the later correction on {packet}. Separate sign-off from unsigned edits.",
-            "I need the current signed list for {packet} and any unapproved changes, not an update to the file."
-        )), CORRECTION, Assistant(("Certified: {corrected.certified}. Proposed but unsigned: {corrected.proposed_not_signed}.",))),), _cases),
-        Task("handoff_delta", ((User((
-            "What changed in certified scope between handoff and correction for {packet}? Exclude unsigned proposals.",
-            "Compare the original acceptance with the later sign-off for {packet}. Which criteria entered or left scope, and which certified scores changed?",
-            "Get the initial handoff and later signed correction for {packet}; report certification changes only."
-        )), HANDOFF, CORRECTION, Call("delta", before="{initial.certified}", after="{corrected.certified}"), DELTA),), _cases),
-        Task("verify_index", ((User((
-            "Does the certification register for {packet} match the signed correction? Don't reconcile it yet.",
-            "Start with the {packet} index, then spot-check its coverage and values against the correction's signature.",
-            "Audit {packet}'s register against the latest sign-off; report discrepancies without editing either source."
-        )), REGISTER, CORRECTION, Call("audit", signed="{corrected.certified}", listed="{index.listed}"),
-            Assistant(("{result.finding}",))),), _cases),
-        Task("supplied_delta", ((User((
-            "For {packet}, my signed snapshots were '{before}' then '{after}'. Compare those lists as given.",
-            "Diff the criterion:score snapshots for {packet}: original '{before}', corrected '{after}'. No lookup.",
-            "Show the certification change for {packet} using my earlier list '{before}' and later list '{after}'."
-        )), Call("delta", before="{before}", after="{after}"), DELTA),), _supplied),
+        Task(
+            "initial_acceptance",
+            (
+                (
+                    User(
+                        (
+                            "What did the first handoff for {packet} actually certify? Ignore later paperwork.",
+                            "Show the partial acceptance at handoff for {packet}, not the correction.",
+                            "Read only the originally signed criteria for {packet}.",
+                        )
+                    ),
+                    HANDOFF,
+                    Assistant(
+                        ("The original certification covered {initial.certified}.",)
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "correction_status",
+            (
+                (
+                    User(
+                        (
+                            "For {packet}, tell me what the correction certifies and what it merely proposes. Don't certify anything else.",
+                            "Read the later correction on {packet}. Separate sign-off from unsigned edits.",
+                            "I need the current signed list for {packet} and any unapproved changes, not an update to the file.",
+                        )
+                    ),
+                    CORRECTION,
+                    Assistant(
+                        (
+                            "Certified: {corrected.certified}. Proposed but unsigned: {corrected.proposed_not_signed}.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "handoff_delta",
+            (
+                (
+                    User(
+                        (
+                            "What changed in certified scope between handoff and correction for {packet}? Exclude unsigned proposals.",
+                            "Compare the original acceptance with the later sign-off for {packet}. Which criteria entered or left scope, and which certified scores changed?",
+                            "Get the initial handoff and later signed correction for {packet}; report certification changes only.",
+                        )
+                    ),
+                    HANDOFF,
+                    CORRECTION,
+                    Call(
+                        "delta",
+                        before="{initial.certified}",
+                        after="{corrected.certified}",
+                    ),
+                    DELTA,
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "verify_index",
+            (
+                (
+                    User(
+                        (
+                            "Does the certification register for {packet} match the signed correction? Don't reconcile it yet.",
+                            "Start with the {packet} index, then spot-check its coverage and values against the correction's signature.",
+                            "Audit {packet}'s register against the latest sign-off; report discrepancies without editing either source.",
+                        )
+                    ),
+                    REGISTER,
+                    CORRECTION,
+                    Call(
+                        "audit", signed="{corrected.certified}", listed="{index.listed}"
+                    ),
+                    Assistant(("{result.finding}",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "supplied_delta",
+            (
+                (
+                    User(
+                        (
+                            "For {packet}, my signed snapshots were '{before}' then '{after}'. Compare those lists as given.",
+                            "Diff the criterion:score snapshots for {packet}: original '{before}', corrected '{after}'. No lookup.",
+                            "Show the certification change for {packet} using my earlier list '{before}' and later list '{after}'.",
+                        )
+                    ),
+                    Call("delta", before="{before}", after="{after}"),
+                    DELTA,
+                ),
+            ),
+            _supplied,
+        ),
     ),
     offer_all_tools=True,
 )
 
-SIMULATIONS = {key: (direct_case, resolve) for key, resolve in (
-    ("handoff", _handoff), ("correction", _correction), ("register", _register), ("delta", _delta), ("audit", _audit),
-)}
+SIMULATIONS = {
+    key: (direct_case, resolve)
+    for key, resolve in (
+        ("handoff", _handoff),
+        ("correction", _correction),
+        ("register", _register),
+        ("delta", _delta),
+        ("audit", _audit),
+    )
+}

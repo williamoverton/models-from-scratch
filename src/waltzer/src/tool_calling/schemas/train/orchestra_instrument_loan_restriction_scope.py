@@ -3,11 +3,26 @@
 from functools import partial
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 _KINDS = ("instrument", "accessory")
-_USES = ("overnight loan", "tour loan", "home practice", "school concert", "outdoor recital")
+_USES = (
+    "overnight loan",
+    "tour loan",
+    "home practice",
+    "school concert",
+    "outdoor recital",
+)
 _STATES = ("permitted", "prohibited", "no_exact_rule", "unsigned_rule")
 _COLLECTIONS = ("strings", "woodwind", "brass", "percussion")
 
@@ -23,12 +38,25 @@ def _fixtures():
             decision = {"permitted": "allow", "prohibited": "forbid"}.get(state)
             if decision is None:
                 decision = rng.choice(("allow", "forbid"))
-            rule = {"kind": kind, "tag": tag, "use": use, "decision": decision, "signed": state != "unsigned_rule"}
+            rule = {
+                "kind": kind,
+                "tag": tag,
+                "use": use,
+                "decision": decision,
+                "signed": state != "unsigned_rule",
+            }
             neighbors = (
-                {"tag": other}, {"kind": opposite}, {"use": different_use},
+                {"tag": other},
+                {"kind": opposite},
+                {"use": different_use},
             )
             first_miss, second_miss = rng.sample(neighbors, 2)
-            other_rule = {**rule, **second_miss, "decision": "forbid" if decision == "allow" else "allow", "signed": True}
+            other_rule = {
+                **rule,
+                **second_miss,
+                "decision": "forbid" if decision == "allow" else "allow",
+                "signed": True,
+            }
             if state == "no_exact_rule":
                 rule.update(first_miss)
             rules = [rule, other_rule]
@@ -94,23 +122,32 @@ def _record_permission(kind, tag, use, terms_ref):
 
 
 def _cases(rng, count, *, state=None, eligible=None):
-    return rng.sample([
-        case for branch, case, _, _ in _FIXTURES
-        if (state is None or state == branch) and (eligible is None or (branch == "permitted") == eligible)
-    ], count)
+    return rng.sample(
+        [
+            case
+            for branch, case, _, _ in _FIXTURES
+            if (state is None or state == branch)
+            and (eligible is None or (branch == "permitted") == eligible)
+        ],
+        count,
+    )
 
 
 _HOLDING = Call("holding", kind="{kind}", tag="{tag}", save_as="holding")
-_REVIEW = User((
-    "Check donor terms for {kind} {tag} for a {use}. Record donor clearance only if signed terms explicitly allow this exact asset and use.",
-    "Does the deed allow a {use} for {kind} {tag}? Record clearance only on an explicit signed match; tell me if it's barred or authority is unknown.",
-    "For {kind} tag {tag}, check donor authority for a {use}. Enter clearance only if a signed rule covers it and permits it.",
-))
-_PREVIEW_REQUEST = User((
-    "Preview donor clearance for a {use} of {kind} {tag}. Don't record it.",
-    "Show the read-only clearance preview for {kind} {tag}, {use}, including any reason it's ineligible.",
-    "Is a {use} of {kind} {tag} eligible for donor clearance? Preview only and leave the record alone.",
-))
+_REVIEW = User(
+    (
+        "Check donor terms for {kind} {tag} for a {use}. Record donor clearance only if signed terms explicitly allow this exact asset and use.",
+        "Does the deed allow a {use} for {kind} {tag}? Record clearance only on an explicit signed match; tell me if it's barred or authority is unknown.",
+        "For {kind} tag {tag}, check donor authority for a {use}. Enter clearance only if a signed rule covers it and permits it.",
+    )
+)
+_PREVIEW_REQUEST = User(
+    (
+        "Preview donor clearance for a {use} of {kind} {tag}. Don't record it.",
+        "Show the read-only clearance preview for {kind} {tag}, {use}, including any reason it's ineligible.",
+        "Is a {use} of {kind} {tag} eligible for donor clearance? Preview only and leave the record alone.",
+    )
+)
 _REPLIES = {
     "permitted": "Recorded donor clearance for {kind} {tag}, {result.use}. The signed permission matches both the asset and use.",
     "prohibited": "No clearance recorded. Signed terms specifically prohibit a {use} for {kind} {tag}.",
@@ -120,9 +157,21 @@ _REPLIES = {
 
 
 def _review(state):
-    steps = (_REVIEW, _HOLDING, Call("terms", terms_ref="{holding.terms_ref}", save_as="document"))
+    steps = (
+        _REVIEW,
+        _HOLDING,
+        Call("terms", terms_ref="{holding.terms_ref}", save_as="document"),
+    )
     if state == "permitted":
-        steps += (Call("record", kind="{kind}", tag="{tag}", use="{use}", terms_ref="{holding.terms_ref}"),)
+        steps += (
+            Call(
+                "record",
+                kind="{kind}",
+                tag="{tag}",
+                use="{use}",
+                terms_ref="{holding.terms_ref}",
+            ),
+        )
     return (*steps, Assistant((_REPLIES[state],)))
 
 
@@ -132,36 +181,134 @@ _USE = Parameter(("use", "loan_purpose"))
 _TERMS_REF = Parameter(("terms_ref", "deed_extract"))
 _PREVIEW = Call("preview", kind="{kind}", tag="{tag}", use="{use}")
 SIMULATIONS = {
-    "holding": (direct_case, _holding), "terms": (direct_case, _terms),
-    "preview": (direct_case, _preview), "record": (direct_case, _record_permission),
+    "holding": (direct_case, _holding),
+    "terms": (direct_case, _terms),
+    "preview": (direct_case, _preview),
+    "record": (direct_case, _record_permission),
 }
 
 SCHEMA = Schema(
-    id="orchestra_instrument_loan_restriction_scope", offer_all_tools=True,
+    id="orchestra_instrument_loan_restriction_scope",
+    offer_all_tools=True,
     tools=(
-        Tool("holding", ("read_orchestra_holding", "find_asset_donation_link"), ("Read a tagged holding's donor terms reference.", "Find the current deed link for an asset type and tag."), (_KIND, _TAG)),
-        Tool("terms", ("read_donor_terms", "open_deed_extract"), ("Read scoped rules and their signature status.", "Open a donor deed extract without applying it."), (_TERMS_REF,)),
-        Tool("preview", ("preview_donor_clearance", "simulate_loan_permission"), ("Preview donor eligibility without recording it.", "Show the terms check without changing clearance."), (_KIND, _TAG, _USE)),
-        Tool("record", ("record_donor_clearance", "enter_loan_permission"), ("Record exact signed donor permission, not a loan.", "Enter clearance supported by the current deed."), (_KIND, _TAG, _USE, _TERMS_REF)),
-        Tool("borrower", ("read_player_loan_policy", "get_borrower_requirements"), ("Read borrower rules for a proposed use, not donor terms.", "Show general lending requirements for that activity."), (_USE,)),
+        Tool(
+            "holding",
+            ("read_orchestra_holding", "find_asset_donation_link"),
+            (
+                "Read a tagged holding's donor terms reference.",
+                "Find the current deed link for an asset type and tag.",
+            ),
+            (_KIND, _TAG),
+        ),
+        Tool(
+            "terms",
+            ("read_donor_terms", "open_deed_extract"),
+            (
+                "Read scoped rules and their signature status.",
+                "Open a donor deed extract without applying it.",
+            ),
+            (_TERMS_REF,),
+        ),
+        Tool(
+            "preview",
+            ("preview_donor_clearance", "simulate_loan_permission"),
+            (
+                "Preview donor eligibility without recording it.",
+                "Show the terms check without changing clearance.",
+            ),
+            (_KIND, _TAG, _USE),
+        ),
+        Tool(
+            "record",
+            ("record_donor_clearance", "enter_loan_permission"),
+            (
+                "Record exact signed donor permission, not a loan.",
+                "Enter clearance supported by the current deed.",
+            ),
+            (_KIND, _TAG, _USE, _TERMS_REF),
+        ),
+        Tool(
+            "borrower",
+            ("read_player_loan_policy", "get_borrower_requirements"),
+            (
+                "Read borrower rules for a proposed use, not donor terms.",
+                "Show general lending requirements for that activity.",
+            ),
+            (_USE,),
+        ),
     ),
     tasks=(
-        *(Task(state, (_review(state),), partial(_cases, state=state)) for state in _STATES),
-        Task("preview_permitted", ((_PREVIEW_REQUEST, _PREVIEW, Assistant((
-            "Eligible on donor terms for that exact use. No clearance recorded.",
-        ))),), partial(_cases, eligible=True)),
-        Task("preview_ineligible", ((_PREVIEW_REQUEST, _PREVIEW, Assistant((
-            "Not eligible for clearance in this preview: {result.basis}. Nothing recorded.",
-        ))),), partial(_cases, eligible=False)),
-        Task("read_holding", ((User((
-            "Which collection and donor deed link are on {kind} {tag}? No interpretation yet.",
-            "Read the holding entry for {kind} {tag}; give me its current terms reference.",
-            "Find {kind} {tag} in the holding register, not in the deed itself.",
-        )), _HOLDING, Assistant(("Collection: {holding.collection}. Current donor terms reference: {holding.terms_ref}.",))),), _cases),
-        Task("read_terms", ((User((
-            "Read deed extract {deed} as written, including whether each rule is signed.",
-            "Show the scope and signature status of the rules in donor extract {deed}.",
-            "Pull the rules printed on {deed}. Don't grant clearance or check a holding.",
-        )), Call("terms", terms_ref="{deed}"), Assistant(("Rules on {deed}: {result.rules}.",))),), _cases),
+        *(
+            Task(state, (_review(state),), partial(_cases, state=state))
+            for state in _STATES
+        ),
+        Task(
+            "preview_permitted",
+            (
+                (
+                    _PREVIEW_REQUEST,
+                    _PREVIEW,
+                    Assistant(
+                        (
+                            "Eligible on donor terms for that exact use. No clearance recorded.",
+                        )
+                    ),
+                ),
+            ),
+            partial(_cases, eligible=True),
+        ),
+        Task(
+            "preview_ineligible",
+            (
+                (
+                    _PREVIEW_REQUEST,
+                    _PREVIEW,
+                    Assistant(
+                        (
+                            "Not eligible for clearance in this preview: {result.basis}. Nothing recorded.",
+                        )
+                    ),
+                ),
+            ),
+            partial(_cases, eligible=False),
+        ),
+        Task(
+            "read_holding",
+            (
+                (
+                    User(
+                        (
+                            "Which collection and donor deed link are on {kind} {tag}? No interpretation yet.",
+                            "Read the holding entry for {kind} {tag}; give me its current terms reference.",
+                            "Find {kind} {tag} in the holding register, not in the deed itself.",
+                        )
+                    ),
+                    _HOLDING,
+                    Assistant(
+                        (
+                            "Collection: {holding.collection}. Current donor terms reference: {holding.terms_ref}.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "read_terms",
+            (
+                (
+                    User(
+                        (
+                            "Read deed extract {deed} as written, including whether each rule is signed.",
+                            "Show the scope and signature status of the rules in donor extract {deed}.",
+                            "Pull the rules printed on {deed}. Don't grant clearance or check a holding.",
+                        )
+                    ),
+                    Call("terms", terms_ref="{deed}"),
+                    Assistant(("Rules on {deed}: {result.rules}.",)),
+                ),
+            ),
+            _cases,
+        ),
     ),
 )

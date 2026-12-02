@@ -2,7 +2,16 @@
 
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 _VIEWS = {
@@ -28,7 +37,9 @@ def _fixtures():
                 # distinct evidence about which item the frame depicts.
                 depicted = rng.choice(("item", "item", "neighbor"))
                 other = "neighbor" if depicted == "item" else "item"
-                album = rng.choice((depicted, depicted, depicted, "shared", "shared", other))
+                album = rng.choice(
+                    (depicted, depicted, depicted, "shared", "shared", other)
+                )
                 copies = rng.choice((1, 1, 2, 3))
                 rows.append((code, album, copies))
                 if depicted == "item" and (complete or rng.random() < 0.6):
@@ -52,14 +63,24 @@ def _coverage(item, views):
         bound = [code for code, owner, _ in rows if owner == "item"]
         shared = sum(owner == "shared" for _, owner, _ in rows)
         repeats = sum(copies - 1 for _, owner, copies in rows if owner != "neighbor")
-        matrix.append(f"{view}: {len(bound)} confirmed, {shared} shared, {repeats} repeats")
+        matrix.append(
+            f"{view}: {len(bound)} confirmed, {shared} shared, {repeats} repeats"
+        )
         confirmed.append(f"{view}={''.join(sorted(bound)) or '-'}")
-    return {"matrix": "; ".join(matrix), "confirmed": ";".join(confirmed), "proof": proof}
+    return {
+        "matrix": "; ".join(matrix),
+        "confirmed": ";".join(confirmed),
+        "proof": proof,
+    }
 
 
 def _links(item, view):
     _, photos = _ITEMS[item]
-    labels = {"item": "this item", "neighbor": "other item", "shared": "shared, item unresolved"}
+    labels = {
+        "item": "this item",
+        "neighbor": "other item",
+        "shared": "shared, item unresolved",
+    }
     return "; ".join(f"{code}: {labels[owner]}" for code, owner, _ in photos[view])
 
 
@@ -100,8 +121,11 @@ def _verify(proof, confirmed):
 
 def _cases(rng, count):
     for item in rng.sample(tuple(_ITEMS), count):
-        yield {"item": item, "view": rng.choice(tuple(_VIEWS)),
-               "views": ", ".join(rng.sample(tuple(_VIEWS), rng.choice((2, 3))))}
+        yield {
+            "item": item,
+            "view": rng.choice(tuple(_VIEWS)),
+            "views": ", ".join(rng.sample(tuple(_VIEWS), rng.choice((2, 3)))),
+        }
 
 
 def _task(task_id, prompts, calls, reply):
@@ -111,58 +135,129 @@ def _task(task_id, prompts, calls, reply):
 _ITEM = Parameter(("item", "catalogue_item"))
 _VIEW = Parameter(("view", "camera_angle"))
 _MATRIX = Call("coverage", item="{item}", views="{views}", save_as="coverage")
-_SUMMARY = "Catalogue: {coverage.matrix}. Shared links don't count as confirmed coverage."
+_SUMMARY = (
+    "Catalogue: {coverage.matrix}. Shared links don't count as confirmed coverage."
+)
 
-SCHEMA = Schema("furniture_catalogue_photo_view_coverage_matrix", (
-    Tool("coverage", ("map_photo_coverage", "item_view_matrix"), (
-        "For requested views, count exact-item frames separately from shared links and repeats.",
-        "Build a view matrix without counting duplicate or uncertain frames as coverage.",
-    ), (_ITEM, Parameter(("views", "requested_angles")))),
-    Tool("links", ("inspect_photo_links", "read_frame_item_bindings"), (
-        "Show exact and unresolved item bindings of the album's frames for one view.",
-        "Read frame-to-item links without assuming a shared photo depicts this item.",
-    ), (_ITEM, _VIEW)),
-    Tool("copies", ("count_frame_copies", "read_upload_reuse"), (
-        "Count repeated uploads of the same frame in the view folder.",
-        "List appearances per distinct frame, including other items in this folder.",
-    ), (_ITEM, _VIEW)),
-    Tool("guide", ("define_photo_view", "catalogue_view_glossary"), (
-        "Read the framing definition for a catalogue view.",
-        "Explain a view label, not what any photo shows.",
-    ), (_VIEW,)),
-    Tool("verify", ("verify_view_bindings", "compare_contact_sheet"), (
-        "Compare confirmed frame keys with independently tagged originals using the returned proof ref.",
-        "Check exact-item view bindings against a separate contact sheet; report discrepancies.",
-    ), (Parameter(("proof", "contact_sheet_ref")), Parameter(("confirmed", "confirmed_frame_keys")))),
-), (
-    _task("report_item_view_matrix", (
-        "For item {item}, report coverage of {views}. Don't count repeated frames or unresolved shared links as coverage.",
-        "Which of {views} are documented for {item}? Separate confirmed frames, uncertain shared shots and duplicates by view.",
-        "Make a photo coverage matrix for {item} across {views}. Exact-item frames only for coverage; show shared links and repeats apart.",
-    ), (_MATRIX,), _SUMMARY),
-    _task("verify_item_view_matrix", (
-        "Map {views} for item {item}, then check the confirmed frame IDs against the independent contact sheet.",
-        "For {item}, give the {views} coverage and flag any disagreement with the separately tagged originals.",
-        "I need exact-item photo coverage for {item}: {views}. Compare confirmed bindings with the independent sheet afterward.",
-    ), (_MATRIX, Call("verify", proof="{coverage.proof}", confirmed="{coverage.confirmed}")),
-          _SUMMARY + " Contact-sheet check: {result}."),
-    _task("inspect_before_binding", (
-        "I haven't approved linking any shared {view} photos to {item}. Show me the current frame bindings.",
-        "Review the {view} photo links for {item}; distinguish this item, other items and unresolved links. No edits.",
-        "Before any relinking, tell me exactly which {view} frames are tied to {item} and which are not proven.",
-    ), (Call("links", item="{item}", view="{view}"),), "Bindings only: {result}. Nothing relinked."),
-    _task("show_upload_reuse", (
-        "How many {view} image uploads in {item}'s folder are copies of each frame? Not a coverage count.",
-        "In the {view} folder for {item}, count each frame's appearances regardless of the piece pictured.",
-        "Give me the upload reuse numbers for {item}'s {view} folder, with distinct frames apart from copies.",
-    ), (Call("copies", item="{item}", view="{view}"),), "Upload reuse: {result}."),
-    _task("identify_view_definition", (
-        "Before I sort photos for {item}, what does the catalogue mean by '{view}'? Just the framing rule.",
-        "For my {item} notes, define the '{view}' camera angle; don't assess any of the actual images.",
-        "Which framing counts as {view} for catalogue item {item}? I only need the glossary definition.",
-    ), (Call("guide", view="{view}"),), "{view}: {result}"),
-), offer_all_tools=True)
+SCHEMA = Schema(
+    "furniture_catalogue_photo_view_coverage_matrix",
+    (
+        Tool(
+            "coverage",
+            ("map_photo_coverage", "item_view_matrix"),
+            (
+                "For requested views, count exact-item frames separately from shared links and repeats.",
+                "Build a view matrix without counting duplicate or uncertain frames as coverage.",
+            ),
+            (_ITEM, Parameter(("views", "requested_angles"))),
+        ),
+        Tool(
+            "links",
+            ("inspect_photo_links", "read_frame_item_bindings"),
+            (
+                "Show exact and unresolved item bindings of the album's frames for one view.",
+                "Read frame-to-item links without assuming a shared photo depicts this item.",
+            ),
+            (_ITEM, _VIEW),
+        ),
+        Tool(
+            "copies",
+            ("count_frame_copies", "read_upload_reuse"),
+            (
+                "Count repeated uploads of the same frame in the view folder.",
+                "List appearances per distinct frame, including other items in this folder.",
+            ),
+            (_ITEM, _VIEW),
+        ),
+        Tool(
+            "guide",
+            ("define_photo_view", "catalogue_view_glossary"),
+            (
+                "Read the framing definition for a catalogue view.",
+                "Explain a view label, not what any photo shows.",
+            ),
+            (_VIEW,),
+        ),
+        Tool(
+            "verify",
+            ("verify_view_bindings", "compare_contact_sheet"),
+            (
+                "Compare confirmed frame keys with independently tagged originals using the returned proof ref.",
+                "Check exact-item view bindings against a separate contact sheet; report discrepancies.",
+            ),
+            (
+                Parameter(("proof", "contact_sheet_ref")),
+                Parameter(("confirmed", "confirmed_frame_keys")),
+            ),
+        ),
+    ),
+    (
+        _task(
+            "report_item_view_matrix",
+            (
+                "For item {item}, report coverage of {views}. Don't count repeated frames or unresolved shared links as coverage.",
+                "Which of {views} are documented for {item}? Separate confirmed frames, uncertain shared shots and duplicates by view.",
+                "Make a photo coverage matrix for {item} across {views}. Exact-item frames only for coverage; show shared links and repeats apart.",
+            ),
+            (_MATRIX,),
+            _SUMMARY,
+        ),
+        _task(
+            "verify_item_view_matrix",
+            (
+                "Map {views} for item {item}, then check the confirmed frame IDs against the independent contact sheet.",
+                "For {item}, give the {views} coverage and flag any disagreement with the separately tagged originals.",
+                "I need exact-item photo coverage for {item}: {views}. Compare confirmed bindings with the independent sheet afterward.",
+            ),
+            (
+                _MATRIX,
+                Call(
+                    "verify", proof="{coverage.proof}", confirmed="{coverage.confirmed}"
+                ),
+            ),
+            _SUMMARY + " Contact-sheet check: {result}.",
+        ),
+        _task(
+            "inspect_before_binding",
+            (
+                "I haven't approved linking any shared {view} photos to {item}. Show me the current frame bindings.",
+                "Review the {view} photo links for {item}; distinguish this item, other items and unresolved links. No edits.",
+                "Before any relinking, tell me exactly which {view} frames are tied to {item} and which are not proven.",
+            ),
+            (Call("links", item="{item}", view="{view}"),),
+            "Bindings only: {result}. Nothing relinked.",
+        ),
+        _task(
+            "show_upload_reuse",
+            (
+                "How many {view} image uploads in {item}'s folder are copies of each frame? Not a coverage count.",
+                "In the {view} folder for {item}, count each frame's appearances regardless of the piece pictured.",
+                "Give me the upload reuse numbers for {item}'s {view} folder, with distinct frames apart from copies.",
+            ),
+            (Call("copies", item="{item}", view="{view}"),),
+            "Upload reuse: {result}.",
+        ),
+        _task(
+            "identify_view_definition",
+            (
+                "Before I sort photos for {item}, what does the catalogue mean by '{view}'? Just the framing rule.",
+                "For my {item} notes, define the '{view}' camera angle; don't assess any of the actual images.",
+                "Which framing counts as {view} for catalogue item {item}? I only need the glossary definition.",
+            ),
+            (Call("guide", view="{view}"),),
+            "{view}: {result}",
+        ),
+    ),
+    offer_all_tools=True,
+)
 
-SIMULATIONS = {tool: (direct_case, resolver) for tool, resolver in (
-    ("coverage", _coverage), ("links", _links), ("copies", _copies), ("guide", _guide), ("verify", _verify),
-)}
+SIMULATIONS = {
+    tool: (direct_case, resolver)
+    for tool, resolver in (
+        ("coverage", _coverage),
+        ("links", _links),
+        ("copies", _copies),
+        ("guide", _guide),
+        ("verify", _verify),
+    )
+}

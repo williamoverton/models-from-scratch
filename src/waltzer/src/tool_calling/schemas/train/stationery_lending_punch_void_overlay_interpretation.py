@@ -3,7 +3,16 @@
 from itertools import permutations
 import random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 _GLYPHS = ("ring", "cross", "bar")
@@ -15,7 +24,10 @@ def _legends():
     rng = random.Random(45219)
     meanings = list(permutations(("header void", "line void", "decorative")))
     rng.shuffle(meanings)
-    return {edition: dict(zip(_GLYPHS, rules)) for edition, rules in zip(_EDITION_NAMES, meanings)}
+    return {
+        edition: dict(zip(_GLYPHS, rules))
+        for edition, rules in zip(_EDITION_NAMES, meanings)
+    }
 
 
 _LEGENDS = _legends()
@@ -29,10 +41,25 @@ def _loans():
         glyphs = {meaning: glyph for glyph, meaning in _LEGENDS[edition].items()}
         items = tuple(rng.sample(_ITEMS, 2))
         scope = rng.choice(("whole loan", *items, "none"))
-        memo = scope if rng.randrange(3) else rng.choice(("whole loan", *items, "none", "missing"))
-        meaning = "decorative" if scope == "none" else "header void" if scope == "whole loan" else "line void"
-        span = ("header" if scope == "whole loan" else scope if scope in items
-                else rng.choice(("header", *items, "between lines")))
+        memo = (
+            scope
+            if rng.randrange(3)
+            else rng.choice(("whole loan", *items, "none", "missing"))
+        )
+        meaning = (
+            "decorative"
+            if scope == "none"
+            else "header void"
+            if scope == "whole loan"
+            else "line void"
+        )
+        span = (
+            "header"
+            if scope == "whole loan"
+            else scope
+            if scope in items
+            else rng.choice(("header", *items, "between lines"))
+        )
         glyph = glyphs[meaning]
         # A damaged scan can disagree with the separately sampled desk memo.
         if rng.randrange(3) == 0:
@@ -77,7 +104,9 @@ def _reconcile(loan, scan):
         return {"finding": "scan not linked; retain all lines"}
     scope = _scope(_LEGENDS[edition].get(glyph), span, items)
     if scope is None:
-        return {"finding": "glyph or placement does not establish scope; retain all lines"}
+        return {
+            "finding": "glyph or placement does not establish scope; retain all lines"
+        }
     if memo == "missing":
         return {"finding": "cancellation memo missing; retain all lines"}
     if scope != memo:
@@ -106,59 +135,136 @@ _OVERLAY = Call("overlay", loan="{loan}", save_as="overlay")
 
 
 def _loan_read(tool, prompts, answer):
-    return Task(tool, ((User(prompts), Call(tool, loan="{loan}"), Assistant((answer,))),), _cases)
+    return Task(
+        tool,
+        ((User(prompts), Call(tool, loan="{loan}"), Assistant((answer,))),),
+        _cases,
+    )
 
 
 SCHEMA = Schema(
     id="stationery_lending_punch_void_overlay_interpretation",
     offer_all_tools=True,
     tools=(
-        Tool("overlay", ("inspect_void_overlay", "read_punch_card_scan"),
-             ("Read the overlay, edition and position from a loan card.",
-              "Find the scan and raw glyph placement for a loan."), (_LOAN,)),
-        Tool("legend", ("read_edition_legend", "look_up_overlay_glyph"),
-             ("Look up a glyph in one edition's legend.", "Read the scope rule for a printing and symbol."),
-             (_EDITION, _GLYPH)),
-        Tool("memo", ("read_cancellation_memo", "get_desk_void_record"),
-             ("Read the independently filed cancellation scope for a loan.",
-              "Show the desk memo, not the card overlay."), (_LOAN,)),
-        Tool("ledger", ("read_open_loan_lines", "list_register_items"),
-             ("List the currently open ledger lines.", "Read the loan's recorded items without interpreting marks."),
-             (_LOAN,)),
-        Tool("reconcile", ("check_overlay_and_memo", "verify_void_scope"),
-             ("Apply the edition legend and placement; compare the memo. Never edit.",
-              "Check an exact scan against the independent memo; flag unresolved scopes."), (_LOAN, _SCAN)),
+        Tool(
+            "overlay",
+            ("inspect_void_overlay", "read_punch_card_scan"),
+            (
+                "Read the overlay, edition and position from a loan card.",
+                "Find the scan and raw glyph placement for a loan.",
+            ),
+            (_LOAN,),
+        ),
+        Tool(
+            "legend",
+            ("read_edition_legend", "look_up_overlay_glyph"),
+            (
+                "Look up a glyph in one edition's legend.",
+                "Read the scope rule for a printing and symbol.",
+            ),
+            (_EDITION, _GLYPH),
+        ),
+        Tool(
+            "memo",
+            ("read_cancellation_memo", "get_desk_void_record"),
+            (
+                "Read the independently filed cancellation scope for a loan.",
+                "Show the desk memo, not the card overlay.",
+            ),
+            (_LOAN,),
+        ),
+        Tool(
+            "ledger",
+            ("read_open_loan_lines", "list_register_items"),
+            (
+                "List the currently open ledger lines.",
+                "Read the loan's recorded items without interpreting marks.",
+            ),
+            (_LOAN,),
+        ),
+        Tool(
+            "reconcile",
+            ("check_overlay_and_memo", "verify_void_scope"),
+            (
+                "Apply the edition legend and placement; compare the memo. Never edit.",
+                "Check an exact scan against the independent memo; flag unresolved scopes.",
+            ),
+            (_LOAN, _SCAN),
+        ),
     ),
     tasks=(
-        _loan_read("overlay", (
-            "What is physically overprinted on loan card {loan}, and where does it land?",
-            "Show me the scan reference, printing and glyph placement for {loan}.",
-            "Read the raw overlay on {loan} without interpreting the void.",
-        ), "Scan {result.scan}, {result.edition} edition: {result.glyph} over {result.over}."),
-        Task("legend", ((User((
-            "In the {edition} card edition, what does the {glyph} overlay mean by the legend?",
-            "Look up {glyph} in the {edition} printing's key, not on any specific loan.",
-            "What scope rule does the {edition} legend give for {glyph}?",
-        )), Call("legend", edition="{edition}", glyph="{glyph}"), Assistant(("Legend: {result.meaning}.",))),), _cases),
-        _loan_read("memo", (
-            "What cancellation scope is in the desk memo for loan {loan}? Don't infer from the mark.",
-            "Read the separately filed memo for {loan}; what does it say was voided?",
-            "For {loan}, give me only the memo's void scope, if recorded.",
-        ), "Desk memo void scope: {result.void}."),
-        _loan_read("ledger", (
-            "Which lines are open as recorded for loan {loan}? Don't interpret overprints.",
-            "List the items still on the ledger for {loan}, before any void review.",
-            "Show me the current register entries for {loan}, not a corrected view.",
-        ), "Ledger still lists: {result.open_items}."),
-        Task("reconcile", ((User((
-            "Check which lines on {loan} are verifiably void. Use its overlay and the memo; retain anything unresolved.",
-            "For {loan}, reconcile the scan with the desk memo under the right edition. Report only.",
-            "Does the overlay for {loan} establish any voids once checked against the separate memo? Don't change records.",
-        )), _OVERLAY, Call("reconcile", loan="{loan}", scan="{overlay.scan}"),
-            Assistant(("{result.finding}.",))),), _cases),
+        _loan_read(
+            "overlay",
+            (
+                "What is physically overprinted on loan card {loan}, and where does it land?",
+                "Show me the scan reference, printing and glyph placement for {loan}.",
+                "Read the raw overlay on {loan} without interpreting the void.",
+            ),
+            "Scan {result.scan}, {result.edition} edition: {result.glyph} over {result.over}.",
+        ),
+        Task(
+            "legend",
+            (
+                (
+                    User(
+                        (
+                            "In the {edition} card edition, what does the {glyph} overlay mean by the legend?",
+                            "Look up {glyph} in the {edition} printing's key, not on any specific loan.",
+                            "What scope rule does the {edition} legend give for {glyph}?",
+                        )
+                    ),
+                    Call("legend", edition="{edition}", glyph="{glyph}"),
+                    Assistant(("Legend: {result.meaning}.",)),
+                ),
+            ),
+            _cases,
+        ),
+        _loan_read(
+            "memo",
+            (
+                "What cancellation scope is in the desk memo for loan {loan}? Don't infer from the mark.",
+                "Read the separately filed memo for {loan}; what does it say was voided?",
+                "For {loan}, give me only the memo's void scope, if recorded.",
+            ),
+            "Desk memo void scope: {result.void}.",
+        ),
+        _loan_read(
+            "ledger",
+            (
+                "Which lines are open as recorded for loan {loan}? Don't interpret overprints.",
+                "List the items still on the ledger for {loan}, before any void review.",
+                "Show me the current register entries for {loan}, not a corrected view.",
+            ),
+            "Ledger still lists: {result.open_items}.",
+        ),
+        Task(
+            "reconcile",
+            (
+                (
+                    User(
+                        (
+                            "Check which lines on {loan} are verifiably void. Use its overlay and the memo; retain anything unresolved.",
+                            "For {loan}, reconcile the scan with the desk memo under the right edition. Report only.",
+                            "Does the overlay for {loan} establish any voids once checked against the separate memo? Don't change records.",
+                        )
+                    ),
+                    _OVERLAY,
+                    Call("reconcile", loan="{loan}", scan="{overlay.scan}"),
+                    Assistant(("{result.finding}.",)),
+                ),
+            ),
+            _cases,
+        ),
     ),
 )
 
-SIMULATIONS = {tool: (direct_case, resolve) for tool, resolve in (
-    ("overlay", _overlay), ("legend", _legend), ("memo", _memo), ("ledger", _ledger), ("reconcile", _reconcile),
-)}
+SIMULATIONS = {
+    tool: (direct_case, resolve)
+    for tool, resolve in (
+        ("overlay", _overlay),
+        ("legend", _legend),
+        ("memo", _memo),
+        ("ledger", _ledger),
+        ("reconcile", _reconcile),
+    )
+}

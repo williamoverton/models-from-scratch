@@ -2,7 +2,16 @@
 
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 def _mounts():
@@ -21,9 +30,9 @@ def _mounts():
             (core[2][0], end + rng.randrange(4)),
         )
         sites = rng.sample([*range(start - 5, start), *range(end + 1, end + 6)], 3)
-        if rng.random() < .76:
+        if rng.random() < 0.76:
             sites.append(rng.choice((start, start, end, rng.randint(start, end))))
-            if rng.random() < .5:
+            if rng.random() < 0.5:
                 sites.append(rng.randint(start, end))
         # The signed panel check sheets are maintained separately from the plan.
         checked = (
@@ -54,7 +63,9 @@ def _limits(mount):
     text = []
     for panel, (lo, hi), (p, q) in zip("ABC", core, outer):
         band = f"[{lo},{hi}]"
-        text.append(f"{panel}: {band}" + (f", possibly [{p},{q}]" if (p, q) != (lo, hi) else ""))
+        text.append(
+            f"{panel}: {band}" + (f", possibly [{p},{q}]" if (p, q) != (lo, hi) else "")
+        )
     return {"regions": "; ".join(text)}
 
 
@@ -70,8 +81,16 @@ def _split(mount):
 def _intersect(mount):
     sure, uncertain, outside = _split(mount)
     if not sure:
-        return {"lowest": "none", "uncertain": _list(uncertain), "outside": _list(outside)}
-    result = {"lowest": sure[0], "uncertain": _list(uncertain), "outside": _list(outside)}
+        return {
+            "lowest": "none",
+            "uncertain": _list(uncertain),
+            "outside": _list(outside),
+        }
+    result = {
+        "lowest": sure[0],
+        "uncertain": _list(uncertain),
+        "outside": _list(outside),
+    }
     if sure[1:]:
         result["other_allowed"] = _list(sure[1:])
     return result
@@ -82,8 +101,14 @@ def _check(mount, x):
         return {"match": "no", "status": "blocked"}
     coordinate = int(x)
     _, _, _, checked = MOUNTS[mount]
-    missing = [panel for panel, (lo, hi) in zip("ABC", checked) if not lo <= coordinate <= hi]
-    return {"match": "no", "not_confirmed": _list(missing)} if missing else {"match": "yes"}
+    missing = [
+        panel for panel, (lo, hi) in zip("ABC", checked) if not lo <= coordinate <= hi
+    ]
+    return (
+        {"match": "no", "not_confirmed": _list(missing)}
+        if missing
+        else {"match": "yes"}
+    )
 
 
 def _guide(mount, x):
@@ -116,61 +141,171 @@ MOUNT = Parameter(("mount", "panel_set"))
 X = Parameter(("x", "split_mm"))
 FIT = Call("fit", mount="{mount}", save_as="fit")
 CHECK = Call("check", mount="{mount}", x="{fit.lowest}", save_as="check")
-GUIDE = User((
-    "For mount {mount}, take the lowest candidate split definitely permitted on every panel. Draw a digital guide only if the independent signed sheets confirm that point. No cutting.",
-    "On {mount}, choose the smallest candidate mm mark inside all confirmed seam regions. If the separate panel check agrees, make a digital guide only; no physical work.",
-    "Find the first (lowest mm) definitely allowed split for {mount}. Only preview a guide if the signed check sheets confirm that position on all panels; don't touch the mount.",
-))
+GUIDE = User(
+    (
+        "For mount {mount}, take the lowest candidate split definitely permitted on every panel. Draw a digital guide only if the independent signed sheets confirm that point. No cutting.",
+        "On {mount}, choose the smallest candidate mm mark inside all confirmed seam regions. If the separate panel check agrees, make a digital guide only; no physical work.",
+        "Find the first (lowest mm) definitely allowed split for {mount}. Only preview a guide if the signed check sheets confirm that position on all panels; don't touch the mount.",
+    )
+)
 
 SCHEMA = Schema(
     id="collage_exhibition_multi_panel_seam_permission",
     tools=(
-        Tool("cuts", ("read_split_marks", "seam_candidate_positions"), (
-            "Read candidate split marks in mm on the common ruler.", "List candidate coordinates, without filtering by consent.",
-        ), (MOUNT,)),
-        Tool("limits", ("read_panel_seam_regions", "seam_consent_bands"), (
-            "Read closed certain and possible intervals for every panel.", "Show documented permission windows, including uncertain extensions and inclusive edges.",
-        ), (MOUNT,)),
-        Tool("fit", ("intersect_split_permissions", "classify_seam_positions"), (
-            "Classify candidate marks against all closed seam bands, giving the lowest definite one.", "Find the lowest certain candidate and distinguish possible-only and excluded marks.",
-        ), (MOUNT,)),
-        Tool("check", ("read_signed_split_check", "confirm_split_coordinate"), (
-            "Check one coordinate against independent signed panel sheets.", "Report whether every panel’s separate check sheet confirms x.",
-        ), (MOUNT, X)),
-        Tool("guide", ("render_digital_split_guide", "preview_seam_position"), (
-            "Draw a digital guide for the verified split; do not cut.", "Preview the confirmed position on-screen only.",
-        ), (MOUNT, X)),
+        Tool(
+            "cuts",
+            ("read_split_marks", "seam_candidate_positions"),
+            (
+                "Read candidate split marks in mm on the common ruler.",
+                "List candidate coordinates, without filtering by consent.",
+            ),
+            (MOUNT,),
+        ),
+        Tool(
+            "limits",
+            ("read_panel_seam_regions", "seam_consent_bands"),
+            (
+                "Read closed certain and possible intervals for every panel.",
+                "Show documented permission windows, including uncertain extensions and inclusive edges.",
+            ),
+            (MOUNT,),
+        ),
+        Tool(
+            "fit",
+            ("intersect_split_permissions", "classify_seam_positions"),
+            (
+                "Classify candidate marks against all closed seam bands, giving the lowest definite one.",
+                "Find the lowest certain candidate and distinguish possible-only and excluded marks.",
+            ),
+            (MOUNT,),
+        ),
+        Tool(
+            "check",
+            ("read_signed_split_check", "confirm_split_coordinate"),
+            (
+                "Check one coordinate against independent signed panel sheets.",
+                "Report whether every panel’s separate check sheet confirms x.",
+            ),
+            (MOUNT, X),
+        ),
+        Tool(
+            "guide",
+            ("render_digital_split_guide", "preview_seam_position"),
+            (
+                "Draw a digital guide for the verified split; do not cut.",
+                "Preview the confirmed position on-screen only.",
+            ),
+            (MOUNT, X),
+        ),
     ),
     tasks=(
-        Task("marks", ((User((
-            "Which split marks were proposed for {mount}? Don't filter them yet.",
-            "List the candidate mm positions for {mount} without checking consent.",
-            "Read just the proposed split coordinates on mount {mount}.",
-        )), Call("cuts", mount="{mount}"), Assistant(("Candidate marks in mm: {result.cuts}.",))),), _cases),
-        Task("limits", ((User((
-            "Read the allowed seam intervals on each panel of {mount}, including uncertain edges.",
-            "I need the documented ranges for {mount}, not the candidate marks. Include possible extensions.",
-            "What are the definite and possible seam bands for mount {mount}? No guide.",
-        )), Call("limits", mount="{mount}"), Assistant(("All endpoints inclusive, in mm: {result.regions}.",))),), _cases),
-        Task("lowest_on_paper", ((User((
-            "For mount {mount}, give the lowest definitely allowed candidate and the uncertain and excluded marks. Paper check only.",
-            "Use every recorded panel band on {mount}: smallest sure split, possible-only candidates and excluded candidates, please. No digital guide.",
-            "Classify {mount}'s marks against all the filed inclusive intervals. Tell me the lowest definite mark, the uncertain marks and the ones outside.",
-        )), FIT, Assistant(("In mm, lowest definite: {fit.lowest}; possible only: {fit.uncertain}; excluded: {fit.outside}.",))),), _cases),
-        Task("draw_confirmed", ((GUIDE, FIT, CHECK, Call("guide", mount="{mount}", x="{fit.lowest}"),
-            Assistant(("{result.status}.",)),
-        ),), _classified("yes")),
-        Task("hold_disagreement", ((GUIDE, FIT, CHECK, Assistant((
-            "No guide. The plan permits {fit.lowest} mm, but the signed sheet does not confirm it for panel(s) {check.not_confirmed}.",
-        ))),), _classified("no")),
-        Task("hold_uncertain", ((GUIDE, FIT, Assistant((
-            "No guide. No candidate is definitely allowed on every panel. Possible-only marks in mm: {fit.uncertain}.",
-        ))),), _classified("none")),
+        Task(
+            "marks",
+            (
+                (
+                    User(
+                        (
+                            "Which split marks were proposed for {mount}? Don't filter them yet.",
+                            "List the candidate mm positions for {mount} without checking consent.",
+                            "Read just the proposed split coordinates on mount {mount}.",
+                        )
+                    ),
+                    Call("cuts", mount="{mount}"),
+                    Assistant(("Candidate marks in mm: {result.cuts}.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "limits",
+            (
+                (
+                    User(
+                        (
+                            "Read the allowed seam intervals on each panel of {mount}, including uncertain edges.",
+                            "I need the documented ranges for {mount}, not the candidate marks. Include possible extensions.",
+                            "What are the definite and possible seam bands for mount {mount}? No guide.",
+                        )
+                    ),
+                    Call("limits", mount="{mount}"),
+                    Assistant(("All endpoints inclusive, in mm: {result.regions}.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "lowest_on_paper",
+            (
+                (
+                    User(
+                        (
+                            "For mount {mount}, give the lowest definitely allowed candidate and the uncertain and excluded marks. Paper check only.",
+                            "Use every recorded panel band on {mount}: smallest sure split, possible-only candidates and excluded candidates, please. No digital guide.",
+                            "Classify {mount}'s marks against all the filed inclusive intervals. Tell me the lowest definite mark, the uncertain marks and the ones outside.",
+                        )
+                    ),
+                    FIT,
+                    Assistant(
+                        (
+                            "In mm, lowest definite: {fit.lowest}; possible only: {fit.uncertain}; excluded: {fit.outside}.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "draw_confirmed",
+            (
+                (
+                    GUIDE,
+                    FIT,
+                    CHECK,
+                    Call("guide", mount="{mount}", x="{fit.lowest}"),
+                    Assistant(("{result.status}.",)),
+                ),
+            ),
+            _classified("yes"),
+        ),
+        Task(
+            "hold_disagreement",
+            (
+                (
+                    GUIDE,
+                    FIT,
+                    CHECK,
+                    Assistant(
+                        (
+                            "No guide. The plan permits {fit.lowest} mm, but the signed sheet does not confirm it for panel(s) {check.not_confirmed}.",
+                        )
+                    ),
+                ),
+            ),
+            _classified("no"),
+        ),
+        Task(
+            "hold_uncertain",
+            (
+                (
+                    GUIDE,
+                    FIT,
+                    Assistant(
+                        (
+                            "No guide. No candidate is definitely allowed on every panel. Possible-only marks in mm: {fit.uncertain}.",
+                        )
+                    ),
+                ),
+            ),
+            _classified("none"),
+        ),
     ),
     offer_all_tools=True,
 )
 
 SIMULATIONS = {
-    "cuts": (direct_case, _cuts), "limits": (direct_case, _limits), "fit": (direct_case, _intersect),
-    "check": (direct_case, _check), "guide": (direct_case, _guide),
+    "cuts": (direct_case, _cuts),
+    "limits": (direct_case, _limits),
+    "fit": (direct_case, _intersect),
+    "check": (direct_case, _check),
+    "guide": (direct_case, _guide),
 }

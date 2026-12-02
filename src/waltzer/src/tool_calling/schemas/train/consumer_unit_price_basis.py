@@ -2,7 +2,16 @@ from fractions import Fraction
 from random import Random
 from typing import NamedTuple
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 class _ShelfPair(NamedTuple):
@@ -45,7 +54,9 @@ def _inventory():
         rate_b = _rounded(Fraction(100 * q, label_b))
         if rng.randrange(3) == 0:
             rate_a += rng.choice((-2, 1, 4))
-        stock[str(ref)] = _ShelfPair(gross, net, f"100{small}", f"{rate_a}/{rate_b}", measured)
+        stock[str(ref)] = _ShelfPair(
+            gross, net, f"100{small}", f"{rate_a}/{rate_b}", measured
+        )
     return stock
 
 
@@ -59,7 +70,9 @@ def _shelf(pair):
 
 def _net(pair):
     net = STOCK[pair].net
-    return {"offers": net} if net is not None else {"issue": "one net size not recorded"}
+    return (
+        {"offers": net} if net is not None else {"issue": "one net size not recorded"}
+    )
 
 
 def _label(pair):
@@ -69,9 +82,16 @@ def _label(pair):
 
 def _rate(offer):
     cents, quantity = offer.split(" ", 1)[1].split("/")
-    for unit, scale, common in (("kg", 1000, "g"), ("g", 1, "g"), ("mL", 1, "mL"), ("L", 1000, "mL")):
+    for unit, scale, common in (
+        ("kg", 1000, "g"),
+        ("g", 1, "g"),
+        ("mL", 1, "mL"),
+        ("L", 1000, "mL"),
+    ):
         if quantity.endswith(unit):
-            return Fraction(100 * int(cents), scale * Fraction(quantity[:-len(unit)])), common
+            return Fraction(
+                100 * int(cents), scale * Fraction(quantity[: -len(unit)])
+            ), common
     raise ValueError(f"unsupported unit in {quantity}")
 
 
@@ -80,9 +100,12 @@ def _compare(offers):
     if unit != other:
         return {"issue": "unlike dimensions"}
     cents_a, cents_b = _rounded(a), _rounded(b)
-    return {"unit": f"100{unit}", "cents_A_B": f"{cents_a}/{cents_b}",
-            "exact": "tie" if a == b else f"{'A' if a < b else 'B'} is cheaper",
-            "display": "tie" if cents_a == cents_b else "different"}
+    return {
+        "unit": f"100{unit}",
+        "cents_A_B": f"{cents_a}/{cents_b}",
+        "exact": "tie" if a == b else f"{'A' if a < b else 'B'} is cheaper",
+        "display": "tie" if cents_a == cents_b else "different",
+    }
 
 
 def _verify(calculated, printed):
@@ -111,8 +134,13 @@ def _precision_cases(rng, count):
         if row.net is None:
             continue
         comparison = _compare(row.net)
-        kind = ("exact" if comparison["exact"] == "tie" else
-                "rounded" if comparison["display"] == "tie" else "different")
+        kind = (
+            "exact"
+            if comparison["exact"] == "tie"
+            else "rounded"
+            if comparison["display"] == "tie"
+            else "different"
+        )
         kinds[kind].append({"offers": row.net, "basis": row.basis})
     groups = list(kinds.values())
     rng.shuffle(groups)
@@ -121,7 +149,9 @@ def _precision_cases(rng, count):
 
 
 def _net_cases(available):
-    pairs = tuple(ref for ref, row in STOCK.items() if (row.net is not None) == available)
+    pairs = tuple(
+        ref for ref, row in STOCK.items() if (row.net is not None) == available
+    )
 
     def cases(rng, count):
         while count:
@@ -134,54 +164,191 @@ def _net_cases(available):
 
 
 PAIR = Parameter(("pair", "offer_pair"))
-NET_REQUEST = User(("Compare the net contents for shelf pair {pair}, not what the packages weigh.",
-                    "Which is better value in pair {pair} using usable contents? Don't use the gross sizes.",
-                    "Check pair {pair} on a net basis. If the sizes aren't recorded, tell me instead of guessing."))
-COMPARE_REPLY = Assistant(("{result.cents_A_B} cents per {result.unit} (A/B). Exact result: {result.exact}; rounded rates: {result.display}.",
-                           "At {result.unit}, A/B rounds to {result.cents_A_B} cents. Rounded: {result.display}. Unrounded: {result.exact}."))
+NET_REQUEST = User(
+    (
+        "Compare the net contents for shelf pair {pair}, not what the packages weigh.",
+        "Which is better value in pair {pair} using usable contents? Don't use the gross sizes.",
+        "Check pair {pair} on a net basis. If the sizes aren't recorded, tell me instead of guessing.",
+    )
+)
+COMPARE_REPLY = Assistant(
+    (
+        "{result.cents_A_B} cents per {result.unit} (A/B). Exact result: {result.exact}; rounded rates: {result.display}.",
+        "At {result.unit}, A/B rounds to {result.cents_A_B} cents. Rounded: {result.display}. Unrounded: {result.exact}.",
+    )
+)
 SCHEMA = Schema(
     id="consumer_unit_price_basis",
     offer_all_tools=True,
     tools=(
-        Tool("shelf", ("read_pack_sizes", "package_offer_ticket"),
-             ("Read package-inclusive quantities and prices.", "Get shelf prices with gross package sizes."), (PAIR,)),
-        Tool("net", ("read_net_contents", "net_offer_details"),
-             ("Read prices and verified net contents.", "Get usable quantities, excluding packaging."), (PAIR,)),
-        Tool("label", ("read_unit_label", "posted_unit_rates"),
-             ("Read printed rates in cents per common unit, A/B.", "Fetch the observed shelf unit-price label."), (PAIR,)),
-        Tool("compare", ("compare_common_units", "price_basis_math"),
-             ("Compare A/B offers (cents/size); separate rounded and exact ties.",
-              "Normalize A/B prices by quantity; report rates and exact ranking."),
-             (Parameter(("offers", "priced_sizes")),)),
-        Tool("verify", ("check_label_rates", "reconcile_unit_cents"),
-             ("Compare calculated and printed A/B rates on the same basis.", "Check posted rates against normalized arithmetic."),
-             (Parameter(("calculated", "computed_AB")), Parameter(("printed", "posted_AB")))),
+        Tool(
+            "shelf",
+            ("read_pack_sizes", "package_offer_ticket"),
+            (
+                "Read package-inclusive quantities and prices.",
+                "Get shelf prices with gross package sizes.",
+            ),
+            (PAIR,),
+        ),
+        Tool(
+            "net",
+            ("read_net_contents", "net_offer_details"),
+            (
+                "Read prices and verified net contents.",
+                "Get usable quantities, excluding packaging.",
+            ),
+            (PAIR,),
+        ),
+        Tool(
+            "label",
+            ("read_unit_label", "posted_unit_rates"),
+            (
+                "Read printed rates in cents per common unit, A/B.",
+                "Fetch the observed shelf unit-price label.",
+            ),
+            (PAIR,),
+        ),
+        Tool(
+            "compare",
+            ("compare_common_units", "price_basis_math"),
+            (
+                "Compare A/B offers (cents/size); separate rounded and exact ties.",
+                "Normalize A/B prices by quantity; report rates and exact ranking.",
+            ),
+            (Parameter(("offers", "priced_sizes")),),
+        ),
+        Tool(
+            "verify",
+            ("check_label_rates", "reconcile_unit_cents"),
+            (
+                "Compare calculated and printed A/B rates on the same basis.",
+                "Check posted rates against normalized arithmetic.",
+            ),
+            (
+                Parameter(("calculated", "computed_AB")),
+                Parameter(("printed", "posted_AB")),
+            ),
+        ),
     ),
     tasks=(
-        Task("net_compare", ((NET_REQUEST, Call("net", save_as="net", pair="{pair}"),
-                              Call("compare", offers="{net.offers}"), COMPARE_REPLY),), _net_cases(True)),
-        Task("net_unavailable", ((NET_REQUEST, Call("net", pair="{pair}"),
-                                  Assistant(("I can't compare by net contents: {result.issue}. Please supply the missing net size.",
-                                             "The net lookup says {result.issue}. I won't substitute package size."))),), _net_cases(False)),
-        Task("package_only", ((User(("Read package-inclusive sizes and prices for shelf pair {pair}; no comparison.",
-                                     "I just need pair {pair}'s gross sizes and prices as listed.",
-                                     "Transcribe the pack sizes including packaging and their prices for {pair}.")),
-                               Call("shelf", pair="{pair}"), Assistant(("Shelf prices in cents with gross sizes: {result.package}.",))),), _cases),
-        Task("compare_at_precision", ((User(("{offers}. Prices are cents. Compare per {basis}; break any display tie using exact rates.",
-                                             "Given {offers}, cents per shown size, do the rates round alike per {basis}? Which is cheaper exactly?",
-                                             "Normalize {offers} to cents per {basis} and distinguish an exact tie from a rounded one.")),
-                                       Call("compare", offers="{offers}"), COMPARE_REPLY),), _precision_cases),
-        Task("label_only", ((User(("What rates are actually printed for shelf pair {pair}? No recalculation.",
-                                   "Read the unit-price labels for {pair}, even if they might be wrong.",
-                                   "For {pair}, give me the posted common-unit rates, not your own estimate.")),
-                             Call("label", pair="{pair}"), Assistant(("The labels show {result.cents_A_B} cents per {result.unit} (A/B).",))),), _cases),
-        Task("audit_label", ((User(("Check the posted rates for pair {pair} against my measurements: {offers} (prices in cents).",
-                                    "For {pair}, verify the shelf labels against these measured amounts: {offers} (cents/size).",
-                                    "My own readings are {offers}, with cents as prices. Do they support the printed rates for {pair}?")),
-                              Call("label", save_as="label", pair="{pair}"), Call("compare", save_as="math", offers="{offers}"),
-                              Call("verify", calculated="{math.cents_A_B}", printed="{label.cents_A_B}"),
-                              Assistant(("The {math.unit} rates {result.verdict}: calculated {math.cents_A_B}, printed {label.cents_A_B} cents (A/B).",))),), _audit_cases),
+        Task(
+            "net_compare",
+            (
+                (
+                    NET_REQUEST,
+                    Call("net", save_as="net", pair="{pair}"),
+                    Call("compare", offers="{net.offers}"),
+                    COMPARE_REPLY,
+                ),
+            ),
+            _net_cases(True),
+        ),
+        Task(
+            "net_unavailable",
+            (
+                (
+                    NET_REQUEST,
+                    Call("net", pair="{pair}"),
+                    Assistant(
+                        (
+                            "I can't compare by net contents: {result.issue}. Please supply the missing net size.",
+                            "The net lookup says {result.issue}. I won't substitute package size.",
+                        )
+                    ),
+                ),
+            ),
+            _net_cases(False),
+        ),
+        Task(
+            "package_only",
+            (
+                (
+                    User(
+                        (
+                            "Read package-inclusive sizes and prices for shelf pair {pair}; no comparison.",
+                            "I just need pair {pair}'s gross sizes and prices as listed.",
+                            "Transcribe the pack sizes including packaging and their prices for {pair}.",
+                        )
+                    ),
+                    Call("shelf", pair="{pair}"),
+                    Assistant(
+                        ("Shelf prices in cents with gross sizes: {result.package}.",)
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "compare_at_precision",
+            (
+                (
+                    User(
+                        (
+                            "{offers}. Prices are cents. Compare per {basis}; break any display tie using exact rates.",
+                            "Given {offers}, cents per shown size, do the rates round alike per {basis}? Which is cheaper exactly?",
+                            "Normalize {offers} to cents per {basis} and distinguish an exact tie from a rounded one.",
+                        )
+                    ),
+                    Call("compare", offers="{offers}"),
+                    COMPARE_REPLY,
+                ),
+            ),
+            _precision_cases,
+        ),
+        Task(
+            "label_only",
+            (
+                (
+                    User(
+                        (
+                            "What rates are actually printed for shelf pair {pair}? No recalculation.",
+                            "Read the unit-price labels for {pair}, even if they might be wrong.",
+                            "For {pair}, give me the posted common-unit rates, not your own estimate.",
+                        )
+                    ),
+                    Call("label", pair="{pair}"),
+                    Assistant(
+                        (
+                            "The labels show {result.cents_A_B} cents per {result.unit} (A/B).",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "audit_label",
+            (
+                (
+                    User(
+                        (
+                            "Check the posted rates for pair {pair} against my measurements: {offers} (prices in cents).",
+                            "For {pair}, verify the shelf labels against these measured amounts: {offers} (cents/size).",
+                            "My own readings are {offers}, with cents as prices. Do they support the printed rates for {pair}?",
+                        )
+                    ),
+                    Call("label", save_as="label", pair="{pair}"),
+                    Call("compare", save_as="math", offers="{offers}"),
+                    Call(
+                        "verify",
+                        calculated="{math.cents_A_B}",
+                        printed="{label.cents_A_B}",
+                    ),
+                    Assistant(
+                        (
+                            "The {math.unit} rates {result.verdict}: calculated {math.cents_A_B}, printed {label.cents_A_B} cents (A/B).",
+                        )
+                    ),
+                ),
+            ),
+            _audit_cases,
+        ),
     ),
 )
-SIMULATIONS = {"shelf": (direct_case, _shelf), "net": (direct_case, _net),
-               "label": (direct_case, _label), "compare": (direct_case, _compare), "verify": (direct_case, _verify)}
+SIMULATIONS = {
+    "shelf": (direct_case, _shelf),
+    "net": (direct_case, _net),
+    "label": (direct_case, _label),
+    "compare": (direct_case, _compare),
+    "verify": (direct_case, _verify),
+}

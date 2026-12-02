@@ -4,13 +4,25 @@ from dataclasses import dataclass
 from functools import partial
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 _LINES = (
-    "We used the blue cup to measure rain.", "The path ended at a pear tree.",
-    "The first kite snagged on the chimney.", "We kept the chalk in a biscuit tin.",
-    "The shed door stuck every winter.", "The dog slept under the ticket booth.",
+    "We used the blue cup to measure rain.",
+    "The path ended at a pear tree.",
+    "The first kite snagged on the chimney.",
+    "We kept the chalk in a biscuit tin.",
+    "The shed door stuck every winter.",
+    "The dog slept under the ticket booth.",
 )
 _CHANNELS = ("exhibit", "web", "newsletter")
 _CREDIT = ("named", "anonymous")
@@ -46,13 +58,30 @@ def _records():
         if issue == 1:
             scope = f"{cut}–{cut + length - 1}s"
         elif issue == 2:
-            other_channel = rng.choice(tuple(value for value in _CHANNELS if value != channel))
+            other_channel = rng.choice(
+                tuple(value for value in _CHANNELS if value != channel)
+            )
         elif issue == 3:
-            other_credit = rng.choice(tuple(value for value in _CREDIT if value != credit))
+            other_credit = rng.choice(
+                tuple(value for value in _CREDIT if value != credit)
+            )
         elif issue == 4:
             listed = f"{a}, {c}"
-        yield excerpt, _Excerpt(cue, span, f"{a}, {b}", channel, credit, listed,
-                                scope, other_channel, other_credit, rng.choice(_LINES) if not issue else "")
+        yield (
+            excerpt,
+            _Excerpt(
+                cue,
+                span,
+                f"{a}, {b}",
+                channel,
+                credit,
+                listed,
+                scope,
+                other_channel,
+                other_credit,
+                rng.choice(_LINES) if not issue else "",
+            ),
+        )
 
 
 _EXCERPTS = dict(_records())
@@ -70,13 +99,19 @@ def _speakers(cue):
 
 def _grants(excerpt):
     record = _EXCERPTS[excerpt]
-    return {"signers": record.grant_speakers, "span": record.grant_span,
-            "first": f"{record.channel}/{record.credit}",
-            "second": f"{record.other_channel}/{record.other_credit}"}
+    return {
+        "signers": record.grant_speakers,
+        "span": record.grant_span,
+        "first": f"{record.channel}/{record.credit}",
+        "second": f"{record.other_channel}/{record.other_credit}",
+    }
 
 
 def _publication_rules(channel):
-    return {"channel": channel, "requirements": "Exact span; all cue speakers must allow the channel and credit style."}
+    return {
+        "channel": channel,
+        "requirements": "Exact span; all cue speakers must allow the channel and credit style.",
+    }
 
 
 def _block(record, span, channel, credit):
@@ -101,13 +136,21 @@ def _preview(excerpt, span, channel, credit):
 
 def _cases(rng, count, *, branch=None):
     eligible = tuple(
-        excerpt for excerpt, record in _EXCERPTS.items()
-        if branch is None or (_block(record, record.span, record.channel, record.credit) or "clear") == branch
+        excerpt
+        for excerpt, record in _EXCERPTS.items()
+        if branch is None
+        or (_block(record, record.span, record.channel, record.credit) or "clear")
+        == branch
     )
     for excerpt in rng.sample(eligible, count):
         record = _EXCERPTS[excerpt]
-        yield {"excerpt": excerpt, "cue": record.cue, "span": record.span,
-               "channel": record.channel, "credit": record.credit}
+        yield {
+            "excerpt": excerpt,
+            "cue": record.cue,
+            "span": record.span,
+            "channel": record.channel,
+            "credit": record.credit,
+        }
 
 
 EXCERPT = Parameter(("excerpt", "clip_ref"))
@@ -118,11 +161,13 @@ CREDIT = Parameter(("credit", "credit_style"))
 INDEX = Call("index", excerpt="{excerpt}", save_as="cut")
 SPEAKERS = Call("speakers", cue="{cut.cue}", save_as="roster")
 GRANTS = Call("grants", excerpt="{excerpt}", save_as="rights")
-REVIEW = User((
-    "Preview only the exact {span} of {excerpt} for {channel}, with {credit} credit, if every cue speaker permits it.",
-    "For {channel} with {credit} credit, show {excerpt} at {span} only if everyone's release covers that exact cut.",
-    "May I see {excerpt}, {span}, as a {channel} preview with {credit} credit? Check all cue speakers and withhold on any mismatch.",
-))
+REVIEW = User(
+    (
+        "Preview only the exact {span} of {excerpt} for {channel}, with {credit} credit, if every cue speaker permits it.",
+        "For {channel} with {credit} credit, show {excerpt} at {span} only if everyone's release covers that exact cut.",
+        "May I see {excerpt}, {span}, as a {channel} preview with {credit} credit? Check all cue speakers and withhold on any mismatch.",
+    )
+)
 _REPLIES = {
     "narrower_grant": "No preview: the cue cut is {cut.span}, but the releases cover only {rights.span}.",
     "missing_speaker": "No preview: the cue lists {roster.speakers}; the releases are signed by {rights.signers}.",
@@ -135,45 +180,161 @@ def _review(branch):
     steps = (REVIEW, INDEX, SPEAKERS, GRANTS)
     if branch in _REPLIES:
         return (*steps, Assistant((_REPLIES[branch],)))
-    return (*steps, Call("preview", excerpt="{excerpt}", span="{cut.span}", channel="{channel}", credit="{credit}"),
-            Assistant(("Authorized {channel} preview, {cut.span} (credit: {result.credit}): “{result.fragment}”",)))
+    return (
+        *steps,
+        Call(
+            "preview",
+            excerpt="{excerpt}",
+            span="{cut.span}",
+            channel="{channel}",
+            credit="{credit}",
+        ),
+        Assistant(
+            (
+                "Authorized {channel} preview, {cut.span} (credit: {result.credit}): “{result.fragment}”",
+            )
+        ),
+    )
 
 
 SIMULATIONS = {
-    "index": (direct_case, _index), "speakers": (direct_case, _speakers), "grants": (direct_case, _grants),
-    "rules": (direct_case, _publication_rules), "preview": (direct_case, _preview),
+    "index": (direct_case, _index),
+    "speakers": (direct_case, _speakers),
+    "grants": (direct_case, _grants),
+    "rules": (direct_case, _publication_rules),
+    "preview": (direct_case, _preview),
 }
 
 SCHEMA = Schema(
-    id="oral_story_excerpt_consent_intersection", offer_all_tools=True,
+    id="oral_story_excerpt_consent_intersection",
+    offer_all_tools=True,
     tools=(
-        Tool("index", ("find_excerpt_cut", "read_cut_index"), ("Read a cut's exact range and cue reference.", "Find excerpt timing and its cue sheet, without text."), (EXCERPT,)),
-        Tool("speakers", ("read_cue_speakers", "list_cued_voices"), ("List speakers recorded on the cue sheet.", "Read who speaks on the indexed cut."), (CUE,)),
-        Tool("grants", ("inspect_excerpt_releases", "read_signed_cut_grants"), ("Read signed scope and each signer's publication restrictions.", "Get release signers, exact time range, channel and credit."), (EXCERPT,)),
-        Tool("rules", ("read_publication_rules", "outlet_preview_policy"), ("Read preview requirements for a channel.", "Look up an outlet's rules for previews."), (CHANNEL,)),
-        Tool("preview", ("render_consented_cut", "preview_authorized_fragment"), ("Show only a jointly authorized exact fragment.", "Render a verified cut for one outlet and credit style."), (EXCERPT, SPAN, CHANNEL, CREDIT)),
+        Tool(
+            "index",
+            ("find_excerpt_cut", "read_cut_index"),
+            (
+                "Read a cut's exact range and cue reference.",
+                "Find excerpt timing and its cue sheet, without text.",
+            ),
+            (EXCERPT,),
+        ),
+        Tool(
+            "speakers",
+            ("read_cue_speakers", "list_cued_voices"),
+            (
+                "List speakers recorded on the cue sheet.",
+                "Read who speaks on the indexed cut.",
+            ),
+            (CUE,),
+        ),
+        Tool(
+            "grants",
+            ("inspect_excerpt_releases", "read_signed_cut_grants"),
+            (
+                "Read signed scope and each signer's publication restrictions.",
+                "Get release signers, exact time range, channel and credit.",
+            ),
+            (EXCERPT,),
+        ),
+        Tool(
+            "rules",
+            ("read_publication_rules", "outlet_preview_policy"),
+            (
+                "Read preview requirements for a channel.",
+                "Look up an outlet's rules for previews.",
+            ),
+            (CHANNEL,),
+        ),
+        Tool(
+            "preview",
+            ("render_consented_cut", "preview_authorized_fragment"),
+            (
+                "Show only a jointly authorized exact fragment.",
+                "Render a verified cut for one outlet and credit style.",
+            ),
+            (EXCERPT, SPAN, CHANNEL, CREDIT),
+        ),
     ),
     tasks=(
-        *(Task(branch, (_review(branch),), partial(_cases, branch=branch)) for branch in (*_REPLIES, "clear")),
-        Task("missing_scope", ((User((
-            "Can you prepare a public preview of {excerpt}? I haven't chosen where to use it or how to credit it; find the exact cut first.",
-            "Start with the timing record for {excerpt}. The outlet and credit are undecided; no text yet.",
-            "Look up the exact range of {excerpt} while I decide on an outlet and credits. Don't render it yet.",
-        )), INDEX, Assistant(("{excerpt} is {cut.span}. No text shown; which channel and credit style should I check?",))),), _cases),
-        Task("cue_only", ((User((
-            "Who actually speaks on cue sheet {cue}? I don't need the release list.",
-            "For cue {cue}, list the voices in the audio, not who signed releases.",
-            "Read {cue}'s speaker roster without quoting anyone.",
-        )), Call("speakers", cue="{cue}", save_as="roster"), Assistant(("Cue {cue} lists {roster.speakers}.",))),), _cases),
-        Task("grants_only", ((User((
-            "Read the signed release terms for {excerpt}, in signer order; no clip text.",
-            "What range and publication terms are recorded by each signer for {excerpt}? Don't preview it.",
-            "Show only the signers and exact scope they're recorded as granting for {excerpt}.",
-        )), GRANTS, Assistant(("Signers in order: {rights.signers}. Range {rights.span}; terms respectively {rights.first} and {rights.second}.",))),), _cases),
-        Task("policy_only", ((User((
-            "What does {channel} require before I can preview an oral history cut?",
-            "Read the excerpt preview policy for {channel}, not any particular release.",
-            "For {channel}, look up the publication checks for a preview alone.",
-        )), Call("rules", channel="{channel}"), Assistant(("For {result.channel}: {result.requirements}",))),), _cases),
+        *(
+            Task(branch, (_review(branch),), partial(_cases, branch=branch))
+            for branch in (*_REPLIES, "clear")
+        ),
+        Task(
+            "missing_scope",
+            (
+                (
+                    User(
+                        (
+                            "Can you prepare a public preview of {excerpt}? I haven't chosen where to use it or how to credit it; find the exact cut first.",
+                            "Start with the timing record for {excerpt}. The outlet and credit are undecided; no text yet.",
+                            "Look up the exact range of {excerpt} while I decide on an outlet and credits. Don't render it yet.",
+                        )
+                    ),
+                    INDEX,
+                    Assistant(
+                        (
+                            "{excerpt} is {cut.span}. No text shown; which channel and credit style should I check?",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "cue_only",
+            (
+                (
+                    User(
+                        (
+                            "Who actually speaks on cue sheet {cue}? I don't need the release list.",
+                            "For cue {cue}, list the voices in the audio, not who signed releases.",
+                            "Read {cue}'s speaker roster without quoting anyone.",
+                        )
+                    ),
+                    Call("speakers", cue="{cue}", save_as="roster"),
+                    Assistant(("Cue {cue} lists {roster.speakers}.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "grants_only",
+            (
+                (
+                    User(
+                        (
+                            "Read the signed release terms for {excerpt}, in signer order; no clip text.",
+                            "What range and publication terms are recorded by each signer for {excerpt}? Don't preview it.",
+                            "Show only the signers and exact scope they're recorded as granting for {excerpt}.",
+                        )
+                    ),
+                    GRANTS,
+                    Assistant(
+                        (
+                            "Signers in order: {rights.signers}. Range {rights.span}; terms respectively {rights.first} and {rights.second}.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "policy_only",
+            (
+                (
+                    User(
+                        (
+                            "What does {channel} require before I can preview an oral history cut?",
+                            "Read the excerpt preview policy for {channel}, not any particular release.",
+                            "For {channel}, look up the publication checks for a preview alone.",
+                        )
+                    ),
+                    Call("rules", channel="{channel}"),
+                    Assistant(("For {result.channel}: {result.requirements}",)),
+                ),
+            ),
+            _cases,
+        ),
     ),
 )

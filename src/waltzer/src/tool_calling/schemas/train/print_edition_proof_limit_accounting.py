@@ -3,10 +3,26 @@
 from functools import partial
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
-OUTCOMES = ("filed", "index_differs", "incomplete", "unsigned", "over_limit", "dangling_proof")
+OUTCOMES = (
+    "filed",
+    "index_differs",
+    "incomplete",
+    "unsigned",
+    "over_limit",
+    "dangling_proof",
+)
 
 
 def _counts(inventory, designations):
@@ -26,8 +42,15 @@ def _fixtures():
             edition = f"ED-{ids.pop():06X}"
             receipt = f"{slips.pop():06X}"
             cap = rng.randint(1, 4)
-            nproof = cap + rng.randint(1, 2) if outcome == "over_limit" else rng.randint(1, cap)
-            codes = [f"I{n}" for n in rng.sample(range(10, 100), nproof + rng.randint(2, 4) + 1)]
+            nproof = (
+                cap + rng.randint(1, 2)
+                if outcome == "over_limit"
+                else rng.randint(1, cap)
+            )
+            codes = [
+                f"I{n}"
+                for n in rng.sample(range(10, 100), nproof + rng.randint(2, 4) + 1)
+            ]
             known, other = codes[:-1], codes[-1]
             proof = rng.sample(known, nproof)
             if outcome == "dangling_proof":
@@ -36,7 +59,14 @@ def _fixtures():
             designations = proof + rng.choices(proof, k=rng.randint(0, 2))
             rng.shuffle(inventory)
             rng.shuffle(designations)
-            rows[edition] = (inventory, designations, cap, outcome != "incomplete", outcome != "unsigned", receipt)
+            rows[edition] = (
+                inventory,
+                designations,
+                cap,
+                outcome != "incomplete",
+                outcome != "unsigned",
+                receipt,
+            )
             if outcome in ("filed", "index_differs"):
                 impressions, proofs = _counts(inventory, designations)
                 if outcome == "index_differs":
@@ -54,7 +84,10 @@ ROWS, POOLS, INDEX = _fixtures()
 
 def _inventory(edition):
     impressions, _, _, complete, _, _ = ROWS[edition]
-    return {"coverage": "complete" if complete else "partial", "entries": " ".join(impressions)}
+    return {
+        "coverage": "complete" if complete else "partial",
+        "entries": " ".join(impressions),
+    }
 
 
 def _proof_log(edition):
@@ -69,8 +102,13 @@ def _limit(edition):
 def _file(edition, impressions, proofs):
     inventory, designations, cap, complete, signed, receipt = ROWS[edition]
     total, count = _counts(inventory, designations)
-    if (complete and signed and set(designations) <= set(inventory) and count <= cap
-            and (impressions, proofs) == (str(total), str(count))):
+    if (
+        complete
+        and signed
+        and set(designations) <= set(inventory)
+        and count <= cap
+        and (impressions, proofs) == (str(total), str(count))
+    ):
         return {"receipt": receipt}
     return {"status": "not filed"}
 
@@ -85,12 +123,21 @@ def _cases(rng, count, *, outcome=None):
         inventory, designations, _, _, _, _ = ROWS[edition]
         total, proofs = _counts(inventory, designations)
         missing = next(iter(set(designations) - set(inventory)), "")
-        yield {"edition": edition, "total": str(total), "proofs": str(proofs), "missing": missing}
+        yield {
+            "edition": edition,
+            "total": str(total),
+            "proofs": str(proofs),
+            "missing": missing,
+        }
 
 
-RECONCILE = User(("Count distinct impressions and designated proofs for {edition}. File both totals only if the inventory is complete, every proof links to it, and the signed cap permits the count. Verify any filing.",
-                  "Reconcile {edition}'s impression and proof counts. If the full register covers every designation and the approved proof limit is met, post the totals and check the index.",
-                  "For {edition}, deduplicate impression IDs and proof IDs separately. File and verify only with complete matched records and a signed cap that isn't exceeded."))
+RECONCILE = User(
+    (
+        "Count distinct impressions and designated proofs for {edition}. File both totals only if the inventory is complete, every proof links to it, and the signed cap permits the count. Verify any filing.",
+        "Reconcile {edition}'s impression and proof counts. If the full register covers every designation and the approved proof limit is met, post the totals and check the index.",
+        "For {edition}, deduplicate impression IDs and proof IDs separately. File and verify only with complete matched records and a signed cap that isn't exceeded.",
+    )
+)
 INVENTORY = Call("inventory", edition="{edition}", save_as="register")
 PROOFS = Call("proof_log", edition="{edition}", save_as="designations")
 LIMIT = Call("limit", edition="{edition}", save_as="agreement")
@@ -107,9 +154,21 @@ REPLIES = {
 def _review(outcome):
     steps = (RECONCILE, INVENTORY, PROOFS, LIMIT)
     if outcome in ("filed", "index_differs"):
-        steps += (Call("file", edition="{edition}", impressions="{total}", proofs="{proofs}", save_as="filing"),
-                  Call("index", receipt="{filing.receipt}", save_as="readback"))
-    return Task(outcome, ((*steps, Assistant((REPLIES[outcome],))),), partial(_cases, outcome=outcome))
+        steps += (
+            Call(
+                "file",
+                edition="{edition}",
+                impressions="{total}",
+                proofs="{proofs}",
+                save_as="filing",
+            ),
+            Call("index", receipt="{filing.receipt}", save_as="readback"),
+        )
+    return Task(
+        outcome,
+        ((*steps, Assistant((REPLIES[outcome],))),),
+        partial(_cases, outcome=outcome),
+    )
 
 
 def _lookup(name, prompts, call, reply):
@@ -120,36 +179,96 @@ EDITION = Parameter(("edition", "edition_ref"))
 SCHEMA = Schema(
     "print_edition_proof_limit_accounting",
     (
-        Tool("inventory", ("read_impression_inventory", "list_impression_entries"),
-             ("List impression IDs and inventory coverage.", "Read the inventory, including duplicate references."), (EDITION,)),
-        Tool("proof_log", ("read_proof_designations", "list_proof_references"),
-             ("List IDs designated as proofs.", "Read impression references from the proof log."), (EDITION,)),
-        Tool("limit", ("read_proof_limit", "lookup_proof_agreement"),
-             ("Read the proof maximum and its approval.", "Retrieve the cap from the edition agreement."), (EDITION,)),
-        Tool("file", ("file_edition_tally", "post_impression_accounting"),
-             ("Post distinct impression and proof totals.", "File both reconciled counts and return a posting receipt."),
-             (EDITION, Parameter(("impressions", "impression_count")), Parameter(("proofs", "proof_count")))),
-        Tool("index", ("read_tally_index", "lookup_filed_counts"),
-             ("Read the separate tally index by receipt.", "Retrieve indexed counts for a filing receipt."),
-             (Parameter(("receipt", "posting_ref")),)),
+        Tool(
+            "inventory",
+            ("read_impression_inventory", "list_impression_entries"),
+            (
+                "List impression IDs and inventory coverage.",
+                "Read the inventory, including duplicate references.",
+            ),
+            (EDITION,),
+        ),
+        Tool(
+            "proof_log",
+            ("read_proof_designations", "list_proof_references"),
+            (
+                "List IDs designated as proofs.",
+                "Read impression references from the proof log.",
+            ),
+            (EDITION,),
+        ),
+        Tool(
+            "limit",
+            ("read_proof_limit", "lookup_proof_agreement"),
+            (
+                "Read the proof maximum and its approval.",
+                "Retrieve the cap from the edition agreement.",
+            ),
+            (EDITION,),
+        ),
+        Tool(
+            "file",
+            ("file_edition_tally", "post_impression_accounting"),
+            (
+                "Post distinct impression and proof totals.",
+                "File both reconciled counts and return a posting receipt.",
+            ),
+            (
+                EDITION,
+                Parameter(("impressions", "impression_count")),
+                Parameter(("proofs", "proof_count")),
+            ),
+        ),
+        Tool(
+            "index",
+            ("read_tally_index", "lookup_filed_counts"),
+            (
+                "Read the separate tally index by receipt.",
+                "Retrieve indexed counts for a filing receipt.",
+            ),
+            (Parameter(("receipt", "posting_ref")),),
+        ),
     ),
     (
         *(_review(outcome) for outcome in OUTCOMES),
-        _lookup("inventory_only", ("For {edition}, show the raw impression inventory entries and whether it's complete.",
-                                   "List the inventory entries for {edition}; don't deduplicate them.",
-                                   "Read {edition}'s impression register, including coverage and repeated entries."),
-                INVENTORY, "Coverage: {register.coverage}. Entries: {register.entries}."),
-        _lookup("designations_only", ("Which impression IDs are named in the proof log for {edition}?",
-                                      "Show the recorded proof references for {edition}, without filing a tally.",
-                                      "Just read {edition}'s proof designations in their recorded order."),
-                PROOFS, "Proof designations: {designations.designations}."),
-        _lookup("limit_only", ("What's the agreed proof cap for {edition}, and is it approved?",
-                               "Read the maximum proof allowance in {edition}'s agreement.",
-                               "Look up {edition}'s proof cap and its approval status; don't count the stock."),
-                LIMIT, "Proof maximum: {agreement.proof_maximum}. Approved: {agreement.approved}."),
+        _lookup(
+            "inventory_only",
+            (
+                "For {edition}, show the raw impression inventory entries and whether it's complete.",
+                "List the inventory entries for {edition}; don't deduplicate them.",
+                "Read {edition}'s impression register, including coverage and repeated entries.",
+            ),
+            INVENTORY,
+            "Coverage: {register.coverage}. Entries: {register.entries}.",
+        ),
+        _lookup(
+            "designations_only",
+            (
+                "Which impression IDs are named in the proof log for {edition}?",
+                "Show the recorded proof references for {edition}, without filing a tally.",
+                "Just read {edition}'s proof designations in their recorded order.",
+            ),
+            PROOFS,
+            "Proof designations: {designations.designations}.",
+        ),
+        _lookup(
+            "limit_only",
+            (
+                "What's the agreed proof cap for {edition}, and is it approved?",
+                "Read the maximum proof allowance in {edition}'s agreement.",
+                "Look up {edition}'s proof cap and its approval status; don't count the stock.",
+            ),
+            LIMIT,
+            "Proof maximum: {agreement.proof_maximum}. Approved: {agreement.approved}.",
+        ),
     ),
     offer_all_tools=True,
 )
 
-SIMULATIONS = {"inventory": (direct_case, _inventory), "proof_log": (direct_case, _proof_log),
-               "limit": (direct_case, _limit), "file": (direct_case, _file), "index": (direct_case, _index)}
+SIMULATIONS = {
+    "inventory": (direct_case, _inventory),
+    "proof_log": (direct_case, _proof_log),
+    "limit": (direct_case, _limit),
+    "file": (direct_case, _file),
+    "index": (direct_case, _index),
+}

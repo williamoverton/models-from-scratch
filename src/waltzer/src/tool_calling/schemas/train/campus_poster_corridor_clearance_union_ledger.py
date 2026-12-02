@@ -2,7 +2,16 @@
 
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 def _merge(intervals):
@@ -58,9 +67,15 @@ RECORDS = dict(_records())
 
 def source(ledger):
     span, lines, _ = RECORDS[ledger]
-    return {"span": span, "lines": "; ".join(
-        f"start {start}, end {early}" if early == late else f"start {start}, end {early}..{late}"
-        for start, early, late in lines)}
+    return {
+        "span": span,
+        "lines": "; ".join(
+            f"start {start}, end {early}"
+            if early == late
+            else f"start {start}, end {early}..{late}"
+            for start, early, late in lines
+        ),
+    }
 
 
 def reserved(ledger):
@@ -74,12 +89,21 @@ def gaps(ledger):
 
 def fit(ledger, width):
     span, lines, _ = RECORDS[ledger]
-    return {"runs": _runs((start, end) for start, end in _available(span, lines) if end - start >= int(width))}
+    return {
+        "runs": _runs(
+            (start, end)
+            for start, end in _available(span, lines)
+            if end - start >= int(width)
+        )
+    }
 
 
 def audit(ledger, live_total):
     copied = _limits(RECORDS[ledger][2])
-    return {"receipt_total": copied, "finding": "match" if copied == live_total else "mismatch"}
+    return {
+        "receipt_total": copied,
+        "finding": "match" if copied == live_total else "mismatch",
+    }
 
 
 def cases(rng, count):
@@ -92,52 +116,156 @@ SCHEMA = Schema(
     id="campus_poster_corridor_clearance_union_ledger",
     offer_all_tools=True,
     tools=(
-        Tool("source", ("read_reservations", "source_endpoints"),
-             ("Read recorded endpoints and ledger span.", "Show raw bounds without merging reservations."), (LEDGER,)),
-        Tool("reserved", ("reserved_union_length", "reserved_ticks"),
-             ("Find min/max reserved union length.", "Count overlapping reservations once; keep total bounds."), (LEDGER,)),
-        Tool("gaps", ("guaranteed_free_runs", "unreserved_segments"),
-             ("List contiguous segments free even at latest ends.", "Return all guaranteed-free runs within the ledger."), (LEDGER,)),
-        Tool("fit", ("free_runs_at_least", "filter_clear_runs"),
-             ("Return guaranteed-free runs at least the given width.", "Find contiguous clear ledger runs meeting a minimum length."),
-             (LEDGER, Parameter(("width", "min_ticks")))),
-        Tool("audit", ("compare_receipt_range", "audit_reserved_total"),
-             ("Compare a live reserved total range with the receipt's.", "Check union-length bounds against independently entered endpoints."),
-             (LEDGER, Parameter(("live_total", "primary_range")))),
+        Tool(
+            "source",
+            ("read_reservations", "source_endpoints"),
+            (
+                "Read recorded endpoints and ledger span.",
+                "Show raw bounds without merging reservations.",
+            ),
+            (LEDGER,),
+        ),
+        Tool(
+            "reserved",
+            ("reserved_union_length", "reserved_ticks"),
+            (
+                "Find min/max reserved union length.",
+                "Count overlapping reservations once; keep total bounds.",
+            ),
+            (LEDGER,),
+        ),
+        Tool(
+            "gaps",
+            ("guaranteed_free_runs", "unreserved_segments"),
+            (
+                "List contiguous segments free even at latest ends.",
+                "Return all guaranteed-free runs within the ledger.",
+            ),
+            (LEDGER,),
+        ),
+        Tool(
+            "fit",
+            ("free_runs_at_least", "filter_clear_runs"),
+            (
+                "Return guaranteed-free runs at least the given width.",
+                "Find contiguous clear ledger runs meeting a minimum length.",
+            ),
+            (LEDGER, Parameter(("width", "min_ticks"))),
+        ),
+        Tool(
+            "audit",
+            ("compare_receipt_range", "audit_reserved_total"),
+            (
+                "Compare a live reserved total range with the receipt's.",
+                "Check union-length bounds against independently entered endpoints.",
+            ),
+            (LEDGER, Parameter(("live_total", "primary_range"))),
+        ),
     ),
     tasks=(
-        Task("reserved_total", ((User((
-            "How many ticks does ledger {ledger} reserve in total? Count overlap once and give a range if needed.",
-            "For {ledger}, give the minimum and maximum union length allowed by the filed endpoints.",
-            "Total the reserved length on {ledger}, without double-counting or guessing an uncertain end.",
-        )), Call("reserved", ledger="{ledger}"), Assistant(("Reserved union length: {result.total} ticks.",))),), cases),
-        Task("free_runs", ((User((
-            "List every contiguous run that's definitely unreserved on {ledger}.",
-            "On ledger {ledger}, show all gaps that stay free even if uncertain ends extend as far as recorded.",
-            "Where are the reliably clear intervals on {ledger}? I need the runs, not their combined length.",
-        )), Call("gaps", ledger="{ledger}"), Assistant(("Guaranteed-free intervals: {result.runs}.",))),), cases),
-        Task("minimum_run", ((User((
-            "Which guaranteed-free runs on {ledger} are at least {width} ticks wide?",
-            "For {ledger}, list only clear contiguous stretches of {width} ticks or longer, even at the latest possible ends.",
-            "Filter ledger {ledger} to definitely free runs with minimum width {width} ticks.",
-        )), Call("fit", ledger="{ledger}", width="{width}"),
-            Assistant(("Guaranteed-free runs of at least {width} ticks: {result.runs}.",))),), cases),
-        Task("receipt_check", ((User((
-            "Compare the union length bounds on {ledger} with the independent receipt for it.",
-            "Does the separate receipt for {ledger} agree with the ledger on how much length is reserved?",
-            "Check the minimum and maximum reserved totals for {ledger} against the receipt's totals.",
-        )), Call("reserved", save_as="live", ledger="{ledger}"), Call("audit", ledger="{ledger}", live_total="{live.total}"),
-            Assistant(("{result.finding}: ledger {live.total}, receipt {result.receipt_total} ticks.",))),), cases),
-        Task("read_before_amendment", ((User((
-            "Read the original reservation bounds and span on {ledger}. I don't have authority to amend it.",
-            "Show the raw ledger {ledger} lines and full span, but leave the uncertain ends alone for now.",
-            "Before a correction can be signed, I need the source endpoints and span for {ledger}; no changes.",
-        )), Call("source", ledger="{ledger}"),
-            Assistant(("Span {result.span} ticks: {result.lines}. Ledger unchanged.",))),), cases),
+        Task(
+            "reserved_total",
+            (
+                (
+                    User(
+                        (
+                            "How many ticks does ledger {ledger} reserve in total? Count overlap once and give a range if needed.",
+                            "For {ledger}, give the minimum and maximum union length allowed by the filed endpoints.",
+                            "Total the reserved length on {ledger}, without double-counting or guessing an uncertain end.",
+                        )
+                    ),
+                    Call("reserved", ledger="{ledger}"),
+                    Assistant(("Reserved union length: {result.total} ticks.",)),
+                ),
+            ),
+            cases,
+        ),
+        Task(
+            "free_runs",
+            (
+                (
+                    User(
+                        (
+                            "List every contiguous run that's definitely unreserved on {ledger}.",
+                            "On ledger {ledger}, show all gaps that stay free even if uncertain ends extend as far as recorded.",
+                            "Where are the reliably clear intervals on {ledger}? I need the runs, not their combined length.",
+                        )
+                    ),
+                    Call("gaps", ledger="{ledger}"),
+                    Assistant(("Guaranteed-free intervals: {result.runs}.",)),
+                ),
+            ),
+            cases,
+        ),
+        Task(
+            "minimum_run",
+            (
+                (
+                    User(
+                        (
+                            "Which guaranteed-free runs on {ledger} are at least {width} ticks wide?",
+                            "For {ledger}, list only clear contiguous stretches of {width} ticks or longer, even at the latest possible ends.",
+                            "Filter ledger {ledger} to definitely free runs with minimum width {width} ticks.",
+                        )
+                    ),
+                    Call("fit", ledger="{ledger}", width="{width}"),
+                    Assistant(
+                        (
+                            "Guaranteed-free runs of at least {width} ticks: {result.runs}.",
+                        )
+                    ),
+                ),
+            ),
+            cases,
+        ),
+        Task(
+            "receipt_check",
+            (
+                (
+                    User(
+                        (
+                            "Compare the union length bounds on {ledger} with the independent receipt for it.",
+                            "Does the separate receipt for {ledger} agree with the ledger on how much length is reserved?",
+                            "Check the minimum and maximum reserved totals for {ledger} against the receipt's totals.",
+                        )
+                    ),
+                    Call("reserved", save_as="live", ledger="{ledger}"),
+                    Call("audit", ledger="{ledger}", live_total="{live.total}"),
+                    Assistant(
+                        (
+                            "{result.finding}: ledger {live.total}, receipt {result.receipt_total} ticks.",
+                        )
+                    ),
+                ),
+            ),
+            cases,
+        ),
+        Task(
+            "read_before_amendment",
+            (
+                (
+                    User(
+                        (
+                            "Read the original reservation bounds and span on {ledger}. I don't have authority to amend it.",
+                            "Show the raw ledger {ledger} lines and full span, but leave the uncertain ends alone for now.",
+                            "Before a correction can be signed, I need the source endpoints and span for {ledger}; no changes.",
+                        )
+                    ),
+                    Call("source", ledger="{ledger}"),
+                    Assistant(
+                        ("Span {result.span} ticks: {result.lines}. Ledger unchanged.",)
+                    ),
+                ),
+            ),
+            cases,
+        ),
     ),
 )
 
 SIMULATIONS = {
-    "source": (direct_case, source), "reserved": (direct_case, reserved), "gaps": (direct_case, gaps),
-    "fit": (direct_case, fit), "audit": (direct_case, audit),
+    "source": (direct_case, source),
+    "reserved": (direct_case, reserved),
+    "gaps": (direct_case, gaps),
+    "fit": (direct_case, fit),
+    "audit": (direct_case, audit),
 }

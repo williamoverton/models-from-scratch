@@ -2,7 +2,16 @@
 
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 POLICY = "Toy rule: only posted refunds on the approved line paid to the employee reduce eligibility."
@@ -23,8 +32,20 @@ def _fixtures():
         recipient = rng.choice(("employee", "employee", "employer", "unknown"))
         scope = rng.choice((line, line, line, other_line))
         ledger = (scope, amount, status, recipient)
-        processor = rng.choice((ledger, ledger, (scope, amount, "pending" if status == "posted" else "posted", recipient),
-                                (scope, amount + 25, status, recipient), None))
+        processor = rng.choice(
+            (
+                ledger,
+                ledger,
+                (
+                    scope,
+                    amount,
+                    "pending" if status == "posted" else "posted",
+                    recipient,
+                ),
+                (scope, amount + 25, status, recipient),
+                None,
+            )
+        )
         cases[case] = (line, approved, paid, rng.randrange(500, 2900, 25), refund)
         postings[refund] = (case, ledger, processor)
     return cases, postings
@@ -54,7 +75,11 @@ def _payouts(claim):
 
 def _position(net):
     """Distinguish outstanding eligibility from prior payout exceeding eligibility."""
-    return f"{net} still eligible" if net >= 0 else f"already paid {-net} more than eligible"
+    return (
+        f"{net} still eligible"
+        if net >= 0
+        else f"already paid {-net} more than eligible"
+    )
 
 
 def _scenario(line, balance, record):
@@ -82,19 +107,25 @@ def _reconcile(refund):
         if ledger_position == processor_position:
             finding = f"{conflict} Same balance either way: {ledger_position}."
         else:
-            finding = (f"{conflict} If the ledger is right: {ledger_position}. "
-                       f"If the processor is right: {processor_position}. Don't record an adjustment yet.")
+            finding = (
+                f"{conflict} If the ledger is right: {ledger_position}. "
+                f"If the processor is right: {processor_position}. Don't record an adjustment yet."
+            )
     elif scope != line:
         finding = f"Refund is on {scope}, not {line}; {_position(balance)}."
     elif status != "posted":
         finding = f"Refund is pending, so {_position(balance)} now."
     elif recipient == "unknown":
-        finding = (f"Recipient unverified: {_position(balance)} if not paid to the employee; "
-                   f"{_position(balance - credit)} if paid to the employee. Don't record an adjustment yet.")
+        finding = (
+            f"Recipient unverified: {_position(balance)} if not paid to the employee; "
+            f"{_position(balance - credit)} if paid to the employee. Don't record an adjustment yet."
+        )
     elif recipient == "employee":
         finding = f"Deduct the {credit} posted employee refund from eligibility: {_position(balance - credit)}."
     else:
-        finding = f"Employer received the refund; {_position(balance)} under the toy rule."
+        finding = (
+            f"Employer received the refund; {_position(balance)} under the toy rule."
+        )
     return {"approved": approved, "paid": paid, "finding": finding}
 
 
@@ -104,13 +135,20 @@ def _verify(refund):
     if processor is None:
         return {"finding": "No processor record; posting not verified."}
     labels = ("line", "amount", "posting state", "recipient")
-    conflicts = [f"{label}: ledger {filed}, processor {observed}"
-                 for label, filed, observed in zip(labels, ledger, processor, strict=True) if filed != observed]
+    conflicts = [
+        f"{label}: ledger {filed}, processor {observed}"
+        for label, filed, observed in zip(labels, ledger, processor, strict=True)
+        if filed != observed
+    ]
     if conflicts:
         return {"finding": "Records disagree on " + "; ".join(conflicts) + "."}
     if ledger[3] == "unknown":
-        return {"finding": f"Both report {ledger[2]} for {ledger[1]} cents on {ledger[0]}, but neither identifies the recipient."}
-    return {"finding": f"Both report {ledger[2]} for {ledger[1]} cents on {ledger[0]} to the {ledger[3]}."}
+        return {
+            "finding": f"Both report {ledger[2]} for {ledger[1]} cents on {ledger[0]}, but neither identifies the recipient."
+        }
+    return {
+        "finding": f"Both report {ledger[2]} for {ledger[1]} cents on {ledger[0]} to the {ledger[3]}."
+    }
 
 
 def _cases(rng, count):
@@ -122,54 +160,185 @@ def _cases(rng, count):
 CLAIM = Parameter(("claim", "expense_ref"))
 REFUND = Parameter(("refund", "credit_ref"))
 APPROVED = Call("approved", save_as="approval", claim="{claim}")
-RECONCILED = Assistant(("Cents: {result.approved} approved, {result.paid} already reimbursed. {result.finding}",))
+RECONCILED = Assistant(
+    (
+        "Cents: {result.approved} approved, {result.paid} already reimbursed. {result.finding}",
+    )
+)
 
 SCHEMA = Schema(
     id="business_expense_refund_after_partial_reimbursement",
     tools=(
-        Tool("approved", ("approved_line", "expense_scope"),
-             ("Read the approved line and refund reference.", "Find the approved scope and linked credit ID."), (CLAIM,)),
-        Tool("posting", ("refund_posting", "merchant_credit_entry"),
-             ("Read refund line, amount, state and recipient.", "Show the internal merchant credit record."), (REFUND,)),
-        Tool("payouts", ("prior_reimbursements", "expense_payment_history"),
-             ("Read earlier employee payouts by scope.", "Show reimbursement amounts, not merchant credits."), (CLAIM,)),
-        Tool("reconcile", ("refund_eligibility", "reconcile_employee_outlay"),
-             ("Apply the toy eligibility rule after a linked refund and prior payout.", "Compute remaining eligibility using refund scope, posting and recipient."), (REFUND,)),
-        Tool("verify", ("verify_refund_posting", "compare_processor_receipt"),
-             ("Compare the internal posting with independent processor evidence.", "Check whether both sources agree on the credit."), (REFUND,)),
+        Tool(
+            "approved",
+            ("approved_line", "expense_scope"),
+            (
+                "Read the approved line and refund reference.",
+                "Find the approved scope and linked credit ID.",
+            ),
+            (CLAIM,),
+        ),
+        Tool(
+            "posting",
+            ("refund_posting", "merchant_credit_entry"),
+            (
+                "Read refund line, amount, state and recipient.",
+                "Show the internal merchant credit record.",
+            ),
+            (REFUND,),
+        ),
+        Tool(
+            "payouts",
+            ("prior_reimbursements", "expense_payment_history"),
+            (
+                "Read earlier employee payouts by scope.",
+                "Show reimbursement amounts, not merchant credits.",
+            ),
+            (CLAIM,),
+        ),
+        Tool(
+            "reconcile",
+            ("refund_eligibility", "reconcile_employee_outlay"),
+            (
+                "Apply the toy eligibility rule after a linked refund and prior payout.",
+                "Compute remaining eligibility using refund scope, posting and recipient.",
+            ),
+            (REFUND,),
+        ),
+        Tool(
+            "verify",
+            ("verify_refund_posting", "compare_processor_receipt"),
+            (
+                "Compare the internal posting with independent processor evidence.",
+                "Check whether both sources agree on the credit.",
+            ),
+            (REFUND,),
+        ),
     ),
     tasks=(
-        Task("approved_scope", ((User(("Which line was approved for claim {claim}, and what refund reference is linked?",
-                                       "Show the approval and candidate credit ID for {claim}; no recalculation.",
-                                       "Read the approved expense scope for {claim}, including its linked refund.")), APPROVED,
-                                 Assistant(("{approval.line}: {approval.approved_cents} cents approved; refund ref {approval.refund}.",))),), _cases),
-        Task("posting_only", ((User(("What does the internal posting say about refund {refund}, including its recipient?",
-                                      "Show the line, amount, status and recipient on credit entry {refund}.",
-                                      "Pull the recorded refund details for {refund}; don't check the processor.")),
-                                Call("posting", refund="{refund}"),
-                                Assistant(("Credit on {result.line}: {result.cents} cents, {result.state}; recipient {result.recipient}.",))),), _cases),
-        Task("payout_history", ((User(("How much was the employee reimbursed on claim {claim}? Split the approved line from others.",
-                                        "Read payouts by line for {claim}, not merchant refunds.",
-                                        "For {claim}, show prior reimbursement, separating the approved expense from other lines.")),
-                                  Call("payouts", claim="{claim}"),
-                                  Assistant(("Paid on {result.line}: {result.paid_cents} cents; other lines: {result.other_lines_cents} cents.",))),), _cases),
-        Task("reconcile_claim", ((User((f"{POLICY} Reconcile claim {{claim}} after its partial payout. Don't change any record.",
-                                         f"For claim {{claim}}, find the credit and compute remaining eligibility. {POLICY}",
-                                         f"Check what remains eligible on {{claim}} after the prior payout and linked credit. {POLICY}")),
-                                   APPROVED, Call("reconcile", refund="{approval.refund}"), RECONCILED),), _cases),
-        Task("reconcile_credit", ((User((f"Credit {{refund}} is my reference. Reconcile the linked employee payout. {POLICY}",
-                                          f"Use refund ref {{refund}} to calculate what's still eligible after reimbursement. {POLICY}",
-                                          f"{POLICY} Starting at {{refund}}, tell me the net eligibility without making an adjustment.")),
-                                    Call("reconcile", refund="{refund}"), RECONCILED),), _cases),
-        Task("verify_posting", ((User(("Does processor evidence independently confirm the internal entry for refund {refund}?",
-                                        "Compare both records for credit {refund} and flag any disagreement or missing evidence.",
-                                        "Check the ledger posting for {refund} against the processor; don't change the entry.")),
-                                  Call("verify", refund="{refund}"), Assistant(("{result.finding}",))),), _cases),
+        Task(
+            "approved_scope",
+            (
+                (
+                    User(
+                        (
+                            "Which line was approved for claim {claim}, and what refund reference is linked?",
+                            "Show the approval and candidate credit ID for {claim}; no recalculation.",
+                            "Read the approved expense scope for {claim}, including its linked refund.",
+                        )
+                    ),
+                    APPROVED,
+                    Assistant(
+                        (
+                            "{approval.line}: {approval.approved_cents} cents approved; refund ref {approval.refund}.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "posting_only",
+            (
+                (
+                    User(
+                        (
+                            "What does the internal posting say about refund {refund}, including its recipient?",
+                            "Show the line, amount, status and recipient on credit entry {refund}.",
+                            "Pull the recorded refund details for {refund}; don't check the processor.",
+                        )
+                    ),
+                    Call("posting", refund="{refund}"),
+                    Assistant(
+                        (
+                            "Credit on {result.line}: {result.cents} cents, {result.state}; recipient {result.recipient}.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "payout_history",
+            (
+                (
+                    User(
+                        (
+                            "How much was the employee reimbursed on claim {claim}? Split the approved line from others.",
+                            "Read payouts by line for {claim}, not merchant refunds.",
+                            "For {claim}, show prior reimbursement, separating the approved expense from other lines.",
+                        )
+                    ),
+                    Call("payouts", claim="{claim}"),
+                    Assistant(
+                        (
+                            "Paid on {result.line}: {result.paid_cents} cents; other lines: {result.other_lines_cents} cents.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "reconcile_claim",
+            (
+                (
+                    User(
+                        (
+                            f"{POLICY} Reconcile claim {{claim}} after its partial payout. Don't change any record.",
+                            f"For claim {{claim}}, find the credit and compute remaining eligibility. {POLICY}",
+                            f"Check what remains eligible on {{claim}} after the prior payout and linked credit. {POLICY}",
+                        )
+                    ),
+                    APPROVED,
+                    Call("reconcile", refund="{approval.refund}"),
+                    RECONCILED,
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "reconcile_credit",
+            (
+                (
+                    User(
+                        (
+                            f"Credit {{refund}} is my reference. Reconcile the linked employee payout. {POLICY}",
+                            f"Use refund ref {{refund}} to calculate what's still eligible after reimbursement. {POLICY}",
+                            f"{POLICY} Starting at {{refund}}, tell me the net eligibility without making an adjustment.",
+                        )
+                    ),
+                    Call("reconcile", refund="{refund}"),
+                    RECONCILED,
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "verify_posting",
+            (
+                (
+                    User(
+                        (
+                            "Does processor evidence independently confirm the internal entry for refund {refund}?",
+                            "Compare both records for credit {refund} and flag any disagreement or missing evidence.",
+                            "Check the ledger posting for {refund} against the processor; don't change the entry.",
+                        )
+                    ),
+                    Call("verify", refund="{refund}"),
+                    Assistant(("{result.finding}",)),
+                ),
+            ),
+            _cases,
+        ),
     ),
     offer_all_tools=True,
 )
 
 SIMULATIONS = {
-    "approved": (direct_case, _approved), "posting": (direct_case, _posting),
-    "payouts": (direct_case, _payouts), "reconcile": (direct_case, _reconcile), "verify": (direct_case, _verify),
+    "approved": (direct_case, _approved),
+    "posting": (direct_case, _posting),
+    "payouts": (direct_case, _payouts),
+    "reconcile": (direct_case, _reconcile),
+    "verify": (direct_case, _verify),
 }

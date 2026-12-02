@@ -4,7 +4,16 @@ from functools import partial
 from itertools import product
 import random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 _STATES = ("top_up", "already", "unknown", "unmeasured", "over")
@@ -15,7 +24,7 @@ def _records():
     grid = list(product(range(6, 24), range(4, 24), _STATES))
     refs = rng.sample(range(10000, 99999), 3 * len(grid))
     for i, (join, bind, state) in enumerate(grid):
-        panel, scan, spec = (str(n) for n in refs[3 * i:3 * i + 3])
+        panel, scan, spec = (str(n) for n in refs[3 * i : 3 * i + 3])
         a, b, c = rng.sample(list("ABCDEFGHJKLMNPQRSTVWXYZ"), 3)
         roles = {a: "join", b: "bind", c: "fold"}
         targets = {"join": join, "bind": bind, "fold": 0}
@@ -66,7 +75,9 @@ def _changes(row):
         return "unknown", ""
     if roles.keys() != existing.keys():
         return "unmeasured", ""
-    delta = {edge: targets[role] - existing[edge] for edge, role in sorted(roles.items())}
+    delta = {
+        edge: targets[role] - existing[edge] for edge, role in sorted(roles.items())
+    }
     if min(delta.values()) < 0:
         return "over", ""
     additions = " ".join(f"{edge}=+{extra}" for edge, extra in delta.items() if extra)
@@ -99,7 +110,9 @@ def _reason(state, row):
         edge = next(edge for edge in roles if edge not in existing)
         return f"Edge {edge} has no matching measurement. It can't be assumed to have zero allowance."
     if state == "over":
-        edge = next(edge for edge, role in roles.items() if existing[edge] > targets[role])
+        edge = next(
+            edge for edge, role in roles.items() if existing[edge] > targets[role]
+        )
         return f"Edge {edge} is already over target and would need trimming."
     return ""
 
@@ -121,7 +134,13 @@ def _cases(rng, count, *, states=None, distinct=None):
             seen.add(signature)
             pool.append((panel, row, state, adds))
     for panel, row, state, adds in rng.sample(pool, count):
-        yield {"panel": panel, "scan": row[0], "spec": row[1], "add": adds, "reason": _reason(state, row)}
+        yield {
+            "panel": panel,
+            "scan": row[0],
+            "spec": row[1],
+            "add": adds,
+            "reason": _reason(state, row),
+        }
 
 
 PANEL = Parameter(("panel", "pattern_piece"))
@@ -129,16 +148,26 @@ SCAN = Parameter(("scan", "cut_scan"))
 SPEC = Parameter(("spec", "allowance_spec"))
 ADD = Parameter(("add_mm", "edge_top_ups"))
 ORDER = " List positive additions as edge=+mm in edge order."
-PREVIEW = User((
-    "Preview exact allowance top-ups for panel {panel} if every edge can reach its target. No trimming or applying." + ORDER,
-    "For panel {panel}, show the missing allowance only when all edges check out. Don't trim or change anything." + ORDER,
-    "Can I get a read-only allowance preview for {panel}? Stop if any edge can't reach its target by addition alone." + ORDER,
-))
-APPLY = User((
-    "Top up panel {panel} to its allowance spec if every edge can reach target without trimming." + ORDER,
-    "Apply the missing allowances on {panel}, but only when all edges are verified and no trimming is needed." + ORDER,
-    "Please bring panel {panel} to spec by adding what's missing. Don't proceed if any edge would need trimming or can't be verified." + ORDER,
-))
+PREVIEW = User(
+    (
+        "Preview exact allowance top-ups for panel {panel} if every edge can reach its target. No trimming or applying."
+        + ORDER,
+        "For panel {panel}, show the missing allowance only when all edges check out. Don't trim or change anything."
+        + ORDER,
+        "Can I get a read-only allowance preview for {panel}? Stop if any edge can't reach its target by addition alone."
+        + ORDER,
+    )
+)
+APPLY = User(
+    (
+        "Top up panel {panel} to its allowance spec if every edge can reach target without trimming."
+        + ORDER,
+        "Apply the missing allowances on {panel}, but only when all edges are verified and no trimming is needed."
+        + ORDER,
+        "Please bring panel {panel} to spec by adding what's missing. Don't proceed if any edge would need trimming or can't be verified."
+        + ORDER,
+    )
+)
 DESIGN = Call("roles", panel="{panel}", save_as="design")
 SCAN_EDGES = Call("existing", scan="{design.scan}", save_as="edge_scan")
 POLICY = Call("targets", spec="{design.spec}", save_as="specification")
@@ -146,47 +175,140 @@ POLICY = Call("targets", spec="{design.spec}", save_as="specification")
 
 def _trace(prompt, action=None):
     if action is None:
-        return prompt, DESIGN, SCAN_EDGES, POLICY, Assistant(("{reason} No preview or changes.",))
-    result = ("Preview additions in mm: {add}. Nothing was applied." if action == "preview"
-              else "Added only {add} mm on panel {panel}; other edges are unchanged.")
-    return prompt, DESIGN, SCAN_EDGES, POLICY, Call(action, panel="{panel}", add_mm="{add}"), Assistant((result,))
+        return (
+            prompt,
+            DESIGN,
+            SCAN_EDGES,
+            POLICY,
+            Assistant(("{reason} No preview or changes.",)),
+        )
+    result = (
+        "Preview additions in mm: {add}. Nothing was applied."
+        if action == "preview"
+        else "Added only {add} mm on panel {panel}; other edges are unchanged."
+    )
+    return (
+        prompt,
+        DESIGN,
+        SCAN_EDGES,
+        POLICY,
+        Call(action, panel="{panel}", add_mm="{add}"),
+        Assistant((result,)),
+    )
 
 
 SIMULATIONS = {
-    "roles": (direct_case, _roles), "existing": (direct_case, _existing), "targets": (direct_case, _targets),
-    "preview": (direct_case, _preview), "apply": (direct_case, _apply),
+    "roles": (direct_case, _roles),
+    "existing": (direct_case, _existing),
+    "targets": (direct_case, _targets),
+    "preview": (direct_case, _preview),
+    "apply": (direct_case, _apply),
 }
 SCHEMA = Schema(
     id="garment_pattern_seam_allowance_propagation",
     tools=(
-        Tool("roles", ("read_edge_roles", "panel_edge_map"),
-             ("Read join/bind stitching or fold roles, plus scan and spec references.", "Get per-edge design roles (? unknown) and linked records."), (PANEL,)),
-        Tool("existing", ("read_cut_offsets", "existing_allowances"),
-             ("Read independently measured offsets in mm by edge.", "Look up already-cut allowance from the edge scan."), (SCAN,)),
-        Tool("targets", ("read_allowance_spec", "role_allowance_targets"),
-             ("Look up target mm by edge role.", "Read the specified join, bind, and fold allowances."), (SPEC,)),
-        Tool("preview", ("preview_edge_additions", "stage_allowance_topups"),
-             ("Preview space-separated edge=+mm top-ups without applying.", "Show proposed edge=+mm additions without modifying the panel."), (PANEL, ADD)),
-        Tool("apply", ("apply_edge_additions", "top_up_allowances"),
-             ("Add space-separated edge=+mm deltas to one panel.", "Apply only the specified positive edge=+mm additions."), (PANEL, ADD)),
+        Tool(
+            "roles",
+            ("read_edge_roles", "panel_edge_map"),
+            (
+                "Read join/bind stitching or fold roles, plus scan and spec references.",
+                "Get per-edge design roles (? unknown) and linked records.",
+            ),
+            (PANEL,),
+        ),
+        Tool(
+            "existing",
+            ("read_cut_offsets", "existing_allowances"),
+            (
+                "Read independently measured offsets in mm by edge.",
+                "Look up already-cut allowance from the edge scan.",
+            ),
+            (SCAN,),
+        ),
+        Tool(
+            "targets",
+            ("read_allowance_spec", "role_allowance_targets"),
+            (
+                "Look up target mm by edge role.",
+                "Read the specified join, bind, and fold allowances.",
+            ),
+            (SPEC,),
+        ),
+        Tool(
+            "preview",
+            ("preview_edge_additions", "stage_allowance_topups"),
+            (
+                "Preview space-separated edge=+mm top-ups without applying.",
+                "Show proposed edge=+mm additions without modifying the panel.",
+            ),
+            (PANEL, ADD),
+        ),
+        Tool(
+            "apply",
+            ("apply_edge_additions", "top_up_allowances"),
+            (
+                "Add space-separated edge=+mm deltas to one panel.",
+                "Apply only the specified positive edge=+mm additions.",
+            ),
+            (PANEL, ADD),
+        ),
     ),
     tasks=(
-        Task("preview_top_up", (_trace(PREVIEW, "preview"),), partial(_cases, states=("top_up",))),
-        *(Task(f"preview_{state}", (_trace(PREVIEW),), partial(_cases, states=(state,))) for state in _BLOCKED),
-        Task("apply_top_up", (_trace(APPLY, "apply"),), partial(_cases, states=("top_up",))),
+        Task(
+            "preview_top_up",
+            (_trace(PREVIEW, "preview"),),
+            partial(_cases, states=("top_up",)),
+        ),
+        *(
+            Task(
+                f"preview_{state}", (_trace(PREVIEW),), partial(_cases, states=(state,))
+            )
+            for state in _BLOCKED
+        ),
+        Task(
+            "apply_top_up",
+            (_trace(APPLY, "apply"),),
+            partial(_cases, states=("top_up",)),
+        ),
         Task("apply_blocked", (_trace(APPLY),), partial(_cases, states=_BLOCKED)),
-        Task("inspect_existing", ((User((
-            "Read what's already cut in scan {scan}. No pattern piece is selected for changes.",
-            "Check scan {scan} for current allowances; I don't want a preview or an edit.",
-            "I need the measured edge offsets from scan {scan}, not the nominal targets.",
-        )), Call("existing", scan="{scan}"), Assistant(("Existing edge offsets (mm): {result.existing_mm}.",))),),
-             partial(_cases, distinct="scan")),
-        Task("inspect_targets", ((User((
-            "What allowance should each edge role have under spec {spec}? No panel is selected.",
-            "Read the nominal join, bind, and fold amounts for {spec}; don't adjust a pattern.",
-            "Just show me the allowance targets from {spec}, not cut measurements.",
-        )), Call("targets", spec="{spec}"), Assistant(("Targets: join {result.join}, bind {result.bind}, fold {result.fold} mm.",))),),
-             partial(_cases, distinct="spec")),
+        Task(
+            "inspect_existing",
+            (
+                (
+                    User(
+                        (
+                            "Read what's already cut in scan {scan}. No pattern piece is selected for changes.",
+                            "Check scan {scan} for current allowances; I don't want a preview or an edit.",
+                            "I need the measured edge offsets from scan {scan}, not the nominal targets.",
+                        )
+                    ),
+                    Call("existing", scan="{scan}"),
+                    Assistant(("Existing edge offsets (mm): {result.existing_mm}.",)),
+                ),
+            ),
+            partial(_cases, distinct="scan"),
+        ),
+        Task(
+            "inspect_targets",
+            (
+                (
+                    User(
+                        (
+                            "What allowance should each edge role have under spec {spec}? No panel is selected.",
+                            "Read the nominal join, bind, and fold amounts for {spec}; don't adjust a pattern.",
+                            "Just show me the allowance targets from {spec}, not cut measurements.",
+                        )
+                    ),
+                    Call("targets", spec="{spec}"),
+                    Assistant(
+                        (
+                            "Targets: join {result.join}, bind {result.bind}, fold {result.fold} mm.",
+                        )
+                    ),
+                ),
+            ),
+            partial(_cases, distinct="spec"),
+        ),
     ),
     offer_all_tools=True,
 )

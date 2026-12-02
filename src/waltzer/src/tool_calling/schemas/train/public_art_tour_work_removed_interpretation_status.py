@@ -3,12 +3,35 @@
 from functools import partial
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 _PROFILES = ("ready", "temporary", "present", "unobserved", "different_work", "closed")
-_PLACES = ("canal bend", "market steps", "west arcade", "ferry landing", "mill courtyard", "library terrace")
-_TITLES = ("Low Water", "Held Light", "Open Lintel", "Blue Measure", "After the Bell", "Wind Line")
+_PLACES = (
+    "canal bend",
+    "market steps",
+    "west arcade",
+    "ferry landing",
+    "mill courtyard",
+    "library terrace",
+)
+_TITLES = (
+    "Low Water",
+    "Held Light",
+    "Open Lintel",
+    "Blue Measure",
+    "After the Bell",
+    "Wind Line",
+)
 _HISTORY = (
     "The fins trace the rise and fall of the old lock gates.",
     "The exposed seams echo the nearby shipyard sheds.",
@@ -26,11 +49,26 @@ def _records():
     for profile in profiles:
         stop, work, inspection, note, other = (f"{next(refs):05X}" for _ in range(5))
         place = rng.choice(_PLACES)
-        notice = {"work": work, "survey": inspection, "directions": "closed" if profile == "closed" else "active"}
-        inventory = {"status": "out on loan" if profile == "temporary" else "permanently removed"}
-        survey = {"work": other if profile == "different_work" else work, "site": place,
-                  "finding": {"present": "present", "unobserved": "access blocked"}.get(profile, "absent")}
-        history = {"title": rng.choice(_TITLES), "former_site": place, "interpretation": rng.choice(_HISTORY)}
+        notice = {
+            "work": work,
+            "survey": inspection,
+            "directions": "closed" if profile == "closed" else "active",
+        }
+        inventory = {
+            "status": "out on loan" if profile == "temporary" else "permanently removed"
+        }
+        survey = {
+            "work": other if profile == "different_work" else work,
+            "site": place,
+            "finding": {"present": "present", "unobserved": "access blocked"}.get(
+                profile, "absent"
+            ),
+        }
+        history = {
+            "title": rng.choice(_TITLES),
+            "former_site": place,
+            "interpretation": rng.choice(_HISTORY),
+        }
         yield stop, (notice, inventory, survey, note, history)
 
 
@@ -63,12 +101,17 @@ def _outcome(notice, inventory, survey):
         return "temporary"
     if notice["work"] != survey["work"]:
         return "different_work"
-    return {"absent": "ready", "present": "present", "access blocked": "unobserved"}[survey["finding"]]
+    return {"absent": "ready", "present": "present", "access blocked": "unobserved"}[
+        survey["finding"]
+    ]
 
 
 def _retire(stop, survey):
     notice = _notice(stop)
-    if survey != notice["survey"] or _outcome(notice, _registry(notice["work"]), _inspect(survey)) != "ready":
+    if (
+        survey != notice["survey"]
+        or _outcome(notice, _registry(notice["work"]), _inspect(survey)) != "ready"
+    ):
         return {"status": "refused"}
     return {"status": "directions retired"}
 
@@ -87,11 +130,13 @@ WORK = Parameter(("work", "artwork"))
 SURVEY = Parameter(("survey", "field_report"))
 NOTE = Parameter(("note", "archive_entry"))
 NOTICE_CALL = Call("notice", stop="{stop}", save_as="notice")
-REVIEW = User((
-    "Retire the active directions for {stop} only if the installation register says permanently removed and its linked site survey finds that same work absent. Keep the historical interpretation.",
-    "For {stop}, close any active display directions only when the register records permanent removal and the linked field report confirms that work isn't there. Don't edit the archive.",
-    "On stop {stop}, turn off active directions if the work was permanently removed per the register and the linked survey confirms its absence for that work. Leave the historical text as it is.",
-))
+REVIEW = User(
+    (
+        "Retire the active directions for {stop} only if the installation register says permanently removed and its linked site survey finds that same work absent. Keep the historical interpretation.",
+        "For {stop}, close any active display directions only when the register records permanent removal and the linked field report confirms that work isn't there. Don't edit the archive.",
+        "On stop {stop}, turn off active directions if the work was permanently removed per the register and the linked survey confirms its absence for that work. Leave the historical text as it is.",
+    )
+)
 _REPLIES = {
     "closed": "The directions on {stop} were already closed. I changed nothing.",
     "temporary": "Left the directions alone. The register says {register.status}, not permanently removed.",
@@ -113,40 +158,146 @@ def _review(branch):
     return (*steps, Assistant((_REPLIES[branch],)))
 
 
-SIMULATIONS = {key: (direct_case, resolve) for key, resolve in (
-    ("notice", _notice), ("registry", _registry), ("inspect", _inspect),
-    ("historical", _historical), ("retire", _retire),
-)}
+SIMULATIONS = {
+    key: (direct_case, resolve)
+    for key, resolve in (
+        ("notice", _notice),
+        ("registry", _registry),
+        ("inspect", _inspect),
+        ("historical", _historical),
+        ("retire", _retire),
+    )
+}
 SCHEMA = Schema(
-    id="public_art_tour_work_removed_interpretation_status", offer_all_tools=True,
+    id="public_art_tour_work_removed_interpretation_status",
+    offer_all_tools=True,
     tools=(
-        Tool("notice", ("read_display_notice", "tour_stop_directions"), ("Read the directions flag, work and survey links for a stop.", "Show current tour directions metadata."), (STOP,)),
-        Tool("registry", ("installation_register", "read_installation_status"), ("Read an artwork's formal installation disposition.", "Check the installation register, not a site observation."), (WORK,)),
-        Tool("inspect", ("read_site_survey", "field_observation"), ("Read the finding in the named field report.", "Get the site, observed work and recorded presence or absence."), (SURVEY,)),
-        Tool("historical", ("read_historical_interpretation", "archived_stop_commentary"), ("Read an archived interpretation and its former site.", "Retrieve the tour's historical commentary, not current directions."), (NOTE,)),
-        Tool("retire", ("retire_display_directions", "close_stop_directions"), ("Close only the live directions, citing the linked confirming survey.", "Retire active directions without editing past interpretations."), (STOP, SURVEY)),
+        Tool(
+            "notice",
+            ("read_display_notice", "tour_stop_directions"),
+            (
+                "Read the directions flag, work and survey links for a stop.",
+                "Show current tour directions metadata.",
+            ),
+            (STOP,),
+        ),
+        Tool(
+            "registry",
+            ("installation_register", "read_installation_status"),
+            (
+                "Read an artwork's formal installation disposition.",
+                "Check the installation register, not a site observation.",
+            ),
+            (WORK,),
+        ),
+        Tool(
+            "inspect",
+            ("read_site_survey", "field_observation"),
+            (
+                "Read the finding in the named field report.",
+                "Get the site, observed work and recorded presence or absence.",
+            ),
+            (SURVEY,),
+        ),
+        Tool(
+            "historical",
+            ("read_historical_interpretation", "archived_stop_commentary"),
+            (
+                "Read an archived interpretation and its former site.",
+                "Retrieve the tour's historical commentary, not current directions.",
+            ),
+            (NOTE,),
+        ),
+        Tool(
+            "retire",
+            ("retire_display_directions", "close_stop_directions"),
+            (
+                "Close only the live directions, citing the linked confirming survey.",
+                "Retire active directions without editing past interpretations.",
+            ),
+            (STOP, SURVEY),
+        ),
     ),
     tasks=(
-        *(Task(branch, (_review(branch),), partial(_cases, branch=branch)) for branch in _PROFILES),
-        Task("read_directions", ((User((
-            "Is the visitor directions notice for stop {stop} active? Just check the notice.",
-            "Look up the directions flag on {stop}. Don't change it or read the archive.",
-            "For {stop}, tell me whether the tour copy still has active directions.",
-        )), NOTICE_CALL, Assistant(("Directions for {stop}: {notice.directions}.",))),), _cases),
-        Task("read_register", ((User((
-            "What disposition is recorded for artwork {work} in the installation register?",
-            "Get the register status on {work}, not the guide's commentary or a site observation.",
-            "Does the installation office list {work} as a loan or permanent removal? Report the register only.",
-        )), Call("registry", work="{work}"), Assistant(("Installation register for {work}: {result.status}.",))),), _cases),
-        Task("read_observation", ((User((
-            "What did the site team actually find in survey {survey}?",
-            "Give me the field finding in {survey}, with the work and place it covers.",
-            "Pull {survey}: I need what was observed there, not the installation register's decision.",
-        )), Call("inspect", survey="{survey}"), Assistant(("Site survey at {result.site}, work {result.work}: {result.finding}.",))),), _cases),
-        Task("read_past_interpretation", ((User((
-            "Pull the historical tour text {note}. I'm not asking whether the work is still there.",
-            "What does archive entry {note} say about the work at its former site?",
-            "For {note}, give me the saved interpretation, title and former location, not live directions.",
-        )), Call("historical", note="{note}"), Assistant(("Historical note: {result.title}, formerly at {result.former_site}. {result.interpretation}",))),), _cases),
+        *(
+            Task(branch, (_review(branch),), partial(_cases, branch=branch))
+            for branch in _PROFILES
+        ),
+        Task(
+            "read_directions",
+            (
+                (
+                    User(
+                        (
+                            "Is the visitor directions notice for stop {stop} active? Just check the notice.",
+                            "Look up the directions flag on {stop}. Don't change it or read the archive.",
+                            "For {stop}, tell me whether the tour copy still has active directions.",
+                        )
+                    ),
+                    NOTICE_CALL,
+                    Assistant(("Directions for {stop}: {notice.directions}.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "read_register",
+            (
+                (
+                    User(
+                        (
+                            "What disposition is recorded for artwork {work} in the installation register?",
+                            "Get the register status on {work}, not the guide's commentary or a site observation.",
+                            "Does the installation office list {work} as a loan or permanent removal? Report the register only.",
+                        )
+                    ),
+                    Call("registry", work="{work}"),
+                    Assistant(("Installation register for {work}: {result.status}.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "read_observation",
+            (
+                (
+                    User(
+                        (
+                            "What did the site team actually find in survey {survey}?",
+                            "Give me the field finding in {survey}, with the work and place it covers.",
+                            "Pull {survey}: I need what was observed there, not the installation register's decision.",
+                        )
+                    ),
+                    Call("inspect", survey="{survey}"),
+                    Assistant(
+                        (
+                            "Site survey at {result.site}, work {result.work}: {result.finding}.",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "read_past_interpretation",
+            (
+                (
+                    User(
+                        (
+                            "Pull the historical tour text {note}. I'm not asking whether the work is still there.",
+                            "What does archive entry {note} say about the work at its former site?",
+                            "For {note}, give me the saved interpretation, title and former location, not live directions.",
+                        )
+                    ),
+                    Call("historical", note="{note}"),
+                    Assistant(
+                        (
+                            "Historical note: {result.title}, formerly at {result.former_site}. {result.interpretation}",
+                        )
+                    ),
+                ),
+            ),
+            _cases,
+        ),
     ),
 )

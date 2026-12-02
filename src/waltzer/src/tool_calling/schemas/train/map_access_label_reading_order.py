@@ -4,13 +4,47 @@ from functools import partial
 from itertools import permutations
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
-_COHORTS = ("matches", "swap", "unresolved_id", "blank_id", "shared_name", "repeated_id", "omitted")
-_NAMES = ("Pump House", "North Gate", "Ferry Slip", "Bike Hub", "Clock Court", "Boat Shed", "Fountain",
-          "Glasshouse", "South Lawn", "Play Court", "Lift", "Bell Tower", "Viewpoint", "Cedar Steps",
-          "East Portal", "Market Arch", "Ramp", "Picnic Lawn")
+_COHORTS = (
+    "matches",
+    "swap",
+    "unresolved_id",
+    "blank_id",
+    "shared_name",
+    "repeated_id",
+    "omitted",
+)
+_NAMES = (
+    "Pump House",
+    "North Gate",
+    "Ferry Slip",
+    "Bike Hub",
+    "Clock Court",
+    "Boat Shed",
+    "Fountain",
+    "Glasshouse",
+    "South Lawn",
+    "Play Court",
+    "Lift",
+    "Bell Tower",
+    "Viewpoint",
+    "Cedar Steps",
+    "East Portal",
+    "Market Arch",
+    "Ramp",
+    "Picnic Lawn",
+)
 
 
 def _fixtures():
@@ -22,17 +56,28 @@ def _fixtures():
     for cohort in _COHORTS:
         # Stable first and last feature names make each fixture semantically distinct.
         for first, last in rng.sample(anchors, size):
-            middle = rng.sample([name for name in _NAMES if name not in (first, last)], rng.randint(2, 4))
+            middle = rng.sample(
+                [name for name in _NAMES if name not in (first, last)],
+                rng.randint(2, 4),
+            )
             names = [first, *middle, last]
             left, right = sorted(rng.sample(range(1, len(names) - 1), 2))
-            if cohort == "shared_name" or (cohort in ("swap", "repeated_id") and rng.randrange(2) == 0):
+            if cohort == "shared_name" or (
+                cohort in ("swap", "repeated_id") and rng.randrange(2) == 0
+            ):
                 names[right] = names[left]
-            *ids, unlisted = [f"F{value}" for value in rng.sample(range(10, 100), len(names) + 1)]
-            entries = [[feature, name] for feature, name in zip(ids, names, strict=True)]
+            *ids, unlisted = [
+                f"F{value}" for value in rng.sample(range(10, 100), len(names) + 1)
+            ]
+            entries = [
+                [feature, name] for feature, name in zip(ids, names, strict=True)
+            ]
             if cohort == "swap":
                 entries[left], entries[right] = entries[right], entries[left]
             elif cohort == "unresolved_id":
-                entries[left][0] = unlisted  # Exact name, but no such canonical feature ID.
+                entries[left][0] = (
+                    unlisted  # Exact name, but no such canonical feature ID.
+                )
             elif cohort == "blank_id":
                 entries[left][0] = None
             elif cohort == "repeated_id":
@@ -41,12 +86,38 @@ def _fixtures():
                 entries.pop(left)
             index = {"alt": f"T{next(alternatives)}", "ordered_ids": ids}
             alternative = {"entries": entries}
-            details = {"a": ids[left], "b": ids[right], "name": names[left], "unknown": unlisted,
-                       "a_pos": left + 1, "b_pos": right + 1}
-            placement = rng.choice(("station map panel", "PDF appendix", "route overview", "visitor kiosk"))
-            language = rng.choice(("English (UK)", "English (US)", "English (Ireland)", "English (Canada)"))
-            edition = rng.choice(("weekly proof", "winter print", "outreach draft", "kiosk refresh"))
-            yield _outcome(index, alternative), f"K{next(maps)}", index, alternative, details, placement, language, edition
+            details = {
+                "a": ids[left],
+                "b": ids[right],
+                "name": names[left],
+                "unknown": unlisted,
+                "a_pos": left + 1,
+                "b_pos": right + 1,
+            }
+            placement = rng.choice(
+                ("station map panel", "PDF appendix", "route overview", "visitor kiosk")
+            )
+            language = rng.choice(
+                (
+                    "English (UK)",
+                    "English (US)",
+                    "English (Ireland)",
+                    "English (Canada)",
+                )
+            )
+            edition = rng.choice(
+                ("weekly proof", "winter print", "outreach draft", "kiosk refresh")
+            )
+            yield (
+                _outcome(index, alternative),
+                f"K{next(maps)}",
+                index,
+                alternative,
+                details,
+                placement,
+                language,
+                edition,
+            )
 
 
 def _outcome(index, alternative):
@@ -98,11 +169,13 @@ def _cases(rng, count, *, cohort=None):
 
 _MAP = Parameter(("map_ref", "map_key"))
 _ALT = Parameter(("alt", "text_ref"))
-_CHECK = User((
-    "Check the text alternative for {map_ref} against the canonical order of feature IDs. Report what you find, without editing.",
-    "Does {map_ref}'s accessible text follow the reference reading order? Compare IDs, and only report the result.",
-    "Audit the feature sequence in the text for {map_ref}. Use the canonical IDs rather than names; don't change the text.",
-))
+_CHECK = User(
+    (
+        "Check the text alternative for {map_ref} against the canonical order of feature IDs. Report what you find, without editing.",
+        "Does {map_ref}'s accessible text follow the reference reading order? Compare IDs, and only report the result.",
+        "Audit the feature sequence in the text for {map_ref}. Use the canonical IDs rather than names; don't change the text.",
+    )
+)
 _FINDINGS = {
     "matches": "The text alternative resolves to the canonical IDs in order, with no missing or extra features.",
     "swap": "The text alternative swaps {a} and {b}: canonically they're at positions {a_pos} and {b_pos}, respectively.",
@@ -114,37 +187,129 @@ _FINDINGS = {
 }
 
 SIMULATIONS = {
-    "order": (direct_case, _order), "alternative": (direct_case, _alternative), "placement": (direct_case, _placement),
-    "language": (direct_case, _language), "edition": (direct_case, _edition),
+    "order": (direct_case, _order),
+    "alternative": (direct_case, _alternative),
+    "placement": (direct_case, _placement),
+    "language": (direct_case, _language),
+    "edition": (direct_case, _edition),
 }
 
 SCHEMA = Schema(
-    id="map_access_label_reading_order", offer_all_tools=True,
+    id="map_access_label_reading_order",
+    offer_all_tools=True,
     tools=(
-        Tool("order", ("canonical_feature_order", "map_reading_index"), ("Read ordered canonical IDs and the linked text ref.", "Get the reference feature sequence for a map."), (_MAP,)),
-        Tool("alternative", ("read_accessible_text", "alt_feature_list"), ("Read alt entries as ordered ID and display-name pairs.", "Get the text alternative's drafted feature sequence."), (_ALT,)),
-        Tool("placement", ("text_placement", "alt_output_slot"), ("Find where the map alternative is meant to appear.", "Read the intended output location for the text."), (_MAP,)),
-        Tool("language", ("text_locale", "alt_language_setting"), ("Read the locale configured on a text alternative.", "Get the language and regional setting of the alt text."), (_ALT,)),
-        Tool("edition", ("map_edition", "map_proof_name"), ("Read the proof edition for a map.", "Get the map's recorded edition name."), (_MAP,)),
+        Tool(
+            "order",
+            ("canonical_feature_order", "map_reading_index"),
+            (
+                "Read ordered canonical IDs and the linked text ref.",
+                "Get the reference feature sequence for a map.",
+            ),
+            (_MAP,),
+        ),
+        Tool(
+            "alternative",
+            ("read_accessible_text", "alt_feature_list"),
+            (
+                "Read alt entries as ordered ID and display-name pairs.",
+                "Get the text alternative's drafted feature sequence.",
+            ),
+            (_ALT,),
+        ),
+        Tool(
+            "placement",
+            ("text_placement", "alt_output_slot"),
+            (
+                "Find where the map alternative is meant to appear.",
+                "Read the intended output location for the text.",
+            ),
+            (_MAP,),
+        ),
+        Tool(
+            "language",
+            ("text_locale", "alt_language_setting"),
+            (
+                "Read the locale configured on a text alternative.",
+                "Get the language and regional setting of the alt text.",
+            ),
+            (_ALT,),
+        ),
+        Tool(
+            "edition",
+            ("map_edition", "map_proof_name"),
+            (
+                "Read the proof edition for a map.",
+                "Get the map's recorded edition name.",
+            ),
+            (_MAP,),
+        ),
     ),
     tasks=(
-        *(Task(cohort, ((_CHECK, Call("order", map_ref="{map_ref}", save_as="index"),
-                        Call("alternative", alt="{index.alt}"), Assistant((_FINDINGS[cohort],))),),
-                partial(_cases, cohort=cohort)) for cohort in _COHORTS),
-        Task("output_placement", ((User((
-            "Where is the text alternative for {map_ref} supposed to appear?",
-            "Check the output location for {map_ref}'s accessible description, not its contents.",
-            "Which map panel or publication slot is the text for {map_ref} assigned to?",
-        )), Call("placement", map_ref="{map_ref}"), Assistant(("The assigned location is the {result.placement}.",))),), _cases),
-        Task("configured_locale", ((User((
-            "What locale is configured for text alternative {alt}?",
-            "Read the regional language setting for {alt}, not the feature names.",
-            "Find the configured language and region of the alternative {alt}.",
-        )), Call("language", alt="{alt}"), Assistant(("The locale is {result.language}.",))),), _cases),
-        Task("edition_name", ((User((
-            "Which proof edition is map {map_ref} recorded under?",
-            "Look up the edition name for {map_ref}.",
-            "Can you check which edition {map_ref} belongs to? Just the edition, not the alt.",
-        )), Call("edition", map_ref="{map_ref}"), Assistant(("The recorded edition is {result.edition}.",))),), _cases),
+        *(
+            Task(
+                cohort,
+                (
+                    (
+                        _CHECK,
+                        Call("order", map_ref="{map_ref}", save_as="index"),
+                        Call("alternative", alt="{index.alt}"),
+                        Assistant((_FINDINGS[cohort],)),
+                    ),
+                ),
+                partial(_cases, cohort=cohort),
+            )
+            for cohort in _COHORTS
+        ),
+        Task(
+            "output_placement",
+            (
+                (
+                    User(
+                        (
+                            "Where is the text alternative for {map_ref} supposed to appear?",
+                            "Check the output location for {map_ref}'s accessible description, not its contents.",
+                            "Which map panel or publication slot is the text for {map_ref} assigned to?",
+                        )
+                    ),
+                    Call("placement", map_ref="{map_ref}"),
+                    Assistant(("The assigned location is the {result.placement}.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "configured_locale",
+            (
+                (
+                    User(
+                        (
+                            "What locale is configured for text alternative {alt}?",
+                            "Read the regional language setting for {alt}, not the feature names.",
+                            "Find the configured language and region of the alternative {alt}.",
+                        )
+                    ),
+                    Call("language", alt="{alt}"),
+                    Assistant(("The locale is {result.language}.",)),
+                ),
+            ),
+            _cases,
+        ),
+        Task(
+            "edition_name",
+            (
+                (
+                    User(
+                        (
+                            "Which proof edition is map {map_ref} recorded under?",
+                            "Look up the edition name for {map_ref}.",
+                            "Can you check which edition {map_ref} belongs to? Just the edition, not the alt.",
+                        )
+                    ),
+                    Call("edition", map_ref="{map_ref}"),
+                    Assistant(("The recorded edition is {result.edition}.",)),
+                ),
+            ),
+            _cases,
+        ),
     ),
 )

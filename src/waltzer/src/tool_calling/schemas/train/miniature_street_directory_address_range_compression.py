@@ -3,7 +3,16 @@
 from functools import partial
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 OUTCOMES = ("complete", "parity", "excluded", "partial", "hold", "proof_error")
@@ -76,7 +85,15 @@ def _fixtures():
             allow = False
         else:
             allow = rng.choice((True, False))
-        signature = outcome, bounds, parity, tuple(sorted(excluded)), tuple(sorted(seen)), tuple(sorted(missing)), allow
+        signature = (
+            outcome,
+            bounds,
+            parity,
+            tuple(sorted(excluded)),
+            tuple(sorted(seen)),
+            tuple(sorted(missing)),
+            allow,
+        )
         if signature in signatures:
             continue
         signatures.add(signature)
@@ -102,8 +119,12 @@ ROWS, PROOFS = _fixtures()
 
 def _rule(block):
     _, (lo, hi), parity, excluded, _, _, allow, _ = ROWS[block]
-    return {"window": f"{lo}-{hi}", "parity": parity, "exclude": _csv(excluded),
-            "unknown": "allow" if allow else "bar"}
+    return {
+        "window": f"{lo}-{hi}",
+        "parity": parity,
+        "exclude": _csv(excluded),
+        "unknown": "allow" if allow else "bar",
+    }
 
 
 def _survey(block):
@@ -130,17 +151,25 @@ def _legend(block):
 
 
 def _cases(rng, count, *, outcome=None, printed_only=False):
-    blocks = tuple(key for key, (tag, *_, ticket) in ROWS.items()
-                   if (outcome is None or tag == outcome) and (not printed_only or ticket in PROOFS))
+    blocks = tuple(
+        key
+        for key, (tag, *_, ticket) in ROWS.items()
+        if (outcome is None or tag == outcome)
+        and (not printed_only or ticket in PROOFS)
+    )
     for block in rng.sample(blocks, count):
         _, bounds, parity, excluded, seen, missing, _, ticket = ROWS[block]
         line, _ = _entry(bounds, parity, excluded, seen, missing)
         yield {"block": block, "ticket": ticket, "line": line}
 
 
-FILE = User(("File the compressed labels for miniature block {block} if policy permits. Use only surveyed labels for runs, separate missing from unseen, and check the display proof.",
-             "Update {block}'s toy label line using its rule and survey. Don't bridge holes or treat unseen labels as missing; verify any filing.",
-             "For {block}, compress observed labels by the exhibit's parity and exclusions. Keep absent and unobserved separate. File only if allowed and read back the print."))
+FILE = User(
+    (
+        "File the compressed labels for miniature block {block} if policy permits. Use only surveyed labels for runs, separate missing from unseen, and check the display proof.",
+        "Update {block}'s toy label line using its rule and survey. Don't bridge holes or treat unseen labels as missing; verify any filing.",
+        "For {block}, compress observed labels by the exhibit's parity and exclusions. Keep absent and unobserved separate. File only if allowed and read back the print.",
+    )
+)
 RULE = Call("rule", block="{block}", save_as="rule")
 SURVEY = Call("survey", block="{block}", save_as="survey")
 
@@ -150,50 +179,130 @@ def _review(outcome):
     if outcome == "hold":
         reply = "Not filed: at least one eligible label in {rule.window} was neither seen nor confirmed absent, and unknowns are barred."
     else:
-        steps += (Call("save", block="{block}", line="{line}", save_as="filing"),
-                  Call("proof", ticket="{filing.proof}", save_as="printed"))
-        reply = ("Filed {line}; the display reads {printed.line}. It bridges holes, so verification failed."
-                 if outcome == "proof_error" else "Filed and verified {printed.line} (runs | missing | unobserved).")
-    return Task(outcome, ((*steps, Assistant((reply,))),), partial(_cases, outcome=outcome))
+        steps += (
+            Call("save", block="{block}", line="{line}", save_as="filing"),
+            Call("proof", ticket="{filing.proof}", save_as="printed"),
+        )
+        reply = (
+            "Filed {line}; the display reads {printed.line}. It bridges holes, so verification failed."
+            if outcome == "proof_error"
+            else "Filed and verified {printed.line} (runs | missing | unobserved)."
+        )
+    return Task(
+        outcome, ((*steps, Assistant((reply,))),), partial(_cases, outcome=outcome)
+    )
 
 
 def _read(task, prompts, call, reply, *, printed_only=False):
-    return Task(task, ((User(prompts), call, Assistant((reply,))),), partial(_cases, printed_only=printed_only))
+    return Task(
+        task,
+        ((User(prompts), call, Assistant((reply,))),),
+        partial(_cases, printed_only=printed_only),
+    )
 
 
 BLOCK = Parameter(("block", "model_block"))
 SCHEMA = Schema(
     id="miniature_street_directory_address_range_compression",
     tools=(
-        Tool("rule", ("read_run_policy", "toy_numbering_rule"),
-             ("Read inclusive window, exclusions, gap rule and parity: step 1 for all, 2 for odd/even.",
-              "Get the allowed span, omissions and parity; count by 1 for all or 2 for odd/even."), (BLOCK,)),
-        Tool("survey", ("read_label_census", "inspect_block_tags"),
-             ("Read seen and confirmed absent labels; omissions are unobserved.", "Get witnessed and confirmed missing tags; other slots are unseen."), (BLOCK,)),
-        Tool("save", ("file_range_line", "publish_label_runs"),
-             ("File runs|missing|unobserved. Comma lists, inclusive runs, singles as numbers, - empty.",
-              "Write runs|confirmed missing|unseen: comma lists, start-end runs or singles, - empty."),
-             (BLOCK, Parameter(("line", "directory_line")))),
-        Tool("proof", ("read_range_proof", "inspect_printed_ranges"),
-             ("Get the independently printed line by proof ticket.", "Read what the toy range display actually printed."),
-             (Parameter(("ticket", "proof_code")),)),
-        Tool("legend", ("read_range_legend", "explain_run_notation"),
-             ("Explain the stride and separators for a block.", "Read the label-line syntax key, not its contents."), (BLOCK,)),
+        Tool(
+            "rule",
+            ("read_run_policy", "toy_numbering_rule"),
+            (
+                "Read inclusive window, exclusions, gap rule and parity: step 1 for all, 2 for odd/even.",
+                "Get the allowed span, omissions and parity; count by 1 for all or 2 for odd/even.",
+            ),
+            (BLOCK,),
+        ),
+        Tool(
+            "survey",
+            ("read_label_census", "inspect_block_tags"),
+            (
+                "Read seen and confirmed absent labels; omissions are unobserved.",
+                "Get witnessed and confirmed missing tags; other slots are unseen.",
+            ),
+            (BLOCK,),
+        ),
+        Tool(
+            "save",
+            ("file_range_line", "publish_label_runs"),
+            (
+                "File runs|missing|unobserved. Comma lists, inclusive runs, singles as numbers, - empty.",
+                "Write runs|confirmed missing|unseen: comma lists, start-end runs or singles, - empty.",
+            ),
+            (BLOCK, Parameter(("line", "directory_line"))),
+        ),
+        Tool(
+            "proof",
+            ("read_range_proof", "inspect_printed_ranges"),
+            (
+                "Get the independently printed line by proof ticket.",
+                "Read what the toy range display actually printed.",
+            ),
+            (Parameter(("ticket", "proof_code")),),
+        ),
+        Tool(
+            "legend",
+            ("read_range_legend", "explain_run_notation"),
+            (
+                "Explain the stride and separators for a block.",
+                "Read the label-line syntax key, not its contents.",
+            ),
+            (BLOCK,),
+        ),
     ),
     tasks=(
         *map(_review, OUTCOMES),
-        _read("numbering_policy", ("Read the range rules for {block}.", "What parity, exclusions and gap policy apply to {block}?", "Get {block}'s label window and constraints, not the survey."),
-              RULE, "Window {rule.window}; parity {rule.parity}; excluded {rule.exclude}; unknowns {rule.unknown}."),
-        _read("label_census", ("What did the census actually see or confirm absent on {block}?", "Read {block}'s raw label tally; don't compress it.", "Give me the seen and confirmed absent toy labels at {block}."),
-              SURVEY, "Seen: {survey.seen}. Confirmed absent: {survey.absent}."),
-        _read("printed_ranges", ("Read the range display for proof {ticket}.", "What exact line printed on ticket {ticket}?", "Show what proof {ticket} says without changing it."),
-              Call("proof", ticket="{ticket}", save_as="printed"), "Printed: {printed.line}.", printed_only=True),
-        _read("range_notation", ("Explain the notation on {block}'s range line.", "What do the bars and dashes mean for {block}?", "Read the range legend for {block} without looking up labels."),
-              Call("legend", block="{block}"), "{result}"),
+        _read(
+            "numbering_policy",
+            (
+                "Read the range rules for {block}.",
+                "What parity, exclusions and gap policy apply to {block}?",
+                "Get {block}'s label window and constraints, not the survey.",
+            ),
+            RULE,
+            "Window {rule.window}; parity {rule.parity}; excluded {rule.exclude}; unknowns {rule.unknown}.",
+        ),
+        _read(
+            "label_census",
+            (
+                "What did the census actually see or confirm absent on {block}?",
+                "Read {block}'s raw label tally; don't compress it.",
+                "Give me the seen and confirmed absent toy labels at {block}.",
+            ),
+            SURVEY,
+            "Seen: {survey.seen}. Confirmed absent: {survey.absent}.",
+        ),
+        _read(
+            "printed_ranges",
+            (
+                "Read the range display for proof {ticket}.",
+                "What exact line printed on ticket {ticket}?",
+                "Show what proof {ticket} says without changing it.",
+            ),
+            Call("proof", ticket="{ticket}", save_as="printed"),
+            "Printed: {printed.line}.",
+            printed_only=True,
+        ),
+        _read(
+            "range_notation",
+            (
+                "Explain the notation on {block}'s range line.",
+                "What do the bars and dashes mean for {block}?",
+                "Read the range legend for {block} without looking up labels.",
+            ),
+            Call("legend", block="{block}"),
+            "{result}",
+        ),
     ),
     offer_all_tools=True,
 )
 
 
-SIMULATIONS = {"rule": (direct_case, _rule), "survey": (direct_case, _survey),
-               "save": (direct_case, _save), "proof": (direct_case, _proof), "legend": (direct_case, _legend)}
+SIMULATIONS = {
+    "rule": (direct_case, _rule),
+    "survey": (direct_case, _survey),
+    "save": (direct_case, _save),
+    "proof": (direct_case, _proof),
+    "legend": (direct_case, _legend),
+}

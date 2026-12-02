@@ -3,7 +3,16 @@
 from itertools import product
 from random import Random
 
-from ...schema_types import Assistant, Call, Parameter, Schema, Task, Tool, User, direct_case
+from ...schema_types import (
+    Assistant,
+    Call,
+    Parameter,
+    Schema,
+    Task,
+    Tool,
+    User,
+    direct_case,
+)
 
 
 def _bundles():
@@ -65,8 +74,10 @@ def _pair_values(label, cap):
 
 def _limits(counts, pairs):
     a, b, c = map(int, counts.split("/"))
-    pair_ranges = [_pair_values(label, cap) for label, cap in zip(
-        pairs.split("/"), (min(a, b), min(a, c), min(b, c)))]
+    pair_ranges = [
+        _pair_values(label, cap)
+        for label, cap in zip(pairs.split("/"), (min(a, b), min(a, c), min(b, c)))
+    ]
     low = high = None
     for ab, ac, bc in product(*pair_ranges):
         # Every singleton cell must be nonnegative, and the triple fits in every pair.
@@ -101,7 +112,9 @@ def _compare_cases(rng, count):
         counts, pairs, tally = BUNDLES[case["ref"]]
         low, high = _limits(counts, pairs)
         if low is None:
-            verdict = "The signup inputs conflict, so they can't validate the desk tally."
+            verdict = (
+                "The signup inputs conflict, so they can't validate the desk tally."
+            )
         elif not low <= tally <= high:
             verdict = "That rules out the desk tally."
         elif low == high:
@@ -113,59 +126,142 @@ def _compare_cases(rng, count):
 
 REF = Parameter(("ref", "session_bundle"))
 TOOLS = (
-    Tool("counts", ("session_signup_totals", "read_headcounts"),
-         ("Read per-session signup totals, A/B/C.", "Get individual session counts, not a combined count."), (REF,)),
-    Tool("overlaps", ("signup_pair_overlap", "read_overlap_constraints"),
-         ("Read pair-count ranges, AB/AC/BC.", "Get recorded overlap constraints between session pairs."), (REF,)),
-    Tool("desk", ("read_desk_tally", "manual_unique_tally"),
-         ("Read the separate desk hand count.", "Get the desk's distinct signup tally without reconciling it."), (REF,)),
-    Tool("bounds", ("bound_unique_signups", "distinct_audience_range"),
-         ("Bound union size from A/B/C totals and AB/AC/BC overlaps.",
-          "Use partial pair counts and session totals to compute sharp distinct signup bounds."),
-         (Parameter(("counts", "session_totals")), Parameter(("pairs", "pair_counts")))),
-    Tool("evidence", ("signup_bound_inputs", "read_counts_and_pairs"),
-         ("Get session totals and pair constraints together.", "Read both numerical inputs to the signup bounds."), (REF,)),
+    Tool(
+        "counts",
+        ("session_signup_totals", "read_headcounts"),
+        (
+            "Read per-session signup totals, A/B/C.",
+            "Get individual session counts, not a combined count.",
+        ),
+        (REF,),
+    ),
+    Tool(
+        "overlaps",
+        ("signup_pair_overlap", "read_overlap_constraints"),
+        (
+            "Read pair-count ranges, AB/AC/BC.",
+            "Get recorded overlap constraints between session pairs.",
+        ),
+        (REF,),
+    ),
+    Tool(
+        "desk",
+        ("read_desk_tally", "manual_unique_tally"),
+        (
+            "Read the separate desk hand count.",
+            "Get the desk's distinct signup tally without reconciling it.",
+        ),
+        (REF,),
+    ),
+    Tool(
+        "bounds",
+        ("bound_unique_signups", "distinct_audience_range"),
+        (
+            "Bound union size from A/B/C totals and AB/AC/BC overlaps.",
+            "Use partial pair counts and session totals to compute sharp distinct signup bounds.",
+        ),
+        (Parameter(("counts", "session_totals")), Parameter(("pairs", "pair_counts"))),
+    ),
+    Tool(
+        "evidence",
+        ("signup_bound_inputs", "read_counts_and_pairs"),
+        (
+            "Get session totals and pair constraints together.",
+            "Read both numerical inputs to the signup bounds.",
+        ),
+        (REF,),
+    ),
 )
 
 
 def _evidence(ref):
-    return {"counts": BUNDLES[ref][0], "pairs": BUNDLES[ref][1],
-            "order": "A/B/C totals; AB/AC/BC overlaps (? unknown)"}
+    return {
+        "counts": BUNDLES[ref][0],
+        "pairs": BUNDLES[ref][1],
+        "order": "A/B/C totals; AB/AC/BC overlaps (? unknown)",
+    }
 
 
 def _read(tool, prompts, reply):
-    return Task(tool, ((User(prompts), Call(tool, ref="{ref}"), Assistant((reply,))),), _cases)
+    return Task(
+        tool, ((User(prompts), Call(tool, ref="{ref}"), Assistant((reply,))),), _cases
+    )
 
 
 def _estimate(task, prompts, reply, cases):
-    return Task(task, ((User(prompts), Call("evidence", ref="{ref}", save_as="inputs"),
-                        Call("bounds", counts="{inputs.counts}", pairs="{inputs.pairs}"), Assistant((reply,))),), cases)
+    return Task(
+        task,
+        (
+            (
+                User(prompts),
+                Call("evidence", ref="{ref}", save_as="inputs"),
+                Call("bounds", counts="{inputs.counts}", pairs="{inputs.pairs}"),
+                Assistant((reply,)),
+            ),
+        ),
+        cases,
+    )
 
 
 SCHEMA = Schema(
-    "reading_room_program_audience_overlap_bounds", TOOLS,
+    "reading_room_program_audience_overlap_bounds",
+    TOOLS,
     (
-        _estimate("bound_audience", ("What's the smallest and largest distinct signup count for {ref}?",
-                                    "Bound the audience across {ref}; use the overlaps, not just the sum.",
-                                    "How many different people may have signed up for {ref}? Give tight bounds."),
-                  "{result.finding}", _cases),
-        _estimate("reconcile_tally", ("The desk hand-counted {audit} distinct signups for {ref}. Does that fit the signup records?",
-                                      "Compare the independent hand tally of {audit} for {ref} with the possible distinct signup counts.",
-                                      "Could the desk's figure of {audit} unique signups for {ref} be right, given the totals and overlaps?"),
-                  "{result.finding} {verdict}", _compare_cases),
-        _read("counts", ("Give me the separate signup totals for {ref}; don't combine them.",
-                         "How many signed up for each of A, B and C in {ref}?",
-                         "Pull just the session headcounts from {ref}."), "A/B/C totals: {result.counts}."),
-        _read("overlaps", ("What pair overlaps are on file for {ref}? Keep unknowns explicit.",
-                           "Read the cross-signup constraints in {ref}, without estimating audience size.",
-                           "I need the recorded AB, AC and BC intersections for {ref}, not headcounts."),
-              "AB/AC/BC: {result.pairs} (? = unknown)."),
-        _read("desk", ("I haven't approved a public total for {ref}; just tell me what the desk counted.",
-                       "What is the hand tally of distinct signups for {ref}? Don't reconcile it yet.",
-                       "Read the desk's count for {ref}, not a claim for publication."),
-              "The desk counted {result.tally} distinct signups. That's the hand tally only."),
-    ), offer_all_tools=True,
+        _estimate(
+            "bound_audience",
+            (
+                "What's the smallest and largest distinct signup count for {ref}?",
+                "Bound the audience across {ref}; use the overlaps, not just the sum.",
+                "How many different people may have signed up for {ref}? Give tight bounds.",
+            ),
+            "{result.finding}",
+            _cases,
+        ),
+        _estimate(
+            "reconcile_tally",
+            (
+                "The desk hand-counted {audit} distinct signups for {ref}. Does that fit the signup records?",
+                "Compare the independent hand tally of {audit} for {ref} with the possible distinct signup counts.",
+                "Could the desk's figure of {audit} unique signups for {ref} be right, given the totals and overlaps?",
+            ),
+            "{result.finding} {verdict}",
+            _compare_cases,
+        ),
+        _read(
+            "counts",
+            (
+                "Give me the separate signup totals for {ref}; don't combine them.",
+                "How many signed up for each of A, B and C in {ref}?",
+                "Pull just the session headcounts from {ref}.",
+            ),
+            "A/B/C totals: {result.counts}.",
+        ),
+        _read(
+            "overlaps",
+            (
+                "What pair overlaps are on file for {ref}? Keep unknowns explicit.",
+                "Read the cross-signup constraints in {ref}, without estimating audience size.",
+                "I need the recorded AB, AC and BC intersections for {ref}, not headcounts.",
+            ),
+            "AB/AC/BC: {result.pairs} (? = unknown).",
+        ),
+        _read(
+            "desk",
+            (
+                "I haven't approved a public total for {ref}; just tell me what the desk counted.",
+                "What is the hand tally of distinct signups for {ref}? Don't reconcile it yet.",
+                "Read the desk's count for {ref}, not a claim for publication.",
+            ),
+            "The desk counted {result.tally} distinct signups. That's the hand tally only.",
+        ),
+    ),
+    offer_all_tools=True,
 )
 
-SIMULATIONS = {"counts": (direct_case, _counts), "overlaps": (direct_case, _overlaps),
-               "desk": (direct_case, _desk), "bounds": (direct_case, _bounds), "evidence": (direct_case, _evidence)}
+SIMULATIONS = {
+    "counts": (direct_case, _counts),
+    "overlaps": (direct_case, _overlaps),
+    "desk": (direct_case, _desk),
+    "bounds": (direct_case, _bounds),
+    "evidence": (direct_case, _evidence),
+}
