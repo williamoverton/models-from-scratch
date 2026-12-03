@@ -371,11 +371,14 @@ headless mode; the default is `0`. The delay applies after completed updates,
 and validation forward passes use one third of it. Average update time
 includes the update delay. Delay changes are not saved to checkpoints.
 
-The panel below loss shows a fixed prompt after the first completed step of
+The panel below loss shows a fixed simulated Waltzer ticket-booth preview, separate from the
+bundled training and validation schemas, after the first completed step of
 each session and every 500 steps. **Generated tool call** is the model's proposal.
 **Generated answer from supplied reference result** is a separate generation;
 it receives a reference call and result even when the proposed call is wrong.
-Control markers such as `<EXECUTE>` are displayed, not acted on. Text remains
+The preview shows the user request, reference call, and receipt on separate
+lines instead of repeating the serialized tool catalog. Generated control
+markers such as `<EXECUTE>` are displayed, not acted on. Text remains
 visible when progress metrics update or training stops.
 
 `training.log` and `checkpoint.pt` live in the run directory. The trainer

@@ -12,15 +12,27 @@ from shared.sampling import sample_tokens
 from .framing import format_prefix, format_prompt
 
 _SAMPLE = {
-    "tools": [{
-        "name": "lookup_api_endpoint",
-        "description": "Look up a resource endpoint in the sample API registry.",
-        "parameters": ["resource_name"],
-    }],
+    "tools": [
+        {
+            "name": "quote_waltzer_fare",
+            "description": "Quote the price of Waltzer ride tickets without selling them.",
+            "parameters": ["quantity"],
+        },
+        {
+            "name": "sell_waltzer_tickets",
+            "description": "Record a cash sale and issue Waltzer ride tickets in the simulated booth.",
+            "parameters": ["quantity", "cash_tendered"],
+        },
+        {
+            "name": "read_waltzer_hours",
+            "description": "Look up the Waltzer ride's opening hours for a given day.",
+            "parameters": ["day"],
+        },
+    ],
     "messages": [
-        {"role": "user", "content": "Look up the endpoint for the orders resource in the sample API."},
-        {"role": "assistant", "tool_call": {"name": "lookup_api_endpoint", "arguments": ["orders"]}},
-        {"role": "tool", "content": "orders: /v1/orders"},
+        {"role": "user", "content": "Three tickets for the Waltzer, please. Here's £20 cash."},
+        {"role": "assistant", "tool_call": {"name": "sell_waltzer_tickets", "arguments": ["3", "20.00"]}},
+        {"role": "tool", "content": "Issued 3 Waltzer tickets at £4.50 each. Total: £13.50. Cash change: £6.50."},
     ],
 }
 
@@ -31,17 +43,22 @@ def create_preview(model, tokenizer: Tokenizer, config: ModelConfig, device: tor
     """Publish both continuations together; the answer uses only the reference prefix."""
     if stop_event.is_set():
         return None
-    prompt = format_prompt(tokenizer, _SAMPLE["messages"][0]["content"], _SAMPLE["tools"])
+    user, supplied_call, result = _SAMPLE["messages"]
+    prompt = format_prompt(tokenizer, user["content"], _SAMPLE["tools"])
     reference = format_prefix(tokenizer, _SAMPLE)
+    call = supplied_call["tool_call"]
+    arguments = ", ".join(call["arguments"])
     controls = tokenizer.control_token_ids
     terminators = {controls["<EXECUTE>"], controls["<END_OF_DOCUMENT>"]}
     was_training = model.training
     model.eval()
     try:
         examples = []
-        for label, prefix in (
-            ("Generated tool call", prompt),
-            ("Generated answer from supplied reference result", reference),
+        # Show a compact transcript without repeating the serialized tool catalog.
+        for label, prefix, context in (
+            ("Generated tool call", prompt, f"User: {user['content']}\n"),
+            ("Generated answer from supplied reference result", reference,
+             f"Reference call: {call['name']}({arguments})\nTool result: {result['content']}\n"),
         ):
             if stop_event.is_set():
                 return None
@@ -49,7 +66,6 @@ def create_preview(model, tokenizer: Tokenizer, config: ModelConfig, device: tor
                                       temperature=temperature, forbidden_token=controls["<ASSISTANT>"])
             if generated is None or stop_event.is_set():
                 return None
-            context = tokenizer.decode(prefix)
             completion = (tokenizer.decode(generated) if generated
                           else "No room to generate within this bundle's context limit.")
             examples.append(TextGenerationExample(label, context, completion))
