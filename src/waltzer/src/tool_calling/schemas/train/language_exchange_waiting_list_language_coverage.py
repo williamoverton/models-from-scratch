@@ -205,8 +205,8 @@ SCHEMA = Schema(
             "coverage",
             ("read_open_language_seats", "get_exchange_coverage_plan"),
             (
-                "Read live language gaps, ranking policy and roster reference.",
-                "Find unmet table demand and current wait-list rules.",
+                "Read seat gaps, ranking rules, and roster ID.",
+                "Read open seats and wait-list rules.",
             ),
             (SESSION,),
         ),
@@ -232,8 +232,8 @@ SCHEMA = Schema(
             "published",
             ("read_published_language_gaps", "get_noticeboard_coverage"),
             (
-                "Read the independently published language vacancy counts.",
-                "Look up the seat gaps displayed on the noticeboard.",
+                "Read published language seat counts.",
+                "Read noticeboard seat gaps.",
             ),
             (SESSION,),
         ),

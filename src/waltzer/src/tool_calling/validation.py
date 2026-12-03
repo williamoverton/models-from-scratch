@@ -28,21 +28,17 @@ def stage_masks(targets: torch.Tensor, tokenizer: Tokenizer) -> dict[str, torch.
     control = tokenizer.control_token_ids
     call_start = targets == control["<TOOL_CALL>"]
     call_end = targets == control["<EXECUTE>"]
-    answer_start = targets == control["<ASSISTANT>"]
-    answer_end = targets == control["<END_OF_DOCUMENT>"]
     call = (call_start.cumsum(1) - call_end.cumsum(1) + call_end) > 0
     supervised = targets != IGNORE_TARGET
 
     positions = torch.arange(1, targets.shape[1] + 1, device=targets.device)
-    answer_boundary = torch.where(answer_start, positions, 0).cummax(1).values
     name_boundary = torch.where(call_start, positions, 0).cummax(1).values
-    answer = (answer_boundary > name_boundary) | answer_end
     argument_boundary = torch.where(
         (targets == control["<DELIMETER>"]) | call_end, positions, 0
     ).cummax(1).values
     name = call & ~call_start & (name_boundary > argument_boundary)
     return {"call": call & supervised, "name": name & supervised,
-            "arguments": call & ~call_start & ~name & supervised, "answer": answer & supervised}
+            "arguments": call & ~call_start & ~name & supervised, "answer": ~call & supervised}
 
 
 def _evenly_spaced(records: list, count: int) -> list:
@@ -65,13 +61,16 @@ def _balanced_sample(groups: dict, budget: int) -> list[Record]:
 
 
 def _reference(record: Record, tool: int, call: int, terminators: set[int], tokenizer: Tokenizer):
-    """Find the supervised call and whether its prefix offers multiple tools."""
+    """Find a supervised call after a supplied assistant marker and count its offered tools."""
     tokens = record.tokens.tolist()
     if call not in tokens:
         return None
     mask = record.mask.tolist()
+    assistant = tokenizer.control_token_ids["<ASSISTANT>"]
     for start, token in enumerate(tokens):
         if token != call or start == 0 or not mask[start]:
+            continue
+        if tokens[start - 1] != assistant or mask[start - 1]:
             continue
         end = start + 1
         while end < len(tokens) and tokens[end] in tokenizer.vocabulary and mask[end]:
@@ -94,6 +93,7 @@ class Validation:
         control = tokenizer.control_token_ids
         tool_id = control["<TOOL>"]
         self.call_id = control["<TOOL_CALL>"]
+        self.assistant_id = control["<ASSISTANT>"]
         self.terminators = {control["<DELIMETER>"], control["<EXECUTE>"]}
         groups = defaultdict(list)
         references = defaultdict(list)
@@ -128,6 +128,7 @@ class Validation:
                     logits = model(inputs)[torch.arange(len(active), device=device), lengths - 1]
                 if not torch.isfinite(logits).all().item():
                     raise FloatingPointError("Non-finite logits during greedy tool-name validation.")
+                logits[:, self.assistant_id] = -torch.inf
                 following = []
                 for (prefix, expected, emitted, started, multiple), token in zip(active, logits.argmax(-1).tolist()):
                     if not started:

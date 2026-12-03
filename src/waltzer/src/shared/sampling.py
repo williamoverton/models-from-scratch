@@ -13,7 +13,8 @@ _SAMPLE_TOKENS = 128
 
 
 def sample_tokens(model, prefix: list[int], terminators: set[int], config: ModelConfig,
-                   device: torch.device, stop_event: Event, *, temperature: float, fresh: bool = False) -> list[int] | None:
+                   device: torch.device, stop_event: Event, *, temperature: float, fresh: bool = False,
+                   forbidden_token: int | None = None) -> list[int] | None:
     """Generate within the remaining context using an independent RNG."""
     size = len(prefix)
     budget = min(_SAMPLE_TOKENS, config.context_length - size)
@@ -34,6 +35,8 @@ def sample_tokens(model, prefix: list[int], terminators: set[int], config: Model
             logits = model(ids[:, :position], last_token_only=True).float()
         if not torch.isfinite(logits).all().item():
             raise FloatingPointError("Non-finite logits while generating the fixed examples.")
+        if forbidden_token is not None:
+            logits[..., forbidden_token] = -torch.inf
         probabilities = torch.softmax(logits / temperature, dim=-1)
         token = torch.multinomial(probabilities, 1, generator=generator)
         token_id = token.item()

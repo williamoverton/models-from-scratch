@@ -290,7 +290,7 @@ Preparation uses seed 42 by default and refuses an existing output path.
 It generates inspectable JSONL from bundled Python simulations under
 `structured/`, then uses the Waltzer Base tokenizer to write `train.parquet`
 and `validation.parquet`. Each row stores `tokens`, `loss_mask`, and
-`schema_id`; the mask selects assistant targets.
+`schema_id`; the mask selects assistant payloads, not runtime-supplied turn markers.
 Keep the splits, tokenizer, and manifest together.
 
 Each schema can define up to ten independent tasks. By default, **each
@@ -335,7 +335,8 @@ Preparation and training both accept `--base-dir`, which defaults to
 weights. The base context determines the row limit: an 800-token model
 accepts up to 801 stored IDs, since the last ID is only a target. Overlength
 interactions are rejected, not truncated. Use `--seed N` to vary the corpus.
-Reprepare old tool bundles that used a separately fitted tokenizer.
+Tool bundle v3 requires a fresh preparation and a new fine-tuning run from
+the same Base. Older tool checkpoints use different framing and cannot resume.
 
 ## Train in Textual
 
@@ -353,6 +354,10 @@ update 200 and then holds. Overflow skips don't advance the schedule. Fresh
 runs report held-out loss and tool-choice accuracy at step 0 before updating
 any weights. Tune the recipe in [`tool_calling/settings.py`](src/tool_calling/settings.py)
 without changing pretraining settings.
+
+The `waltzer train` command enables expandable CUDA memory segments by
+default to reduce fragmentation from variable batch lengths. An explicit
+`PYTORCH_ALLOC_CONF` or `PYTORCH_CUDA_ALLOC_CONF` overrides the default.
 
 The training split stays on disk. Startup reads the Parquet footer rather
 than decoding the training corpus; batches fetch rows through a bounded
@@ -382,8 +387,11 @@ existing fine-tune. Incompatible checkpoints are never overwritten.
 ## What the model learns
 
 The model combines causal convolution with local and global attention. During
-training, the whole interaction is visible as a causal prefix; next-token loss
-is applied only to assistant tokens, including structured calls and answers.
+training, the whole interaction is visible as a causal prefix. The runtime
+supplies `<ASSISTANT>` after the user message or tool result to signal that
+generation can begin. Next-token loss skips that marker and trains the model
+to choose `<TOOL_CALL>` or text; it also supervises the call's `<EXECUTE>` and
+the interaction's `<END_OF_DOCUMENT>`. Generation never samples `<ASSISTANT>`.
 The validation split holds out schemas, not necessarily operation patterns.
 Greedy tool-name accuracy checks the first call's framing and name, not
 argument correctness or end-to-end success. `greedy multi-tool name accuracy`

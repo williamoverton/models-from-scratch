@@ -93,6 +93,10 @@ def main() -> None:
         return
 
     if args.command == "train":
+        # Set the allocator before importing the CUDA training worker.
+        if "PYTORCH_ALLOC_CONF" not in os.environ:
+            os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
         from .training import training_session
 
         try:

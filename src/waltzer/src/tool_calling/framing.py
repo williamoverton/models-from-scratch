@@ -55,8 +55,8 @@ def _parts(record: dict) -> Iterator[tuple[str, bool]]:
             call = message.get("tool_call")
             if content is None and call is None:
                 raise ValueError("Assistant message needs content or a tool call.")
+            yield _Control.ASSISTANT, False
             if content is not None:
-                yield _Control.ASSISTANT, True
                 yield content, True
             if call is not None:
                 yield _Control.TOOL_CALL, True
@@ -84,10 +84,14 @@ def _encode_piece(tokenizer: Tokenizer, value: str, encode_text: _TextEncoder) -
 
 
 def format_prefix(tokenizer: Tokenizer, record: dict) -> list[int]:
-    """Frame tools and supplied turns without a response marker or document end."""
+    """Frame supplied history and open a new assistant turn for generation."""
+    messages = record["messages"]
+    if not messages or messages[-1]["role"] not in ("user", "tool"):
+        raise ValueError("Generation history must end with a user or tool message.")
     tokens = []
     for value, _ in _parts(record):
         tokens.extend(_encode_piece(tokenizer, value, tokenizer.encode))
+    tokens.append(tokenizer.control_token_ids[_Control.ASSISTANT.value])
     return tokens
 
 

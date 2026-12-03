@@ -17,7 +17,7 @@ from .framing import CONTROL_TOKENS, format_record
 from .tool_base import DEFAULT_BASE_DIR, ToolBase
 
 MANIFEST_FORMAT = "tool-calling-data"
-MANIFEST_VERSION = 2
+MANIFEST_VERSION = 3
 ENCODED_SCHEMA = pa.schema([
     pa.field("tokens", pa.list_(pa.field("element", pa.int32(), nullable=False)), nullable=False),
     pa.field("loss_mask", pa.list_(pa.field("element", pa.bool_(), nullable=False)), nullable=False),

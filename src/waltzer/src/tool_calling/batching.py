@@ -51,16 +51,36 @@ def _object(data: bytes, path: Path) -> dict:
     return value
 
 
-def _assistant_mask_matches(tokens: list[int], mask: list[bool], supervision: dict[int, bool],
-                            eod: int) -> bool:
-    """Ordinary tokens and delimiters inherit the supervision of their framing segment."""
+def _assistant_mask_matches(tokens: list[int], mask: list[bool], boundaries: dict[int, str]) -> bool:
+    """Check that only framed assistant payload and the document end are supervised."""
+    preceding = None
     expected = False
     for index, (token, active) in enumerate(zip(tokens, mask)):
-        if token == eod and index != len(tokens) - 1:
-            return False
-        expected = supervision.get(token, expected)
-        if active != expected:
-            return False
+        boundary = boundaries.get(token)
+        if boundary is None:
+            if active != expected:
+                return False
+            continue
+        if boundary == "<ASSISTANT>":
+            if active or preceding not in (
+                None, "<TOOL_END>", "<USER>", "<TOOL_RESULT_END>", "<ASSISTANT>", "<EXECUTE>",
+            ):
+                return False
+            expected = True
+        elif boundary == "<TOOL_CALL>":
+            if not active or preceding != "<ASSISTANT>":
+                return False
+        elif boundary == "<EXECUTE>":
+            if not active or preceding != "<TOOL_CALL>":
+                return False
+        elif boundary == "<END_OF_DOCUMENT>":
+            if not active or index != len(tokens) - 1:
+                return False
+        else:
+            if active:
+                return False
+            expected = False
+        preceding = boundary
     return True
 
 
@@ -80,12 +100,7 @@ class _ParquetRecords(Sequence[Record]):
         self._vocab_size = tokenizer.vocab_size
         controls = tokenizer.control_token_ids
         self._eod = controls["<END_OF_DOCUMENT>"]
-        self._supervision = {
-            controls[marker]: marker in {
-                "<TOOL_CALL>", "<EXECUTE>", "<ASSISTANT>", "<END_OF_DOCUMENT>",
-            }
-            for marker in CONTROL_TOKENS if marker != "<DELIMETER>"
-        }
+        self._boundaries = {token: marker for marker, token in controls.items() if marker != "<DELIMETER>"}
         self._ends: list[int] = []
         footer = split.metadata
         end = 0
@@ -139,7 +154,7 @@ class _ParquetRecords(Sequence[Record]):
             and all(type(token) is int and 0 <= token < self._vocab_size for token in tokens)
             and all(type(value) is bool for value in mask)
             and not mask[0] and mask[-1] and tokens[-1] == self._eod
-            and _assistant_mask_matches(tokens, mask, self._supervision, self._eod)
+            and _assistant_mask_matches(tokens, mask, self._boundaries)
             and isinstance(schema_id, str) and schema_id
         ):
             raise ValueError(
