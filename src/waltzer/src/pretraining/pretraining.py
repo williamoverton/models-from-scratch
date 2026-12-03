@@ -6,7 +6,7 @@ from logging import Logger
 from math import cos, isfinite, pi
 from pathlib import Path
 from threading import Event
-from time import perf_counter, sleep
+from time import perf_counter
 
 from model_training.progress import ProgressCallback, TextGenerationPreview, TrainingProgress, TrainingStarted
 import numpy as np
@@ -16,6 +16,7 @@ from torch.nn import functional as F
 from shared._checkpoint_io import lock_run
 from shared.forward_trace import log_forward_failure
 from shared.model import LanguageModel
+from shared.pacing import VALIDATION_DELAY_SCALE, pace
 from shared.precision import autocast
 from shared.sampling import SAMPLE_INTERVAL
 
@@ -90,21 +91,6 @@ class _TrainingGraph:
         return self.loss
 
 
-_VALIDATION_DELAY_SCALE = 1 / 3
-
-
-def _pace(stop_event: Event, step_delay: Callable[[], float], *, scale: float = 1.0) -> float:
-    """Idle after a unit of GPU work; return the end time for throughput accounting."""
-    completed_at = finished_at = perf_counter()
-    remaining = step_delay() * scale
-    # Re-read live edits during short sleeps without taking the headless signal handler's event lock.
-    while remaining > 0 and not stop_event.is_set():
-        sleep(min(remaining, 0.1))
-        finished_at = perf_counter()
-        remaining = step_delay() * scale - (finished_at - completed_at)
-    return finished_at
-
-
 @torch.no_grad()
 def _validate(model: LanguageModel, validation: dict[str, PackedSplit], config: PretrainSettings,
               device: torch.device, stop_event: Event, step_delay: Callable[[], float]) -> dict[str, float] | None:
@@ -126,7 +112,7 @@ def _validate(model: LanguageModel, validation: dict[str, PackedSplit], config: 
                     total += _loss(model, batch, "sum").item()
                 del batch
                 # Validation runs only the forward pass, so the full update delay over-throttles it.
-                _pace(stop_event, step_delay, scale=_VALIDATION_DELAY_SCALE)
+                pace(stop_event, step_delay, scale=VALIDATION_DELAY_SCALE)
             if not isfinite(total):
                 raise FloatingPointError(f"Non-finite {source} validation loss.")
             losses[source] = total / (sample_size * config.model.context_length)
@@ -270,7 +256,7 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
         else:
             break
         del batch
-        measured_seconds += _pace(stop_event, step_delay) - started
+        measured_seconds += pace(stop_event, step_delay) - started
         validation_metrics = validate_if_due()
         stopping = stop_event.is_set()
         if (stopping or progress.step % config.checkpoint_interval == 0) and progress.step != saved["step"]:

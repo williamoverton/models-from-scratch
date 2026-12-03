@@ -1,6 +1,6 @@
 """Train, validate, checkpoint, and publish fixed previews from the Textual worker."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import contextmanager
 from logging import Logger
 from math import isfinite
@@ -13,10 +13,11 @@ import torch
 
 from shared._checkpoint_io import lock_run
 from shared.model import LanguageModel
+from shared.pacing import pace
 from shared.precision import autocast
 from shared.sampling import SAMPLE_INTERVAL
 
-from .batching import BundleManifest, TokenBatcher, load_bundle, read_bundle_manifest
+from .batching import BundleManifest, Record, TokenBatcher, open_bundle, read_bundle_manifest
 from .checkpoint import CHECKPOINT_NAME, read_checkpoint, restore_checkpoint, save_checkpoint
 from .generation import create_preview
 from .settings import ADAMW_OPTIONS, ToolSettings
@@ -55,12 +56,18 @@ def _add_validation_metrics(result, metrics: dict[str, float], log: Logger, step
 
 
 @contextmanager
-def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path):
+def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path, verify_splits: bool = False):
     """Validate the run before the dashboard or headless launcher can write to it."""
     base = ToolBase.load(base_dir)
     settings = ToolSettings()
     base.read_tokenizer()
     manifest = read_bundle_manifest(data_dir, base)
+    # The final token in each interaction is a target, not a model input.
+    longest_input = max(manifest.splits[name]["max_tokens"] for name in ("train", "validation")) - 1
+    if longest_input > base.config.context_length:
+        raise ValueError(f"Waltzer Base supports {base.config.context_length} input positions, but "
+                         f"the prepared data needs {longest_input}. Run prepare-data with the same "
+                         "--base-dir and --output-dir <new-directory>.")
     if run_dir.is_symlink() or (run_dir.exists() and not run_dir.is_dir()):
         raise ValueError(f"Run path {run_dir} is not a real directory. Use another --run-dir.")
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -93,8 +100,10 @@ def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path):
                 return checkpoint
             return read_checkpoint(path, base.config, settings, manifest.digest)
 
-        def train(report: ProgressCallback, stop_event: Event, *, log: Logger) -> None:
-            _run_training(report, stop_event, data_dir, path, base, manifest, settings, take_checkpoint, log)
+        def train(report: ProgressCallback, stop_event: Event, *, log: Logger,
+                  step_delay: Callable[[], float]) -> None:
+            _run_training(report, stop_event, data_dir, path, base, manifest, settings,
+                          take_checkpoint, log, step_delay, verify_splits=verify_splits)
 
         yield train
 
@@ -121,28 +130,27 @@ def _base_model(base: ToolBase, device: torch.device) -> LanguageModel:
 
 def _run_training(report: ProgressCallback, stop_event: Event, data_dir: Path, path: Path,
                   base: ToolBase, manifest: BundleManifest, settings: ToolSettings,
-                  take_checkpoint: Callable[[], dict | None], log: Logger) -> None:
+                  take_checkpoint: Callable[[], dict | None], log: Logger,
+                  step_delay: Callable[[], float], *, verify_splits: bool) -> None:
     if stop_event.is_set():
         return
     if not torch.cuda.is_available():
         raise RuntimeError("Tool-calling training requires CUDA.")
     device = torch.device("cuda", torch.cuda.current_device())
     log.info("Checking prepared data bundle: %s", data_dir)
-    splits = load_bundle(data_dir, manifest, stop_event)
-    if splits is None:
-        return
-    train_records, validation_records = splits
-    del splits
+    with open_bundle(data_dir, manifest, stop_event, verify_splits=verify_splits) as splits:
+        if splits is None or stop_event.is_set():
+            return
+        _train_bundle(report, stop_event, path, base, manifest, settings, take_checkpoint, log,
+                      step_delay, device, *splits)
+
+
+def _train_bundle(report: ProgressCallback, stop_event: Event, path: Path, base: ToolBase,
+                  manifest: BundleManifest, settings: ToolSettings,
+                  take_checkpoint: Callable[[], dict | None], log: Logger,
+                  step_delay: Callable[[], float], device: torch.device,
+                  train_records: Sequence[Record], validation_records: list[Record]) -> None:
     config = base.config
-    # The final token in each interaction is a target, not a model input.
-    longest_input = max(len(record.tokens) - 1
-                        for split in (train_records, validation_records) for record in split)
-    if longest_input > config.context_length:
-        raise ValueError(f"Waltzer Base supports {config.context_length} input positions, but "
-                         f"the prepared data needs {longest_input}. Run prepare-data with the same "
-                         "--base-dir and --output-dir <new-directory>.")
-    if stop_event.is_set():
-        return
     state = take_checkpoint()
     torch.manual_seed(settings.seed)
     if state is None:
@@ -167,19 +175,18 @@ def _run_training(report: ProgressCallback, stop_event: Event, data_dir: Path, p
     report(TrainingStarted(step))
     tokenizer = manifest.tokenizer
     validation = Validation(validation_records, tokenizer, config, settings, stop_event)
-    del validation_records  # Validation retains only the selected rows and tool-name prefixes.
     if step == 0 and not stop_event.is_set():
-        result = validation.evaluate(model, device, stop_event)
+        result = validation.evaluate(model, device, stop_event, step_delay)
         if result is not None:
             metrics = {}
             _add_validation_metrics(result, metrics, log, step)
             report(TrainingProgress(step, None, metrics))
     _train(report, stop_event, log, path, manifest.digest, config, settings, device,
-           model, batcher, tokenizer, optimizer, scaler, validation, step)
+           model, batcher, tokenizer, optimizer, scaler, validation, step, step_delay)
 
 
 def _train(report, stop_event, log, path, manifest_digest, config, settings, device, model,
-           batcher, tokenizer, optimizer, scaler, validation, start_step):
+           batcher, tokenizer, optimizer, scaler, validation, start_step, step_delay):
     model.train()
     step = saved_step = reported_step = start_step
     previous_scale = scaler.get_scale()
@@ -232,7 +239,7 @@ def _train(report, stop_event, log, path, manifest_digest, config, settings, dev
         checkpoint_due = step % settings.checkpoint_interval == 0
         if diagnostics_due or preview_due or checkpoint_due or stop_event.is_set():
             torch.cuda.synchronize(device)
-        measured_seconds += perf_counter() - started
+        measured_seconds += pace(stop_event, step_delay) - started
         measured_steps += 1
 
         metrics = None
@@ -251,7 +258,7 @@ def _train(report, stop_event, log, path, manifest_digest, config, settings, dev
         del logits, targets
 
         if diagnostics_due and not stop_event.is_set():
-            result = validation.evaluate(model, device, stop_event)
+            result = validation.evaluate(model, device, stop_event, step_delay)
             if result is not None:
                 _add_validation_metrics(result, metrics, log, step)
         if checkpoint_due or stop_event.is_set():

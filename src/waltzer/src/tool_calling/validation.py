@@ -1,6 +1,7 @@
 """Measure held-out assistant loss and free-running greedy tool-name accuracy."""
 
 from collections import defaultdict
+from collections.abc import Callable
 from threading import Event
 
 from model_tokenizer import Tokenizer
@@ -9,6 +10,7 @@ from torch.nn import functional as F
 from torch.nn.utils.rnn import pad_sequence
 
 from shared.config import ModelConfig
+from shared.pacing import VALIDATION_DELAY_SCALE, pace
 from shared.precision import autocast
 
 from .batching import IGNORE_TARGET, Record, pack_batch
@@ -106,7 +108,7 @@ class Validation:
         self.references = [reference for schema in sorted(references)
                            for reference in _evenly_spaced(references[schema], min(5, len(references[schema])))]
 
-    def _tool_name_accuracy(self, model, device, stop_event):
+    def _tool_name_accuracy(self, model, device, stop_event, step_delay):
         correct = multi_correct = 0
         multi_evaluated = sum(multiple for _, _, multiple in self.references)
         for offset in range(0, len(self.references), self.batch_size):
@@ -142,10 +144,11 @@ class Validation:
                             prefix.append(token)
                             following.append((prefix, expected, emitted, True, multiple))
                 active = following
+                pace(stop_event, step_delay, scale=VALIDATION_DELAY_SCALE)
         return (correct, len(self.references)), (multi_correct, multi_evaluated)
 
     @torch.no_grad()
-    def evaluate(self, model, device: torch.device, stop_event: Event):
+    def evaluate(self, model, device, stop_event: Event, step_delay: Callable[[], float]):
         """Return token-weighted loss breakdowns and greedy counts, or no partial report."""
         was_training = model.training
         model.eval()
@@ -173,7 +176,8 @@ class Validation:
                     stats[0] += total
                     stats[1] += count
                     stats[2] += 1
-            accuracy = self._tool_name_accuracy(model, device, stop_event)
+                pace(stop_event, step_delay, scale=VALIDATION_DELAY_SCALE)
+            accuracy = self._tool_name_accuracy(model, device, stop_event, step_delay)
             if accuracy is None or stop_event.is_set():
                 return None
             return stages, schemas, accuracy

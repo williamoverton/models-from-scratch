@@ -2,6 +2,7 @@
 
 - Keep model architecture and shared runtime primitives in `src/shared/`, pretraining in `src/pretraining/`, and tool data and fine-tuning in `src/tool_calling/`. Flavor packages depend on shared code, not on each other. Keep the common CLI and release handoff working.
 - Keep bundled schema splits separate. Schema code is trusted local simulation; do not connect it to live services or execute model-generated calls. Tool fine-tuning uses the base model's tokenizer and initial weights. Keep structured JSONL inspectable and write typed Parquet with schema IDs and assistant-only loss masks.
+- Open the tool training Parquet split by footer and fetch sampled rows through a bounded cache; do not materialize training rows during startup. The held-out split stays small and in memory. Keep full split hash scans opt-in, validate rows on access, and preserve the checkpointed sampling order.
 - Define prompt tools in `Schema.tools` and alternative conversations in `Task.traces`. A `Call` references a stable tool ID in the module's offline `SIMULATIONS` map; it emits the tool result as context. Include every called tool in the shuffled prompt catalog. Keep only assistant turns supervised and tool sampling independent of case generation.
 - Pretraining prepares disk-backed next-token windows separately from tool-call data. Keep source readers out of the training loop; split by document before packing and bind resume to prepared manifests, the tokenizer, and the ordered source mix.
 - Keep the current ordered pretraining source mix and cursor rules together. Resume only the current mix; use weights-only initialization in a separate run when the mix changes. Weight combined validation loss by current update shares.
@@ -12,8 +13,8 @@
   left by the filter from next-token loss.
 - Keep `ModelConfig` architecture-only. Each flavor owns its batch size, optimizer, learning-rate schedule, and preview settings. Tool fine-tuning gets its architecture from the frozen base release.
 - Keep pretraining launch settings in `PretrainConfig`, separate from checkpointed model settings. The `pretrain` command takes no training arguments.
-- Keep `PretrainConfig.step_delay_seconds` out of checkpoint settings. Pace committed updates with the live delay and forward-only validation batches with one third of it. Include only update delays in training throughput, and keep Stop responsive in Textual and headless mode.
-  The pretraining dashboard supplies a session-local delay to the worker; live edits never rewrite `config.py` or checkpoints.
+- Share live pacing between pretraining and tool fine-tuning. Pace completed updates with the full delay and validation forward passes with one third. Include only update delays in training timing and keep Stop responsive in Textual and headless mode.
+  `PretrainConfig.step_delay_seconds` and `waltzer train --step-delay` set initial values. Dashboard edits are session-local; neither trainer stores the delay in checkpoints.
 - Keep window sizes and shared loops inline in `ModelConfig.block_schedule`. A `Loop` contains ordinary block specs, never other loops. Tool training requires an identical schedule on resume; pretraining accepts changes with matching parameter names and shapes while preserving the bundle, batch size, and seed.
 - Use sandwich RMSNorm around the mixer and feed-forward branches: normalize branch inputs and updates, not the residual addition. Keep full backpropagation through shared-core passes.
 - Use `"l2-norm"` for standalone, parameter-free per-token L2 normalization in a schedule. It follows the residual stream dtype.

@@ -283,7 +283,7 @@ Set up the repository environment using the [development guide](../../DEVELOMENT
 Run these commands from the workspace root:
 
 ```sh
-uv run --locked waltzer prepare-data --output-dir datasets/waltzer-base-tool-choice
+uv run --locked waltzer prepare-data --output-dir datasets/tool-calling-bundle
 ```
 
 Preparation uses seed 42 by default and refuses an existing output path.
@@ -341,8 +341,8 @@ Reprepare old tool bundles that used a separately fitted tokenizer.
 
 ```sh
 uv run --locked waltzer train \
-  --data-dir datasets/waltzer-base-tool-choice \
-  --run-dir trained-models/tool-calling/runs/waltzer-base-tool-choice
+  --data-dir datasets/tool-calling-bundle \
+  --run-dir trained-models/waltzer
 ```
 
 Press **S** to start or resume. Training runs until you press **X** to stop or
@@ -353,6 +353,18 @@ update 200 and then holds. Overflow skips don't advance the schedule. Fresh
 runs report held-out loss and tool-choice accuracy at step 0 before updating
 any weights. Tune the recipe in [`tool_calling/settings.py`](src/tool_calling/settings.py)
 without changing pretraining settings.
+
+The training split stays on disk. Startup reads the Parquet footer rather
+than decoding the training corpus; batches fetch rows through a bounded
+row-group cache. The small validation split is loaded into memory. Use
+`--verify-splits` to check the full Parquet file hashes at startup. The
+existing prepared bundle and checkpoints do not need to be rebuilt.
+
+Press **D** to edit the live step delay, just as in pretraining. Use
+`--step-delay 0.5` to start with a half-second delay in the dashboard or in
+headless mode; the default is `0`. The delay applies after completed updates,
+and validation forward passes use one third of it. Average update time
+includes the update delay. Delay changes are not saved to checkpoints.
 
 The panel below loss shows a fixed prompt after the first completed step of
 each session and every 500 steps. **Generated tool call** is the model's proposal.
