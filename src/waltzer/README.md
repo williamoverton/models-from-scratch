@@ -356,9 +356,9 @@ without changing pretraining settings.
 
 The training split stays on disk. Startup reads the Parquet footer rather
 than decoding the training corpus; batches fetch rows through a bounded
-row-group cache. The small validation split is loaded into memory. Use
-`--verify-splits` to check the full Parquet file hashes at startup. The
-existing prepared bundle and checkpoints do not need to be rebuilt.
+row-group cache. The small validation split is loaded into memory. Neither
+split is hashed at startup. Existing prepared bundles and checkpoints do
+not need to be rebuilt.
 
 Press **D** to edit the live step delay, just as in pretraining. Use
 `--step-delay 0.5` to start with a half-second delay in the dashboard or in

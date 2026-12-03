@@ -154,20 +154,10 @@ class _ParquetRecords(Sequence[Record]):
 
 
 def _open_split(stack: ExitStack, path: Path, metadata: dict, tokenizer: Tokenizer,
-                stop_event: Event, verify_splits: bool) -> _ParquetRecords | None:
+                stop_event: Event) -> _ParquetRecords | None:
     if stop_event.is_set():
         return None
     stream = stack.enter_context(path.open("rb"))
-    if verify_splits:
-        # Verify the same file descriptor that will serve the reads.
-        digest = sha256()
-        while not stop_event.is_set() and (chunk := stream.read(1024 * 1024)):
-            digest.update(chunk)
-        if stop_event.is_set():
-            return None
-        if digest.hexdigest() != metadata["sha256"]:
-            raise ValueError(f"Encoded split digest does not match manifest: {path}.")
-        stream.seek(0)
     try:
         split = pq.ParquetFile(stream)
         stack.callback(split.close, force=True)
@@ -183,11 +173,10 @@ def _open_split(stack: ExitStack, path: Path, metadata: dict, tokenizer: Tokeniz
         raise ValueError(f"Invalid Parquet split {path}: {error}") from error
 
 
-def _read_validation(directory: Path, manifest: BundleManifest, stop_event: Event,
-                     verify_splits: bool) -> list[Record] | None:
+def _read_validation(directory: Path, manifest: BundleManifest, stop_event: Event) -> list[Record] | None:
     with ExitStack() as stack:
         records = _open_split(stack, directory / "validation.parquet", manifest.splits["validation"],
-                              manifest.tokenizer, stop_event, verify_splits)
+                              manifest.tokenizer, stop_event)
         if records is None:
             return None
         validation = []
@@ -246,15 +235,15 @@ def read_bundle_manifest(directory: Path, base: ToolBase) -> BundleManifest:
 
 
 @contextmanager
-def open_bundle(directory: Path, manifest: BundleManifest, stop_event: Event, *,
-                verify_splits: bool) -> Iterator[tuple[Sequence[Record], list[Record]] | None]:
+def open_bundle(directory: Path, manifest: BundleManifest, stop_event: Event
+                ) -> Iterator[tuple[Sequence[Record], list[Record]] | None]:
     """Open disk-backed training rows and eagerly validate the small validation split."""
     with ExitStack() as stack:
         try:
             train = _open_split(stack, directory / "train.parquet", manifest.splits["train"],
-                                manifest.tokenizer, stop_event, verify_splits)
+                                manifest.tokenizer, stop_event)
             validation = (None if train is None else
-                          _read_validation(directory, manifest, stop_event, verify_splits))
+                          _read_validation(directory, manifest, stop_event))
         except (KeyError, OSError, TypeError, ValueError) as error:
             raise ValueError(
                 f"Cannot use prepared bundle {directory}: {error} "

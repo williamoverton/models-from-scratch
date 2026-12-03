@@ -58,8 +58,6 @@ def main() -> None:
                        help="Directory for checkpoint.pt, training.log, and metrics.sqlite3.")
     train.add_argument("--base-dir", type=Path, default=DEFAULT_BASE_DIR,
                        help=f"FP32 Waltzer Base release directory (default: {DEFAULT_BASE_DIR}).")
-    train.add_argument("--verify-splits", action="store_true",
-                       help="Verify both Parquet SHA-256 digests before each start or resume.")
 
     train.add_argument("--headless", action="store_true",
                        help="Start immediately without the dashboard; SIGINT or SIGTERM saves and stops.")
@@ -98,8 +96,7 @@ def main() -> None:
         from .training import training_session
 
         try:
-            with training_session(data_dir=args.data_dir, run_dir=args.run_dir, base_dir=args.base_dir,
-                                  verify_splits=args.verify_splits) as worker:
+            with training_session(data_dir=args.data_dir, run_dir=args.run_dir, base_dir=args.base_dir) as worker:
                 status = _run_training(args, train=worker)
         except (OSError, RuntimeError, ValueError) as error:
             train.error(str(error))

@@ -56,7 +56,7 @@ def _add_validation_metrics(result, metrics: dict[str, float], log: Logger, step
 
 
 @contextmanager
-def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path, verify_splits: bool = False):
+def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path):
     """Validate the run before the dashboard or headless launcher can write to it."""
     base = ToolBase.load(base_dir)
     settings = ToolSettings()
@@ -103,7 +103,7 @@ def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path, verify_sp
         def train(report: ProgressCallback, stop_event: Event, *, log: Logger,
                   step_delay: Callable[[], float]) -> None:
             _run_training(report, stop_event, data_dir, path, base, manifest, settings,
-                          take_checkpoint, log, step_delay, verify_splits=verify_splits)
+                          take_checkpoint, log, step_delay)
 
         yield train
 
@@ -131,14 +131,14 @@ def _base_model(base: ToolBase, device: torch.device) -> LanguageModel:
 def _run_training(report: ProgressCallback, stop_event: Event, data_dir: Path, path: Path,
                   base: ToolBase, manifest: BundleManifest, settings: ToolSettings,
                   take_checkpoint: Callable[[], dict | None], log: Logger,
-                  step_delay: Callable[[], float], *, verify_splits: bool) -> None:
+                  step_delay: Callable[[], float]) -> None:
     if stop_event.is_set():
         return
     if not torch.cuda.is_available():
         raise RuntimeError("Tool-calling training requires CUDA.")
     device = torch.device("cuda", torch.cuda.current_device())
     log.info("Checking prepared data bundle: %s", data_dir)
-    with open_bundle(data_dir, manifest, stop_event, verify_splits=verify_splits) as splits:
+    with open_bundle(data_dir, manifest, stop_event) as splits:
         if splits is None or stop_event.is_set():
             return
         _train_bundle(report, stop_event, path, base, manifest, settings, take_checkpoint, log,
