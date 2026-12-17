@@ -14,6 +14,7 @@ from quantization import INT8_FORMAT, prepare_int8_model
 from safetensors import safe_open
 import torch
 from waltzer.config import ModelConfig
+from waltzer.decoding import sample_next_token
 from waltzer.model import DecodeCache, LanguageModel
 from waltzer.precision import autocast
 
@@ -74,8 +75,7 @@ def _sample_tokens(model: LanguageModel, prefix: list[int], budget: int, eod: in
             if replay is None:
                 replay = _GraphDecode(model, cache, newest, position - 1)
             logits = replay(newest)
-        probabilities = torch.softmax(logits.float() / temperature, dim=-1)
-        token = torch.multinomial(probabilities, 1, generator=rng)
+        token = sample_next_token(logits, temperature, rng)
         token_id = token.item()
         if token_id == eod:
             break
@@ -88,7 +88,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prompt", nargs="?", help="prompt text (default: read from stdin)")
     parser.add_argument("--max-new-tokens", type=int, help="cap generation (default: fill remaining context)")
-    parser.add_argument("--temperature", type=float, default=0.95)
+    parser.add_argument("--temperature", type=float, default=0.8, help="sampling temperature (default: 0.8)")
     parser.add_argument("--seed", type=int, help="set a repeatable sampling seed (default: random)")
     args = parser.parse_args()
     if args.max_new_tokens is not None and args.max_new_tokens < 1:

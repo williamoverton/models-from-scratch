@@ -31,7 +31,7 @@ class ModelConfig:
     feed_forward_type: Literal["swiglu", "relu"] = "swiglu"
     swiglu_product_limit: float | None = 2048.0
     block_schedule: tuple[BlockSpec | Loop, ...] = (
-        "convolution", "global",
+        "global", "convolution", "global",
         Loop(
             blocks=(
                 "convolution", ("local", 64), "convolution", "global",
@@ -39,7 +39,7 @@ class ModelConfig:
             ),
             passes=2,
         ),
-        "convolution", "global",
+        "convolution", "global", "convolution",
     )
     conv_kernel_size: int = 7
     num_heads: int = 8

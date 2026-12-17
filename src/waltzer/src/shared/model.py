@@ -263,8 +263,11 @@ class SwiGLUFeedForward(nn.Module):
 class TransformerBlock(nn.Module):
     """Apply separately normalized token mixing and feed-forward residual branches."""
 
-    def __init__(self, config: ModelConfig, spec: BlockSpec):
+    def __init__(self, config: ModelConfig, spec: BlockSpec, passes: int = 1):
         super().__init__()
+        # Each application controls its own writes while sharing the expensive projections.
+        self.mixer_gates = nn.ModuleList(nn.Linear(config.embedding_dim, 1) for _ in range(passes))
+        self.ffn_gates = nn.ModuleList(nn.Linear(config.embedding_dim, 1) for _ in range(passes))
         self.attention_norm = nn.RMSNorm(config.embedding_dim, eps=1e-5)
         self.post_mixer_norm = nn.RMSNorm(config.embedding_dim, eps=1e-5)
         match spec:
@@ -288,17 +291,28 @@ class TransformerBlock(nn.Module):
         )
 
     def forward(
-        self, vectors: torch.Tensor, *, state: _MixerState | None = None, step: _GraphDecodeStep | None = None
+        self, vectors: torch.Tensor, *, state: _MixerState | None = None, step: _GraphDecodeStep | None = None,
+        pass_index: int = 0,
     ) -> torch.Tensor:
-        # Normalize each branch update in the residual stream dtype before adding it.
+        """Mix tokens, then apply the two residual updates for this pass."""
         normalized = self.attention_norm(vectors)
         if state is None:
             mixed = self.mixer(normalized)
         else:
             mixed = self.mixer(normalized, state=state, step=step)
-        vectors = vectors + self.post_mixer_norm(mixed.to(vectors.dtype))
-        features = self.feed_forward(self.feed_forward_norm(vectors))
-        return vectors + self.post_feed_forward_norm(features.to(vectors.dtype))
+        return self.finish_block(vectors, normalized, mixed, pass_index)
+
+    def finish_block(self, vectors: torch.Tensor, normalized: torch.Tensor, mixed: torch.Tensor,
+                     pass_index: int) -> torch.Tensor:
+        """Gate after normalization so small writes stay small, including in cached decoding."""
+        update = self.post_mixer_norm(mixed.to(vectors.dtype))
+        gate = self.mixer_gates[pass_index](normalized).to(vectors.dtype).sigmoid()
+        vectors = vectors + gate * update
+        normalized = self.feed_forward_norm(vectors)
+        features = self.feed_forward(normalized)
+        update = self.post_feed_forward_norm(features.to(vectors.dtype))
+        gate = self.ffn_gates[pass_index](normalized).to(vectors.dtype).sigmoid()
+        return vectors + gate * update
 
 
 class L2NormBlock(nn.Module):
@@ -308,20 +322,33 @@ class L2NormBlock(nn.Module):
         return F.normalize(vectors, dim=-1, eps=1e-6)
 
 
-def _build_block(config: ModelConfig, spec: BlockSpec) -> nn.Module:
+def _build_block(config: ModelConfig, spec: BlockSpec, passes: int = 1) -> nn.Module:
     """Build a non-loop block for either the outer stack or a shared core."""
     if spec == "l2-norm":
         return L2NormBlock()
-    return TransformerBlock(config, spec)
+    return TransformerBlock(config, spec, passes)
 
 
-def _apply_cached_block(
-    block: nn.Module, vectors: torch.Tensor, states: Iterator[_MixerState], step: _GraphDecodeStep | None
+def _apply_block(
+    block: nn.Module, vectors: torch.Tensor, states: Iterator[_MixerState] | None,
+    step: _GraphDecodeStep | None, pass_index: int = 0,
 ) -> torch.Tensor:
-    """Give token mixers their own history; token-wise blocks need none."""
+    """Give each cached mixer application its own history; token-wise blocks need none."""
     if isinstance(block, TransformerBlock):
-        return block(vectors, state=next(states), step=step)
+        state = next(states) if states is not None else None
+        return block(vectors, state=state, step=step, pass_index=pass_index)
     return block(vectors)
+
+
+class _SharedCore(nn.ModuleList):
+    """Run the shared blocks with the gates and optional cache for one pass."""
+
+    def forward(self, vectors: torch.Tensor, pass_index: int, states: Iterator[_MixerState] | None,
+                step: _GraphDecodeStep | None) -> torch.Tensor:
+        """Keep each pass visible to the non-finite forward tracer."""
+        for block in self:
+            vectors = _apply_block(block, vectors, states, step, pass_index)
+        return vectors
 
 
 class LoopBlock(nn.Module):
@@ -329,9 +356,20 @@ class LoopBlock(nn.Module):
 
     def __init__(self, config: ModelConfig, spec: Loop):
         super().__init__()
-        self.core = nn.Sequential(*(_build_block(config, block) for block in spec.blocks))
+        self.core = _SharedCore(_build_block(config, block, spec.passes) for block in spec.blocks)
         self.passes = spec.passes
-        self.reentry_norm = nn.LayerNorm(config.embedding_dim) if self.passes > 1 else None
+        if self.passes > 1:
+            self.reentry_norm = nn.LayerNorm(config.embedding_dim)
+            self.message_gate = nn.Linear(2 * config.embedding_dim, 1)
+            # Start near the original input, with a nonzero gradient through the first pass.
+            nn.init.zeros_(self.message_gate.weight)
+            nn.init.constant_(self.message_gate.bias, -2.0)
+
+    def reenter(self, original: torch.Tensor, previous: torch.Tensor) -> torch.Tensor:
+        """Learn how much of the prior pass to keep at each token."""
+        inputs = torch.cat((original, previous), dim=-1)
+        weight = self.message_gate(inputs).to(original.dtype).sigmoid()
+        return self.reentry_norm(torch.lerp(original, previous, weight))
 
     def forward(self, vectors: torch.Tensor) -> torch.Tensor:
         """Reinject the original [batch, time, width] state after the first pass."""
@@ -342,14 +380,9 @@ class LoopBlock(nn.Module):
     ) -> torch.Tensor:
         state = vectors
         for pass_index in range(self.passes):
-            if pass_index and self.reentry_norm is not None:
-                state = self.reentry_norm(state + vectors)
-            if states is None:
-                state = self.core(state)
-            else:
-                # Each application of the shared mixer has independent history.
-                for block in self.core:
-                    state = _apply_cached_block(block, state, states, step)
+            if pass_index:
+                state = self.reenter(vectors, state)
+            state = self.core(state, pass_index, states, step)
         return state
 
 
@@ -412,5 +445,5 @@ class LanguageModel(nn.Module):
             if isinstance(block, LoopBlock):
                 vectors = block._run_passes(vectors, states, step)
             else:
-                vectors = _apply_cached_block(block, vectors, states, step)
+                vectors = _apply_block(block, vectors, states, step)
         return self.prediction(self.final_norm(vectors[:, -1, :]))

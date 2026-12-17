@@ -128,7 +128,7 @@ def _prepare(checkpoint_path: Path, tokenizer: Path, output: Path, *, include_we
     with TemporaryDirectory(dir=output.parent, prefix=f".{output.name}-") as temporary:
         staging = Path(temporary) / "release"
         staging.mkdir()
-        for name in ("config.json", "generate.py", "quantization.py", "validation-loss.png"):
+        for name in ("config.json", "generate.py", "quantization.py"):
             copyfile(_RELEASE / name, staging / name)
 
         # Keep the badge beside the exported card and link to that bundled copy.
@@ -147,7 +147,7 @@ def _prepare(checkpoint_path: Path, tokenizer: Path, output: Path, *, include_we
         _validate_checkpoint(checkpoint, release)
         for directory, description, source, modules in (
             ("waltzer", "Waltzer model and inference settings.", _MODEL_SOURCE,
-             ("model", "config", "precision")),
+             ("model", "config", "precision", "decoding")),
             ("model_tokenizer", "Waltzer's bundled byte-level BPE tokenizer.", _TOKENIZER_SOURCE,
              ("tokenizer", "storage", "pairs", "pretokenization")),
         ):

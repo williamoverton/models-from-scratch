@@ -18,11 +18,11 @@ tags:
 - looped
 ---
 
-# Waltzer-40M-base
+# Waltzer-46M-gated
 
 ![Waltzer fairground badge](../waltzer-logo.svg)
 
-I trained Waltzer-40M-base from scratch on a single GeForce RTX 2080 to see how far a small language model could get by running the same group of layers twice. It's the first model in the Waltzer family. Give it a text prefix and it predicts what comes next. It's not instruction-tuned or trained to call tools.
+Waltzer-46M-gated predicts what comes next given a text prefix. It runs the same eight blocks twice and learns how much of each update to keep. It's not instruction-tuned or trained to call tools.
 
 The training code and project documentation are in [Models from Scratch on GitHub](https://github.com/williamoverton/models-from-scratch).
 
@@ -30,7 +30,7 @@ The training code and project documentation are in [Models from Scratch on GitHu
 
 | Setting | Value |
 | --- | --- |
-| Parameters | 40,385,536 |
+| Parameters | 45,671,981 |
 | Context | 800 tokens |
 | Hidden width | 512 |
 | Attention | 8 heads of width 64, with learned per-token head gates |
@@ -40,15 +40,15 @@ The training code and project documentation are in [Models from Scratch on GitHu
 | Tokenizer | Byte-level BPE with 8,192 IDs, including 12 reserved IDs; end-of-document is 8191 |
 | Output weights | Untied from input embeddings |
 
-The input and output stacks each run a convolution block followed by a full causal attention block. Between them, the shared core runs this sequence twice:
+The input stack runs Global → Conv → Global and the output stack runs Conv → Global → Conv. The shared core runs twice:
 
 `Conv → Local-64 → Conv → Global → Conv → Local-128 → Conv → Global`
 
-The local windows include the current token. Before the second pass, the model adds the original core input back into the latest core state and applies LayerNorm. Each block normalizes the mixer and feed-forward inputs and updates with RMSNorm. There are 12 distinct blocks and 20 block applications per forward pass.
+The local windows include the current token. A learned gate blends the original core input and first-pass output per token before re-entry LayerNorm. Each pass has separate gates for the RMS-normalized mixer and feed-forward updates. There are 14 distinct blocks and 22 block applications per forward pass.
 
 ## Generate with PyTorch
 
-Download the model repository files together (for example, `hf download williamoverton/waltzer-40m-base --local-dir waltzer-40m-base`). The example uses the bundled tokenizer and model source, not Transformers. It runs on CUDA with FP16 autocast. On a Turing GPU, install the [pinned FlashAttention fork](https://github.com/williamoverton/flash-attention-2080ti/tree/3b3e89957f702999a8d1759c36be9136066c1d59) using its PyTorch 2.15 build instructions. The training setup was Linux x86-64, Python 3.14, and PyTorch 2.15 (`cu132`). Install `safetensors` in the same environment, then run from the downloaded directory:
+Keep the bundled tokenizer, model source and weights together. The example uses CUDA and PyTorch, not Transformers. On a Turing GPU, install the [pinned FlashAttention fork](https://github.com/williamoverton/flash-attention-2080ti/tree/3b3e89957f702999a8d1759c36be9136066c1d59) using its PyTorch 2.15 build instructions. Install `safetensors` in the same environment, then run from the bundle directory:
 
 ```sh
 python generate.py 'Nottinghamshire is located in the center of'
@@ -57,17 +57,17 @@ python generate.py 'Nottinghamshire is located in the center of'
 Omit the positional prompt to read it from standard input, including any
 newlines. For example: `python generate.py --max-new-tokens 128 < prompt.txt`.
 
-The public release's `model.safetensors` contains FP32 model weights, not the optimizer or training state. `config.json` describes the exact architecture and identifies `tokenizer.json` by SHA-256. The command streams the continuation and stops at end-of-document or when the prompt and completion together reach 800 tokens. Set `--max-new-tokens` to cap the completion earlier.
-Sampling uses a fresh random seed each run. Pass `--seed 42` to repeat the same sampling sequence.
+`model.safetensors` contains the model weights, not the optimizer or training state. `config.json` describes the architecture and identifies `tokenizer.json` by SHA-256. Generation streams until end-of-document or 800 tokens including the prompt. Set `--max-new-tokens` to stop earlier.
+Sampling defaults to temperature 0.8, top-k 50 and top-p 0.92. Pass `--seed 42` to repeat the same sampling sequence.
 The final stderr line reports generated tokens per second, including text streaming but excluding model loading and prompt tokenization.
 
 The FP32 generator packs each attention block's query, key, and value weights into one projection at load time. It processes the full prefix at each step and computes vocabulary logits only for the last position.
 
 ## Pretraining
 
-Waltzer learned next-token prediction on packed text using fused AdamW, FP16 mixed precision, and a batch size of six 800-token sequences. The learning rate warmed up over 4 million nominal target tokens to `3e-4`, then decayed to `3e-5` at 200 million and stayed there.
+Pretraining uses fused AdamW, FP16 mixed precision, and three 800-token sequences per update. The learning rate warms up over 4 million nominal target tokens to `3e-4`, then decays to `3e-5` at 200 million and stays there.
 
-The run began with Wikipedia and Stack Exchange Q&A and added sources over time. These are **final sampling shares per optimizer update**, not the proportions across the entire run:
+The following shares determine how often each source supplies an optimizer update:
 
 | Source | Final share |
 | --- | ---: |
@@ -80,15 +80,11 @@ The run began with Wikipedia and Stack Exchange Q&A and added sources over time.
 | [SwallowMath](https://huggingface.co/datasets/tokyotech-llm/swallow-math/tree/014870710de3c5c70e75a61f7c4946185799f958) | 6.1% |
 | [FineWeb-Edu](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu/tree/87f09149ef4734204d70ed1d046ddc9ca3f2b8f9) | 15.0% |
 
-FineWeb and FineWeb-Edu were not deduplicated against each other. The training token counter counts 4,800 targets per completed update; it does not measure unique tokens or subtract targets masked by Wikipedia citation filtering.
+FineWeb and FineWeb-Edu were not deduplicated against each other. The training token counter counts 2,400 targets per completed update; it does not measure unique tokens or subtract targets masked by Wikipedia citation filtering.
 
 ## Evaluation and limitations
 
-Internal next-token validation uses fixed held-out windows. The final protocol uses 60 windows per source and weights each source by its sampling share. The chart reports the overall loss logged at the time, not a single benchmark applied retrospectively. Breaks mark changes to the validation mix, so losses across those boundaries are not directly comparable.
-
-The public release uses the final checkpoint saved on shutdown. The last validation was at update 1,369,700 (weighted loss 1.7533), 97 updates before that checkpoint. The final weights were not evaluated at shutdown.
-
-![Waltzer overall validation loss with dataset additions labeled at their cutovers](validation-loss.png)
+Internal next-token validation uses 60 fixed held-out windows per source and weights each source by its sampling share. It does not measure how long generated text stays coherent.
 
 This is a small, English-focused research model. Treat its output as a continuation of the prompt, not as a verified answer. It can repeat itself, make up facts, or reflect biases in its training data.
 

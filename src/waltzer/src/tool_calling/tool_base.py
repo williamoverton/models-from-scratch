@@ -7,7 +7,7 @@ from pathlib import Path
 
 from shared.config import ModelConfig
 
-DEFAULT_BASE_DIR = Path("trained-models/releases/waltzer-40m-base")
+DEFAULT_BASE_DIR = Path("trained-models/releases/waltzer-46m-gated")
 
 
 @dataclass(frozen=True)

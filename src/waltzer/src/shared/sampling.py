@@ -5,6 +5,7 @@ from threading import Event
 import torch
 
 from .config import ModelConfig
+from .decoding import sample_next_token
 from .precision import autocast
 
 SAMPLE_INTERVAL = 500
@@ -37,8 +38,7 @@ def sample_tokens(model, prefix: list[int], terminators: set[int], config: Model
             raise FloatingPointError("Non-finite logits while generating the fixed examples.")
         if forbidden_token is not None:
             logits[..., forbidden_token] = -torch.inf
-        probabilities = torch.softmax(logits / temperature, dim=-1)
-        token = torch.multinomial(probabilities, 1, generator=generator)
+        token = sample_next_token(logits, temperature, generator)
         token_id = token.item()
         generated.append(token_id)
         if token_id in terminators:

@@ -139,7 +139,7 @@ class _CachedModel(nn.Module):
     def _groups(self):
         for block in self.model.blocks:
             if isinstance(block, LoopBlock):
-                yield block.core, block.passes, block.reentry_norm
+                yield block.core, block.passes, block.reenter
             else:
                 yield (block,), 1, None
 
@@ -152,29 +152,27 @@ class _CachedModel(nn.Module):
         vectors = embeddings.token_embedding(token_ids) + embeddings.position_embedding(positions)
         past = iter(cache)
         present = []
-        for blocks, passes, reentry_norm in self._groups():
+        for blocks, passes, reenter in self._groups():
             source = vectors
             for pass_index in range(passes):
                 if pass_index:
-                    vectors = reentry_norm(vectors + source)
+                    vectors = reenter(source, vectors)
                 for block in blocks:
                     if not isinstance(block, TransformerBlock):
                         vectors = block(vectors)
                         continue
                     mixer = block.mixer
+                    normalized = block.attention_norm(vectors)
                     if isinstance(mixer, _ExportAttention) and mixer.window != 1:
-                        mixed, keys, values = mixer.cached(block.attention_norm(vectors), positions, position_offset,
+                        mixed, keys, values = mixer.cached(normalized, positions, position_offset,
                                                            next(past), next(past))
                         present.extend((keys, values))
                     elif isinstance(mixer, GatedShortConvolution) and mixer.kernel_size > 1:
-                        mixed, history = _apply_convolution(mixer, block.attention_norm(vectors), next(past))
+                        mixed, history = _apply_convolution(mixer, normalized, next(past))
                         present.append(history)
                     else:
-                        vectors = block(vectors)
-                        continue
-                    vectors = vectors + block.post_mixer_norm(mixed.float())
-                    features = block.feed_forward(block.feed_forward_norm(vectors))
-                    vectors = vectors + block.post_feed_forward_norm(features.float())
+                        mixed = mixer(normalized)
+                    vectors = block.finish_block(vectors, normalized, mixed, pass_index)
         logits = self.model.prediction(self.model.final_norm(vectors[:, -1, :]))
         return logits, *present
 

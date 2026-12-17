@@ -23,21 +23,22 @@ uv sync
 The wheel is local and not checked into Git. Build it only if you don’t
 already have a copy. It targets Python 3.14 and PyTorch 2.15 (`cu132`).
 
-## Prepare the Waltzer-40M-base release
+## Prepare a gated Waltzer-46M release
 
 The public release is [williamoverton/waltzer-40m-base](https://huggingface.co/williamoverton/waltzer-40m-base).
 It uses the final `pretrain-latest.pt` from the main run (update 1,369,797),
 exported as FP32 safetensors.
 
-The [Hugging Face model card](release/README.md) and frozen config are in
-`release/`. From the workspace root, stage a local bundle without exporting
+Use that release's bundled code for its ungated weights. The current
+[model card](release/README.md) and frozen config target the gated run.
+From the workspace root, stage a local bundle without exporting
 weights. This reads a complete, atomically saved checkpoint and can run
 while training continues:
 
 ```sh
 uv run --locked python src/waltzer/release/prepare.py \
-  --checkpoint trained-models/tool-calling/runs/pretrain-wiki-qa-8k-2loops/pretrain-best.pt \
-  --output trained-models/releases/waltzer-40m-base-prep
+  --checkpoint trained-models/tool-calling/runs/waltzer-46m-gated/pretrain-best.pt \
+  --output trained-models/releases/waltzer-46m-gated-prep
 ```
 
 Once you've selected the release checkpoint, rerun with that checkpoint,
@@ -69,8 +70,8 @@ and `onnxruntime` for export and numerical verification:
 
 ```sh
 uv run --locked --with onnx --with onnxruntime python src/waltzer/release/export_onnx.py \
-  trained-models/releases/waltzer-40m-base-local \
-  trained-models/releases/waltzer-40m-base-browser --verify
+  trained-models/releases/waltzer-46m-gated \
+  trained-models/releases/waltzer-46m-gated-browser --verify
 ```
 
 The ONNX graph stores weights in FP16 and computes in FP32. It returns only
@@ -81,8 +82,7 @@ The browser still enforces the 800-token context.
 `--verify` checks ONNX prefill and incremental logits against full-prefix PyTorch.
 When refreshing a demo, replace `model.onnx` and `model.json` together.
 
-To refresh the model card's validation chart, render the main run through a
-logged validation update (ideally at or before the selected release checkpoint):
+To reproduce the original ungated model's validation chart:
 
 ```sh
 python src/waltzer/release/plot_validation.py \
@@ -96,7 +96,7 @@ chromium --headless --disable-gpu --no-first-run --window-size=1920,996 \
 
 The chart reads the SQLite metrics and rotated training logs without changing
 the run. Its dataset markers are specific to the main run.
-The model card embeds the PNG; the SVG is the editable source.
+The gated release does not include this historical chart.
 
 ## Pretrain on text
 
@@ -139,6 +139,9 @@ Run from the workspace root. `PretrainConfig` in
 `primeintellect_math_dir`, and `swallow_math_dir`),
 the run directory, and launch behavior.
 `pretrain` takes no training arguments.
+The gated 46M model starts from scratch in
+`trained-models/tool-calling/runs/waltzer-46m-gated` and resumes there.
+Reuse the packed data, not the original model's weights or optimizer state.
 
 Pretraining captures the fixed-shape forward, loss, and scaled backward pass
 once per worker. Optimizer updates, loss scale updates, and overflow retries
@@ -256,8 +259,9 @@ prompt and the headless prompt, without affecting checkpoint compatibility.
 
 Set `PretrainSettings.sample_temperature` for pretraining or
 `ToolSettings.sample_temperature` for tool fine-tuning. The default is
-`0.95`; lower values favor more likely tokens. Preview temperature does not
-affect weight updates.
+`0.8`. Previews and the bundled generator keep the 50 highest logits, then
+sample from the smallest prefix covering 92% of their probability mass.
+Sampling does not affect weight updates or greedy validation.
 
 ## Training logs
 
@@ -408,20 +412,21 @@ architecture from the selected base release. The default block order is:
 
 | Stage | Block order |
 | --- | --- |
-| Input · once | Conv-7 → Global |
+| Input · once | Global → Conv-7 → Global |
 | Shared core · two passes | Conv-7 → Local-64 → Conv-7 → Global → Conv-7 → Local-128 → Conv-7 → Global |
-| Output · once | Conv-7 → Global |
+| Output · once | Conv-7 → Global → Conv-7 |
 
 The model uses a 512-dimensional hidden state, eight attention heads of 64
 dimensions each, and a 1,024-dimensional SwiGLU intermediate layer.
 
-The first core pass takes the input stack's output directly. Before the second
-pass, that saved output is added to the latest core state and normalized with
-LayerNorm. Gradients flow through both passes during training.
+The first pass takes the input stack's output directly. A learned sigmoid gate
+blends that input with the first pass's output for each token before LayerNorm.
+The blend starts at about 12% first-pass output. Gradients flow through both passes.
 
-Each mixer and feed-forward branch applies RMSNorm to its input and to its
-update before adding that update to the residual stream. The residual itself
-bypasses the branch.
+Each mixer and feed-forward branch applies RMSNorm to its input and its update.
+A separate sigmoid gate scales each normalized update before the residual addition.
+The core shares the mixers and feed-forward layers but learns different gates
+for each pass. The 14 distinct blocks run 22 times per forward pass in total.
 
 Use `("local", 64)` for a 64-token causal window (including the current token),
 `"global"` for full causal attention, or `"convolution"` for causal convolution.
