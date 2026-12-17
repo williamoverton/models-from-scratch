@@ -61,7 +61,7 @@ newlines. For example: `python generate.py --max-new-tokens 128 < prompt.txt`.
 Sampling defaults to temperature 0.8, top-k 50 and top-p 0.92. Pass `--seed 42` to repeat the same sampling sequence.
 The final stderr line reports generated tokens per second, including text streaming but excluding model loading and prompt tokenization.
 
-The FP32 generator packs each attention block's query, key, and value weights into one projection at load time. It processes the full prefix at each step and computes vocabulary logits only for the last position.
+The generator processes the prompt once and caches attention and convolution history separately for each pass. It then uses CUDA Graph replay to decode one token at a time. Generation timing includes graph setup.
 
 ## Pretraining
 

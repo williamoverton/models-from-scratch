@@ -57,12 +57,14 @@ compute kernels.
 
 To export for local CUDA FP16 inference, add `--fp16` alongside
 `--include-weights` and use a separate output directory. `generate.py` loads
-the FP16 weights directly and runs without autocast. It processes the prompt
-once, then decodes one token at a time using attention and convolution state.
-Sampling still uses FP32. The default FP32 export still recomputes the prefix.
-The FP16 generator uses CUDA Graph replay for the single-token model forward.
-Prompt prefill, sampling, and streaming stay outside the graph. The stderr
-throughput includes the one-time warm-up and capture cost.
+the FP16 weights directly and runs without autocast. FP32 and INT8 bundles
+use FP16 autocast. Sampling uses FP32 for every format.
+
+The generator and training previews process the prompt once. Each subsequent
+token reuses attention and convolution history, separate for each loop pass.
+The first incremental token warms up the CUDA stream; the next captures the
+single-token forward pass for replay. Sampling and streaming stay outside the
+graph. Reported generation speed includes warm-up and capture.
 
 For browser inference, `release/export_onnx.py` turns a local FP32 release
 bundle into an ONNX graph and the matching tokenizer assets. Install `onnx`
@@ -445,9 +447,11 @@ Short convolution uses FP16 autocast for its input projection, then FP32 for
 both gate products, the depthwise convolution, and the output projection.
 
 Local attention uses the Turing fork's native FP16 sliding-window kernels.
-Global attention remains on causal PyTorch SDPA. Both attention mixers use
-FP32 for the output projection into the residual stream; the attention
-kernels and query, key, value, and gate projections are unchanged.
+Global attention uses causal PyTorch SDPA. A single matrix multiply projects
+queries, keys and values for all heads. Training stacks the per-head weights
+rather than copying activations for each head, so checkpoint names and AdamW
+state stay the same. Both attention mixers keep their output projection in FP32
+under autocast. Floating-point rounding can differ from separate projections.
 
 Pretraining can resume parameter-compatible schedule changes or initialize a
 separate run as described above. Existing prepared pretraining data can be reused.

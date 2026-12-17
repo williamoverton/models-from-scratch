@@ -14,40 +14,8 @@ from quantization import INT8_FORMAT, prepare_int8_model
 from safetensors import safe_open
 import torch
 from waltzer.config import ModelConfig
-from waltzer.decoding import sample_next_token
-from waltzer.model import DecodeCache, LanguageModel
-from waltzer.precision import autocast
-
-
-class _GraphDecode:
-    """Replay one fixed-shape FP16 decode step against a prefilled cache."""
-
-    def __init__(self, model: LanguageModel, cache: DecodeCache,
-                 token: torch.Tensor, position: int) -> None:
-        device = token.device
-        stream = torch.cuda.Stream(device=device)
-        stream.wait_stream(torch.cuda.current_stream(device))
-        # Warm up CUDA libraries without advancing the real sequence.
-        with torch.cuda.stream(stream):
-            scratch = DecodeCache()
-            model.prefill(token, scratch)
-            warm_position = torch.ones(1, dtype=torch.long, device=device)
-            for _ in range(3):
-                model.forward_graph_token(token, scratch, warm_position)
-        torch.cuda.current_stream(device).wait_stream(stream)
-
-        self.token = torch.empty_like(token)
-        self.position = torch.full((1,), position, dtype=torch.long, device=device)
-        self.graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(self.graph, stream=stream):
-            self.logits = model.forward_graph_token(self.token, cache, self.position)
-            self.position.add_(1)
-
-    def __call__(self, token: torch.Tensor) -> torch.Tensor:
-        """Copy the newest token into the captured input and replay."""
-        self.token.copy_(token)
-        self.graph.replay()
-        return self.logits
+from waltzer.decoding import GraphDecode, sample_next_token
+from waltzer.model import LanguageModel
 
 
 @torch.inference_mode()
@@ -55,31 +23,21 @@ def _sample_tokens(model: LanguageModel, prefix: list[int], budget: int, eod: in
                    temperature: float, seed: int | None, device: torch.device, *,
                    fp16: bool) -> Iterator[int]:
     """Yield one sampled token at a time until end-of-document or the budget."""
-    ids = torch.empty((1, len(prefix) + budget), dtype=torch.long, device=device)
-    ids[0, :len(prefix)] = torch.tensor(prefix, dtype=torch.long, device=device)
+    if budget <= 0:
+        return
+    ids = torch.tensor([prefix], dtype=torch.long, device=device)
+    decode = GraphDecode(model, ids, fp16=fp16)
     rng = torch.Generator(device=device)
     if seed is None:
         rng.seed()
     else:
         rng.manual_seed(seed)
-    cache = DecodeCache() if fp16 else None
-    replay = None
-    for position in range(len(prefix), ids.shape[1]):
-        if cache is None:
-            with autocast():
-                logits = model(ids[:, :position], last_token_only=True)
-        elif position == len(prefix):
-            logits = model.prefill(ids[:, :position], cache)
-        else:
-            newest = ids[:, position - 1:position]
-            if replay is None:
-                replay = _GraphDecode(model, cache, newest, position - 1)
-            logits = replay(newest)
-        token = sample_next_token(logits, temperature, rng)
-        token_id = token.item()
+    for index in range(budget):
+        if index:
+            decode.advance()
+        token_id = sample_next_token(decode.logits, temperature, rng, out=decode.token)
         if token_id == eod:
             break
-        ids[:, position:position + 1] = token
         yield token_id
 
 

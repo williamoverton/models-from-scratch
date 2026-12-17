@@ -20,6 +20,8 @@ class _GraphDecodeStep:
 class _GraphAttentionCache:
     def __init__(self) -> None:
         self.positions: dict[int, torch.Tensor] = {}
+        # A preview can reuse packed weights without modifying the live training model.
+        self.projections: dict[nn.Module, torch.Tensor] = {}
         self.mask_values: tuple[torch.Tensor, torch.Tensor] | None = None
 
     def prepare(self, capacity: int, keys: torch.Tensor) -> None:
@@ -128,8 +130,15 @@ class InputEmbeddings(nn.Module):
         return self.token_embedding(token_ids) + self.position_embedding(position)
 
 
+def _projection_input(vectors: torch.Tensor) -> torch.Tensor:
+    """Share a single autocast activation across projections instead of saving one per linear."""
+    if torch.is_autocast_enabled("cuda"):
+        return vectors.to(torch.get_autocast_dtype("cuda"))
+    return vectors
+
+
 class CausalAttentionHead(nn.Module):
-    """Project the full embedding into independent query, key, and value vectors."""
+    """Store one head's weights separately for checkpoint and optimizer identity."""
 
     def __init__(self, config: ModelConfig):
         super().__init__()
@@ -138,9 +147,6 @@ class CausalAttentionHead(nn.Module):
         self.query = nn.Linear(dim, head_dim, bias=False)
         self.key = nn.Linear(dim, head_dim, bias=False)
         self.value = nn.Linear(dim, head_dim, bias=False)
-
-    def forward(self, vectors: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        return self.query(vectors), self.key(vectors), self.value(vectors)
 
 
 class MultiHeadAttention(nn.Module):
@@ -160,27 +166,34 @@ class MultiHeadAttention(nn.Module):
         )
         self.output = nn.Linear(config.embedding_dim, config.embedding_dim)
 
+    def _packed_weight(self) -> torch.Tensor:
+        """Stack weights, not activations, so one projection serves all heads."""
+        return torch.cat([getattr(head, part).weight
+                          for part in ("query", "key", "value") for head in self.heads])
+
     @torch.no_grad()
     def _fuse_qkv(self) -> None:
-        """Replace the loaded head weights with one packed inference matrix."""
-        if self.heads is None:
-            return
-        weights = [getattr(head, part).weight for part in ("query", "key", "value") for head in self.heads]
-        self.qkv_weight = nn.Parameter(torch.cat(weights), requires_grad=False)
-        self.heads = None
+        """Pack once when weights will no longer be updated."""
+        if self.heads is not None:
+            self.qkv_weight = nn.Parameter(self._packed_weight(), requires_grad=False)
+            self.heads = None
 
     def forward(
         self, vectors: torch.Tensor, *, state: _MixerState | None = None, step: _GraphDecodeStep | None = None
     ) -> torch.Tensor:
-        """Mix tokens using packed inference projections or the original per-head projections."""
-        if self.qkv_weight is None:
-            # Stack directly in FlashAttention's [batch, time, heads, head_dim] layout.
-            projected = [head(vectors) for head in self.heads]
-            queries, keys, values = (torch.stack(items, dim=2) for items in zip(*projected))
-        else:
-            # Split the packed result into views with a contiguous head dimension.
-            qkv = F.linear(vectors, self.qkv_weight)
-            queries, keys, values = qkv.unflatten(-1, (3, self.num_heads, self.head_dim)).unbind(dim=2)
+        """Project once and expose [batch, time, heads, head_dim] views to attention."""
+        inputs = _projection_input(vectors)
+        weight = self.qkv_weight
+        if state is not None:
+            # Pack and cast once per distinct attention layer, not per pass or token.
+            if self not in state.graph.projections:
+                packed = weight if weight is not None else self._packed_weight()
+                state.graph.projections[self] = packed.to(inputs.dtype)
+            weight = state.graph.projections[self]
+        elif weight is None:
+            weight = self._packed_weight()
+        qkv = F.linear(inputs, weight)
+        queries, keys, values = qkv.unflatten(-1, (3, self.num_heads, self.head_dim)).unbind(dim=2)
         if step is not None:
             assert state is not None
             key_buffer, value_buffer, mask = state.append_attention(keys, values, step)
@@ -202,7 +215,7 @@ class MultiHeadAttention(nn.Module):
             capacity = min(self.window, self.context_length) if self.window is not None else self.context_length
             state.prefill_attention(keys, values, capacity)
         if self.head_gate is not None:
-            outputs = outputs * torch.sigmoid(self.head_gate(vectors)).unsqueeze(-1)
+            outputs = outputs * torch.sigmoid(self.head_gate(inputs)).unsqueeze(-1)
         combined = outputs.flatten(2)
         # Match the residual stream dtype, FP32 under training autocast.
         with torch.autocast(device_type=vectors.device.type, enabled=False):
@@ -250,8 +263,9 @@ class SwiGLUFeedForward(nn.Module):
         self.product_limit = config.swiglu_product_limit
 
     def forward(self, vectors: torch.Tensor) -> torch.Tensor:
-        gate = F.silu(self.gate_projection(vectors))
-        product = gate * self.value_projection(vectors)
+        inputs = _projection_input(vectors)
+        gate = F.silu(self.gate_projection(inputs))
+        product = gate * self.value_projection(inputs)
         if self.product_limit is not None:
             # Bound what the down-projection sees without rescaling ordinary activations.
             product = product.clamp(-self.product_limit, self.product_limit)
@@ -307,12 +321,12 @@ class TransformerBlock(nn.Module):
         """Gate after normalization so small writes stay small, including in cached decoding."""
         update = self.post_mixer_norm(mixed.to(vectors.dtype))
         gate = self.mixer_gates[pass_index](normalized).to(vectors.dtype).sigmoid()
-        vectors = vectors + gate * update
+        vectors = torch.addcmul(vectors, gate, update)
         normalized = self.feed_forward_norm(vectors)
         features = self.feed_forward(normalized)
         update = self.post_feed_forward_norm(features.to(vectors.dtype))
         gate = self.ffn_gates[pass_index](normalized).to(vectors.dtype).sigmoid()
-        return vectors + gate * update
+        return torch.addcmul(vectors, gate, update)
 
 
 class L2NormBlock(nn.Module):

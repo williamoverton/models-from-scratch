@@ -30,5 +30,5 @@
 - Interactive pretraining requests use live weights only at completed updates, or load the latest checkpoint for display-only sampling while idle.
 - Keep the Waltzer release architecture and tokenizer identity frozen in `release/config.json`. Assemble byte-for-byte copies of the canonical model and tokenizer code in an ignored release output; don't maintain duplicate implementations. Export a selected checkpoint explicitly and keep its stats out of the source model card.
 - Keep local FP16 exports separate from the default FP32 export. Run the FP16 bundle without autocast and keep token sampling in FP32; preserve the FP32 residual stream under training autocast.
-- Keep the PyTorch decode cache per sequence and per block application, including each pass of the shared loop. The local FP16 generator uses CUDA Graph replay after prefill; other generators do not use this cache.
+- Share `GraphDecode` between previews and standalone generation. Keep attention and convolution histories per sequence and per block application. Packed projections can be shared across passes, never across training updates. Preserve per-head parameter names and optimizer order when packing QKV.
 - Keep the README current with launch, preparation, and recovery commands. Follow the root policy on explicit test and smoke-run authorization.
