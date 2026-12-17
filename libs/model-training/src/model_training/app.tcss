@@ -20,11 +20,20 @@ Screen {
     margin-bottom: 1;
 }
 
-#loss-charts {
+TokenTimeline {
+    height: auto;
+}
+
+#token-summary {
+    color: $accent;
+    text-style: bold;
+}
+
+#loss-charts, #token-charts {
     height: 14;
 }
 
-#loss-charts PlotextPlot {
+#loss-charts PlotextPlot, #token-charts PlotextPlot {
     width: 1fr;
     height: 100%;
 }

@@ -78,6 +78,22 @@ same store so their reports appear in the dashboard later. History starts
 with reports made while persistence is enabled; existing text logs are not
 imported. Launchers without `history_path` clear both loss tabs' curves on Start.
 
+### Training Progress
+
+With `history_path`, report cumulative `completed tokens` and the interval's
+`tokens/s` together to show **Training Progress**. The two charts use active
+time, not update number. Active time runs from `TrainingStarted` to the
+latest token report in each session, including validation and saving but
+excluding downtime between sessions. Headless runs use the same history.
+The dashboard estimates older, untimed intervals from token counts and rates
+and labels them as estimates.
+
+Milestone estimates use roughly the last ten active minutes of progress
+(or the available history for shorter runs). They use the reported rate
+when only one point exists. The estimates don't set a training limit.
+
+### Generation previews
+
 An optional `preview` carries display-ready data matching the launcher's mode:
 `ImageGenerationPreview` for images, or `TextGenerationPreview` for text. The
 preview's own `step` is the step that produced the sample. A text snapshot contains

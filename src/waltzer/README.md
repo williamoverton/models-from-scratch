@@ -186,6 +186,17 @@ does not scan shard contents by default. Set `PretrainConfig.verify_shards`
 to `True` to read every shard and check its SHA-256 and token ID range. Otherwise,
 same-size shard changes aren't detected at startup.
 
+### Track training progress
+
+Open **Training Progress** to see total tokens and training tokens/s over
+active time. The tab appears after the first token report. Counts include
+3,200 nominal targets per completed update, not unique tokens. The clock
+updates with each report and excludes time stopped. Older reports without
+timestamps use estimated durations.
+
+The 100M, 500M, 1B and 5B estimates use recent progress including validation
+and checkpoint time. They are not stop conditions.
+
 ### Slow down overnight
 
 In the pretraining dashboard, press **D** to edit the delay while training

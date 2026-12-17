@@ -29,6 +29,7 @@ from model_training.progress import (
     TrainingProgress,
     TrainingStarted,
 )
+from model_training.timeline import TokenTimeline
 
 
 _LOSS_CHARTS = (
@@ -207,6 +208,9 @@ class TrainingApp(App):
                 with TabPane("Loss By Dataset"):
                     yield Static("Waiting for per-dataset validation losses.", id="dataset-loss-empty")
                     yield Grid(id="dataset-loss-charts")
+                if self.history_path is not None:
+                    with TabPane("Training Progress", id="training-progress"):
+                        yield TokenTimeline()
             if self.preview_mode == "text":
                 yield TextGenerationPanel(
                     id="text-generation", classes="panel", markup=False
@@ -219,6 +223,7 @@ class TrainingApp(App):
         self.training_running = False
         if self.history_path is not None:
             self.metrics_history = MetricsHistory(self.history_path)
+            self._restore_timeline()
         for _, chart_id, title in _LOSS_CHARTS:
             plot = self.query_one(f"#{chart_id}", PlotextPlot).plt
             plot.title(title)
@@ -412,9 +417,15 @@ class TrainingApp(App):
             if self.metrics_history is not None:
                 self.metrics_history.resume(progress.step)
                 self._reload_loss_history()
+                self._restore_timeline()
             return
         if self.metrics_history is not None:
-            self.metrics_history.record(progress)
+            point = self.metrics_history.record(progress)
+            if point is not None:
+                timeline = self.query_one(TokenTimeline)
+                if not timeline.points:
+                    self.query_one(TabbedContent).show_tab("training-progress")
+                timeline.record(point)
         preview = progress.preview
         if self.preview_mode == "image" and isinstance(preview, ImageGenerationPreview):
             self.query_one(ImageGenerationPanel).show_preview(preview)
@@ -438,6 +449,16 @@ class TrainingApp(App):
             f"Step {progress.step}: "
             + ", ".join(f"{name}={value:.6g}" for name, value in progress.metrics.items())
         )
+
+    def _restore_timeline(self) -> None:
+        """Keep the token tab hidden for runs that don't report token counts."""
+        points = self.metrics_history.token_points()
+        self.query_one(TokenTimeline).restore(points)
+        tabs = self.query_one(TabbedContent)
+        if points:
+            tabs.show_tab("training-progress")
+        else:
+            tabs.hide_tab("training-progress")
 
     def _reload_loss_history(self) -> None:
         """Restore saved curves and drop dataset charts with no surviving points."""
