@@ -37,7 +37,7 @@ while training continues:
 
 ```sh
 uv run --locked python src/waltzer/release/prepare.py \
-  --checkpoint trained-models/tool-calling/runs/waltzer-46m-gated/pretrain-best.pt \
+  --checkpoint trained-models/tool-calling/runs/waltzer-46m-gated-b4/pretrain-best.pt \
   --output trained-models/releases/waltzer-46m-gated-prep
 ```
 
@@ -141,9 +141,15 @@ Run from the workspace root. `PretrainConfig` in
 `primeintellect_math_dir`, and `swallow_math_dir`),
 the run directory, and launch behavior.
 `pretrain` takes no training arguments.
-The gated 46M model starts from scratch in
-`trained-models/tool-calling/runs/waltzer-46m-gated` and resumes there.
-Reuse the packed data, not the original model's weights or optimizer state.
+The gated 46M model uses four 800-token sequences per update. It starts
+from scratch in `trained-models/tool-calling/runs/waltzer-46m-gated-b4`
+and resumes there. To resume the earlier three-sequence run instead, set
+`run_dir` back to `trained-models/tool-calling/runs/waltzer-46m-gated`,
+`batch_size` to 3 and `eval_batches` to 20. Never change the batch size
+in place: it determines which training rows come next.
+
+Pretraining enables expandable CUDA memory segments by default. Set
+`PYTORCH_ALLOC_CONF` or `PYTORCH_CUDA_ALLOC_CONF` to override the allocator.
 
 Pretraining captures the fixed-shape forward, loss, and scaled backward pass
 once per worker. Optimizer updates, loss scale updates, and overflow retries
@@ -220,8 +226,10 @@ the same mix.
 Training runs until you stop it. The learning rate
 warms up over 4M target tokens to `3e-4`, then decays to `3e-5` at
 `PretrainSettings.pretrain_decay_end_tokens` (200M by default) and stays there. Only
-completed updates advance the schedule. Validation and checkpointing remain
-periodic, and stopping saves the latest completed update.
+completed updates advance the schedule. Progress reports appear every 100
+updates and checkpoints every 200. Validation runs after the first update
+and every 500 updates, using 15 batches per source (60 windows). A new best
+validation score also saves a checkpoint. Stopping saves the latest completed update.
 
 `pretrain-latest.pt` stores resumable state; `pretrain-best.pt` stores weights
 at the best weighted validation loss. To resume pretraining, use the same

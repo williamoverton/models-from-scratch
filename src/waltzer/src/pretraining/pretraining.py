@@ -261,7 +261,7 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
         stopping = stop_event.is_set()
         if (stopping or progress.step % config.checkpoint_interval == 0) and progress.step != saved["step"]:
             save_latest()
-        if progress.step == first_step or progress.step % config.eval_interval == 0 or stopping:
+        if progress.step == first_step or progress.step % config.report_interval == 0 or validation_metrics or stopping:
             _report_training(report, log, progress, tokens_per_step, learning_rate,
                              measured_steps, measured_seconds, validation_metrics)
             last_reported = progress.step

@@ -65,7 +65,7 @@ The generator processes the prompt once and caches attention and convolution his
 
 ## Pretraining
 
-Pretraining uses fused AdamW, FP16 mixed precision, and three 800-token sequences per update. The learning rate warms up over 4 million nominal target tokens to `3e-4`, then decays to `3e-5` at 200 million and stays there.
+Pretraining uses fused AdamW, FP16 mixed precision, and four 800-token sequences per update. The learning rate warms up over 4 million nominal target tokens to `3e-4`, then decays to `3e-5` at 200 million and stays there.
 
 The following shares determine how often each source supplies an optimizer update:
 
@@ -80,7 +80,7 @@ The following shares determine how often each source supplies an optimizer updat
 | [SwallowMath](https://huggingface.co/datasets/tokyotech-llm/swallow-math/tree/014870710de3c5c70e75a61f7c4946185799f958) | 6.1% |
 | [FineWeb-Edu](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu/tree/87f09149ef4734204d70ed1d046ddc9ca3f2b8f9) | 15.0% |
 
-FineWeb and FineWeb-Edu were not deduplicated against each other. The training token counter counts 2,400 targets per completed update; it does not measure unique tokens or subtract targets masked by Wikipedia citation filtering.
+FineWeb and FineWeb-Edu were not deduplicated against each other. The training token counter counts 3,200 targets per completed update; it does not measure unique tokens or subtract targets masked by Wikipedia citation filtering.
 
 ## Evaluation and limitations
 

@@ -92,11 +92,11 @@ def main() -> None:
         print(f"Prepared {args.output_dir} ({counts}; context length: {manifest['context_length']}).")
         return
 
-    if args.command == "train":
-        # Set the allocator before importing the CUDA training worker.
-        if "PYTORCH_ALLOC_CONF" not in os.environ:
-            os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+    # Set the allocator before either CUDA training worker imports PyTorch.
+    if "PYTORCH_CUDA_ALLOC_CONF" not in os.environ:
+        os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
 
+    if args.command == "train":
         from .training import training_session
 
         try:
