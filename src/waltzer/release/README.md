@@ -22,11 +22,25 @@ tags:
 
 ![Waltzer fairground badge](../waltzer-logo.svg)
 
-Waltzer-46M-gated predicts what comes next given a text prefix. It runs the same eight blocks twice and learns how much of each update to keep. It's not instruction-tuned or trained to call tools.
+Waltzer-46M-gated is a small English language model I trained from scratch on a single RTX 2080. Give it the start of a passage and it will try to continue it. It's a base model, with no instruction tuning or tool training.
 
-The training code and project documentation are in [Models from Scratch on GitHub](https://github.com/williamoverton/models-from-scratch).
+My [first Waltzer](https://huggingface.co/williamoverton/waltzer-40m-base) could start a convincing paragraph and lose the thread a few sentences in. I wanted to see whether giving the model more control over what it changes on its second pass would help. I kept the same eight-block core and added one block on either side.
 
-## Model
+[Original project and browser demo (40M)](https://overton.engineering/projects/waltzer) · [Training code](https://github.com/williamoverton/models-from-scratch/tree/main/src/waltzer)
+
+## How 14 blocks do 22 steps of work
+
+![Waltzer layer order: three input blocks, two passes through blocks 4 to 11 with a learned blend between passes, then three output blocks.](./architecture.svg)
+
+Read down the left side. The labels name the part of each block that mixes information across tokens. Every block also has a SwiGLU feed-forward layer.
+
+1. **Blocks 1–3** run once. The model saves their output as the initial input to the core.
+2. **Blocks 4–11** run twice. After the first pass, a learned gate picks a blend for each token. A value of 0 keeps the saved input, 1 takes the first pass's output, and 0.5 gives them equal weight. LayerNorm prepares that blend for the second pass.
+3. **Blocks 12–14** run once. A final LayerNorm and a linear projection produce a score for each of the 8,192 possible next tokens.
+
+The two passes share the attention, convolution and feed-forward weights. They have **separate residual gates**. In each block, one gate scales the mixer's RMS-normalized update and another scales the feed-forward update before each is added back. That lets the same block make a large change on one pass and a small correction on the other. Both passes always run.
+
+## Model dimensions
 
 | Setting | Value |
 | --- | --- |
@@ -40,11 +54,7 @@ The training code and project documentation are in [Models from Scratch on GitHu
 | Tokenizer | Byte-level BPE with 8,192 IDs, including 12 reserved IDs; end-of-document is 8191 |
 | Output weights | Untied from input embeddings |
 
-The input stack runs Global → Conv → Global and the output stack runs Conv → Global → Conv. The shared core runs twice:
-
-`Conv → Local-64 → Conv → Global → Conv → Local-128 → Conv → Global`
-
-The local windows include the current token. A learned gate blends the original core input and first-pass output per token before re-entry LayerNorm. Each pass has separate gates for the RMS-normalized mixer and feed-forward updates. There are 14 distinct blocks and 22 block applications per forward pass.
+Local attention sees the last 64 or 128 tokens, including the current token. Global attention sees the entire prefix within the 800-token context.
 
 ## Generate with PyTorch
 
@@ -84,7 +94,7 @@ FineWeb and FineWeb-Edu were not deduplicated against each other. The training t
 
 ## Evaluation and limitations
 
-Internal next-token validation uses 60 fixed held-out windows per source and weights each source by its sampling share. It does not measure how long generated text stays coherent.
+Internal next-token validation uses 60 fixed held-out windows per source and weights each source by its sampling share. It does not measure how long generated text stays coherent. Both the depth and the gates changed from the 40M model, so a comparison between the two can't isolate the effect of gating.
 
 This is a small, English-focused research model. Treat its output as a continuation of the prompt, not as a verified answer. It can repeat itself, make up facts, or reflect biases in its training data.
 

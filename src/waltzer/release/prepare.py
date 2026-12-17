@@ -128,7 +128,7 @@ def _prepare(checkpoint_path: Path, tokenizer: Path, output: Path, *, include_we
     with TemporaryDirectory(dir=output.parent, prefix=f".{output.name}-") as temporary:
         staging = Path(temporary) / "release"
         staging.mkdir()
-        for name in ("config.json", "generate.py", "quantization.py"):
+        for name in ("config.json", "generate.py", "quantization.py", "architecture.svg"):
             copyfile(_RELEASE / name, staging / name)
 
         # Keep the badge beside the exported card and link to that bundled copy.

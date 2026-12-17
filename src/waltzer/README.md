@@ -30,7 +30,9 @@ It uses the final `pretrain-latest.pt` from the main run (update 1,369,797),
 exported as FP32 safetensors.
 
 Use that release's bundled code for its ungated weights. The current
-[model card](release/README.md) and frozen config target the gated run.
+[model card](release/README.md), [layer diagram](release/architecture.svg)
+and frozen config target the gated run. Both the badge and diagram ship
+with the card so the images work without the project website.
 From the workspace root, stage a local bundle without exporting
 weights. This reads a complete, atomically saved checkpoint and can run
 while training continues:

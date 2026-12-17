@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488 904" width="488" height="904" fill="none" font-family="monospace" font-size="14" text-anchor="middle" role="img" aria-labelledby="title desc">
+  <title id="title">Waltzer-46M-gated: 14 blocks, 22 block applications</title>
+  <desc id="desc">Blocks 1 to 3 feed the eight-block core. A per-token gate blends the saved core input with the result of pass one. LayerNorm sends this blend through blocks 4 to 11 again, with separate residual gates. Blocks 12 to 14 then lead to next-token scores.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="m1 1 6 3-6 3" fill="none" stroke="#c6f467"/>
+    </marker>
+  </defs>
+  <rect width="488" height="904" rx="12" fill="#1b1f1b"/>
+  <rect x="18" y="259" width="256" height="380" rx="8" stroke="#708160"/>
+  <g stroke="#c6f467" marker-end="url(#arrow)">
+    <path d="M146 39v18"/><path d="M146 89v10"/><path d="M146 131v10"/><path d="M146 173v20"/>
+    <path d="M146 220v75"/>
+    <path d="M146 327v10"/><path d="M146 369v10"/><path d="M146 411v10"/><path d="M146 453v10"/>
+    <path d="M146 495v10"/><path d="M146 537v10"/><path d="M146 579v10"/>
+    <path d="M146 621v50"/><path d="M146 703v10"/><path d="M146 745v10"/><path d="M146 787v23"/><path d="M146 847v22"/>
+    <path d="M261 605h62V495"/><path d="M323 419V311h-62"/>
+    <path d="M233 208h236v248h-18" stroke-dasharray="4 4"/>
+  </g>
+  <g fill="#242c1e" stroke="#525f47">
+    <rect x="32" y="58" width="228" height="31" rx="6"/><rect x="32" y="100" width="228" height="31" rx="6"/>
+    <rect x="32" y="142" width="228" height="31" rx="6"/>
+    <rect x="32" y="296" width="228" height="31" rx="6"/><rect x="32" y="338" width="228" height="31" rx="6"/>
+    <rect x="32" y="380" width="228" height="31" rx="6"/><rect x="32" y="422" width="228" height="31" rx="6"/>
+    <rect x="32" y="464" width="228" height="31" rx="6"/><rect x="32" y="506" width="228" height="31" rx="6"/>
+    <rect x="32" y="548" width="228" height="31" rx="6"/><rect x="32" y="590" width="228" height="31" rx="6"/>
+    <rect x="32" y="672" width="228" height="31" rx="6"/><rect x="32" y="714" width="228" height="31" rx="6"/>
+    <rect x="32" y="756" width="228" height="31" rx="6"/>
+    <rect x="291" y="420" width="159" height="74" rx="6" stroke="#c6f467"/>
+  </g>
+  <g fill="#eef2e8">
+    <text x="146" y="32">Token + position embeddings</text>
+    <text x="146" y="213">Original core input</text>
+    <g text-anchor="start" font-size="13">
+      <text x="42" y="78">1 · Global attention</text><text x="42" y="120">2 · Causal convolution</text>
+      <text x="42" y="162">3 · Global attention</text>
+      <text x="42" y="316">4 · Causal convolution</text><text x="42" y="358">5 · Local attention (64)</text>
+      <text x="42" y="400">6 · Causal convolution</text><text x="42" y="442">7 · Global attention</text>
+      <text x="42" y="484">8 · Causal convolution</text><text x="42" y="526">9 · Local attention (128)</text>
+      <text x="42" y="568">10 · Causal convolution</text><text x="42" y="610">11 · Global attention</text>
+      <text x="42" y="692">12 · Causal convolution</text><text x="42" y="734">13 · Global attention</text>
+      <text x="42" y="776">14 · Causal convolution</text>
+    </g>
+    <text x="146" y="824">Final LayerNorm</text><text x="146" y="841">+ vocabulary projection</text>
+    <text x="146" y="887">Next-token scores</text>
+    <g font-size="13">
+      <text x="370" y="441" fill="#c6f467">Learned blend</text>
+      <text x="370" y="461">per token</text><text x="370" y="481">then LayerNorm</text>
+    </g>
+  </g>
+  <g fill="#bcc9b6" font-size="12" text-anchor="start">
+    <text x="155" y="244">Pass 1</text><text x="32" y="282">Shared core</text><text x="165" y="282">Two passes</text>
+    <text x="333" y="348">Pass 2</text><text x="333" y="367">Separate gates</text>
+    <text x="333" y="550">After pass 1</text><text x="155" y="658">After pass 2</text>
+    <text x="308" y="194">Saved core input</text>
+  </g>
+</svg>
