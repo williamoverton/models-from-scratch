@@ -231,6 +231,10 @@ updates and checkpoints every 200. Validation runs after the first update
 and every 500 updates, using 15 batches per source (60 windows). A new best
 validation score also saves a checkpoint. Stopping saves the latest completed update.
 
+Each training loss point averages the successful updates since the previous
+report. The first update after launch reports immediately, and stopping
+reports any partial interval. Skipped FP16 retries do not count.
+
 `pretrain-latest.pt` stores resumable state; `pretrain-best.pt` stores weights
 at the best weighted validation loss. To resume pretraining, use the same
 bundle manifests, source mix, run directory, model context, batch size, seed,

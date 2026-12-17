@@ -204,9 +204,9 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
 
     samplers = {source: ShuffledRows(len(splits.train[source]), config.seed, index)
                 for index, source in enumerate(SOURCES)}
-    last_reported = progress.step
     first_step = progress.step + 1
     measured_steps = 0
+    loss_sum = 0.0
     measured_seconds = 0.0
     scale = scaler.get_scale()
     model.train()
@@ -251,6 +251,7 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
                 continue
             progress.step += 1
             progress.last_loss = loss_value
+            loss_sum += loss_value
             measured_steps += 1
             break
         else:
@@ -263,9 +264,9 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
             save_latest()
         if progress.step == first_step or progress.step % config.report_interval == 0 or validation_metrics or stopping:
             _report_training(report, log, progress, tokens_per_step, learning_rate,
-                             measured_steps, measured_seconds, validation_metrics)
-            last_reported = progress.step
+                             measured_steps, loss_sum, measured_seconds, validation_metrics)
             measured_steps = 0
+            loss_sum = 0.0
             measured_seconds = 0.0
         if stopping:
             continue
@@ -282,21 +283,22 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
 
     if asdict(progress) != saved:
         save_latest()
-    if progress.step > last_reported:
+    if measured_steps:
         _report_training(report, log, progress, tokens_per_step,
                          _learning_rate(config, progress.step * tokens_per_step),
-                         measured_steps, measured_seconds, validation_metrics)
+                         measured_steps, loss_sum, measured_seconds, validation_metrics)
 
 
 def _report_training(report: ProgressCallback, log: Logger, progress: Progress, tokens_per_step: int,
-                     learning_rate: float, measured_steps: int, seconds: float,
+                     learning_rate: float, measured_steps: int, loss_sum: float, seconds: float,
                      validation_metrics: dict[str, float]) -> None:
-    """Report loss and recent successful-target throughput."""
+    """Average loss and throughput over successful updates since the last report."""
+    mean_loss = loss_sum / measured_steps
     tokens_per_second = measured_steps * tokens_per_step / seconds
     log.info("Step %s loss %.4f, LR %g, %.0f tokens/s",
-             progress.step, progress.last_loss, learning_rate, tokens_per_second)
+             progress.step, mean_loss, learning_rate, tokens_per_second)
     report(TrainingProgress(progress.step, None, {
-        "loss": progress.last_loss, "tokens/s": tokens_per_second,
+        "loss": mean_loss, "tokens/s": tokens_per_second,
         "completed tokens": progress.step * tokens_per_step, "overflow skips": progress.overflow_skips,
         "learning rate": learning_rate,
         **validation_metrics,
