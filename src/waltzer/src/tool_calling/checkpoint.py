@@ -85,7 +85,7 @@ def read_checkpoint(path: Path, config: ModelConfig, settings: ToolSettings,
         _check_finite(state)
         return state
     except Exception as error:
-        raise ValueError(f"Cannot resume {path}: {error} For a fresh start, use another --run-dir.") from error
+        raise ValueError(f"Cannot resume {path}: {error} Change ToolConfig.run_dir for a fresh run.") from error
 
 
 def restore_checkpoint(path: Path, state: dict, model: torch.nn.Module, optimizer: torch.optim.AdamW,
@@ -100,7 +100,7 @@ def restore_checkpoint(path: Path, state: dict, model: torch.nn.Module, optimize
         torch.cuda.set_rng_state(state["cuda_rng"], device)
     except Exception as error:
         raise ValueError(f"Cannot restore training state from {path}: {error} "
-                         "For a fresh start, use another --run-dir.") from error
+                         "Change ToolConfig.run_dir for a fresh run.") from error
 
 
 def save_checkpoint(path: Path, model: torch.nn.Module, optimizer: torch.optim.AdamW,

@@ -1,5 +1,7 @@
 """Build deterministic interactions from bundled, inert tool simulations."""
 
+from collections.abc import Callable
+from contextlib import closing
 import hashlib
 from importlib import import_module
 import inspect
@@ -8,6 +10,8 @@ from pathlib import Path
 from pkgutil import iter_modules
 import random
 import string
+
+from shared.corpus import QA_SOURCE, held_out_document, qa_pairs
 
 from . import schemas
 from .schema_types import Assistant, Call, Decision, InvalidCombination, Parameter, Schema, Task, Tool, User
@@ -18,6 +22,12 @@ SPLIT_BUDGETS = {"train": (175, 6), "validation": (100, 2)}
 SCHEMA_COUNTS = {"train": 1198, "validation": 12}
 _MAX_TOOLS = 5
 _MAX_TASKS = 10
+
+STACK_EXCHANGE_SOURCE = "stack-exchange"
+_QA_SCHEMA_IDS = {
+    True: f"{STACK_EXCHANGE_SOURCE}/with-tools",
+    False: f"{STACK_EXCHANGE_SOURCE}/no-tools",
+}
 
 
 
@@ -383,3 +393,47 @@ def write_structured_splits(directory: Path, *, seed: int = DEFAULT_SEED) -> Non
         with (directory / f"{split}.jsonl").open("x", encoding="utf-8", newline="\n") as output:
             for filename, schema, simulations in _load_schemas(split):
                 _generate_schema(split, filename, schema, simulations, output, seed)
+
+
+def write_qa_examples(files: list[Path], emit: Callable[[str, dict], bool], *, seed: int) -> dict[str, int]:
+    """Offer every raw QA pair, keeping repeated questions in the same split."""
+    catalogs = {split: [schema.tools for _, schema, _ in _load_schemas(split)] for split in SPLITS}
+    tools_rng = {split: _rng(seed, split, STACK_EXCHANGE_SOURCE, "", "tools") for split in SPLITS}
+    display_rng = {split: _rng(seed, split, STACK_EXCHANGE_SOURCE, "", "tool-display") for split in SPLITS}
+    counts = {split: {True: 0, False: 0} for split in SPLITS}
+    overlength = dict.fromkeys(SPLITS, 0)
+    prefix = QA_SOURCE.encode("ascii") + b"\0"
+    with closing(qa_pairs(files)) as pairs:
+        for document_id, question, answer in pairs:
+            split = "validation" if held_out_document(prefix, document_id) else "train"
+            accepted = counts[split]
+            record = {
+                "tools": [],
+                "messages": [
+                    {"role": "user", "content": question},
+                    {"role": "assistant", "content": answer},
+                ],
+                "execution": {},
+            }
+            # Prefer the underrepresented type. If the tools make a row too
+            # long, the complete pair may still fit without them.
+            with_tools = accepted[True] <= accepted[False]
+            if with_tools:
+                rng = tools_rng[split]
+                catalog = rng.choice(catalogs[split])
+                record["tools"], _ = _sample_tools(catalog, (), rng, display_rng[split])
+                record["execution"]["schema_id"] = _QA_SCHEMA_IDS[True]
+                if not emit(split, record):
+                    with_tools = False
+            if not with_tools:
+                record["tools"] = []
+                record["execution"]["schema_id"] = _QA_SCHEMA_IDS[False]
+                if not emit(split, record):
+                    overlength[split] += 1
+                    continue
+            accepted[with_tools] += 1
+    for split in SPLITS:
+        for offered, schema_id in _QA_SCHEMA_IDS.items():
+            if not counts[split][offered]:
+                raise ValueError(f"No {split} records for {schema_id} fit the context length.")
+    return overlength

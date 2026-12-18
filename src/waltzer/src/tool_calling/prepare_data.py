@@ -1,7 +1,8 @@
 """Prepare a complete offline tool-calling data bundle in a new directory."""
 
 from collections.abc import Iterator
-from functools import lru_cache
+from contextlib import ExitStack
+from dataclasses import dataclass, field
 from hashlib import file_digest
 import json
 from pathlib import Path
@@ -12,7 +13,10 @@ from model_tokenizer.pretokenization import split_chunks
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from .data_generation import DEFAULT_SEED, SPLITS, write_structured_splits
+from shared.corpus import qa_input_files
+from shared.corpus_encoding import chunk_encoder
+
+from .data_generation import DEFAULT_SEED, SPLITS, STACK_EXCHANGE_SOURCE, write_qa_examples, write_structured_splits
 from .framing import CONTROL_TOKENS, format_record
 from .tool_base import DEFAULT_BASE_DIR, ToolBase
 
@@ -43,61 +47,106 @@ def _write_json(path: Path, data: dict) -> None:
         output.write("\n")
 
 
-def _encode_splits(directory: Path, tokenizer: Tokenizer) -> dict:
-    """Write typed Parquet splits without buffering the full encoded corpus."""
-    @lru_cache(maxsize=32768)
-    def encode_chunk(chunk: bytes) -> tuple[int, ...]:
-        return tuple(tokenizer.encode(chunk.decode("utf-8")))
+@dataclass
+class _EncodedSplit:
+    destination: pq.ParquetWriter
+    records: int = 0
+    total_tokens: int = 0
+    min_tokens: int | None = None
+    max_tokens: int = 0
+    rows: list[dict] = field(default_factory=list)
+
+    def append(self, formatted: dict) -> None:
+        length = len(formatted["tokens"])
+        self.records += 1
+        self.total_tokens += length
+        self.min_tokens = length if self.min_tokens is None else min(self.min_tokens, length)
+        self.max_tokens = max(self.max_tokens, length)
+        self.rows.append(formatted)
+        if len(self.rows) == _ROW_GROUP_SIZE:
+            self.flush()
+
+    def flush(self) -> None:
+        if self.rows:
+            self.destination.write_table(pa.Table.from_pylist(self.rows, schema=ENCODED_SCHEMA))
+            self.rows.clear()
+
+
+def _encode_splits(
+    directory: Path, tokenizer: Tokenizer, *, qa_files: list[Path] | None, seed: int, context_length: int,
+) -> dict:
+    """Write typed Parquet in bounded batches; retain only fitting raw QA pairs."""
+    encode_chunk = chunk_encoder(tokenizer)
 
     def encode_text(text: str) -> list[int]:
         return [token for chunk in split_chunks(text) for token in encode_chunk(chunk)]
 
-    splits = {}
-    for split in SPLITS:
-        structured_path = directory / "structured" / f"{split}.jsonl"
-        encoded_path = directory / f"{split}.parquet"
-        records = total_tokens = max_tokens = 0
-        min_tokens = None
-        rows = []
-        with pq.ParquetWriter(encoded_path, ENCODED_SCHEMA) as destination:
-            for line_number, record in enumerate(_records(structured_path), 1):
-                try:
-                    formatted = format_record(tokenizer, record, encode_text=encode_text)
-                    schema_id = record["execution"]["schema_id"]
-                    if not isinstance(schema_id, str) or not schema_id:
-                        raise ValueError("expected a nonempty schema ID")
-                    formatted["schema_id"] = schema_id
-                except (KeyError, TypeError, ValueError) as exc:
-                    raise ValueError(f"structured/{structured_path.name}:{line_number}: {exc}") from exc
-                length = len(formatted["tokens"])
-                records += 1
-                total_tokens += length
-                max_tokens = max(max_tokens, length)
-                min_tokens = length if min_tokens is None else min(min_tokens, length)
-                rows.append(formatted)
-                if len(rows) == _ROW_GROUP_SIZE:
-                    destination.write_table(pa.Table.from_pylist(rows, schema=ENCODED_SCHEMA))
-                    rows.clear()
-            if rows:
-                destination.write_table(pa.Table.from_pylist(rows, schema=ENCODED_SCHEMA))
-        if records == 0:
-            raise ValueError(f"No records were generated for {split}.")
-        splits[split] = {
-            "sha256": _sha256(encoded_path),
-            "structured_sha256": _sha256(structured_path),
-            "records": records,
-            "total_tokens": total_tokens,
-            "min_tokens": min_tokens,
-            "max_tokens": max_tokens,
+    def encode_record(record: dict) -> dict:
+        formatted = format_record(tokenizer, record, encode_text=encode_text)
+        schema_id = record["execution"]["schema_id"]
+        if not isinstance(schema_id, str) or not schema_id:
+            raise ValueError("expected a nonempty schema ID")
+        formatted["schema_id"] = schema_id
+        return formatted
+
+    structured = directory / "structured"
+    structured_paths = {split: structured / f"{split}.jsonl" for split in SPLITS}
+    encoded_paths = {split: directory / f"{split}.parquet" for split in SPLITS}
+    overlength = {}
+    with ExitStack() as stack:
+        writers = {
+            split: _EncodedSplit(stack.enter_context(pq.ParquetWriter(path, ENCODED_SCHEMA)))
+            for split, path in encoded_paths.items()
         }
-    return splits
+        if qa_files is None:
+            for split, path in structured_paths.items():
+                for line_number, record in enumerate(_records(path), 1):
+                    try:
+                        formatted = encode_record(record)
+                    except (KeyError, TypeError, ValueError) as exc:
+                        raise ValueError(f"structured/{path.name}:{line_number}: {exc}") from exc
+                    writers[split].append(formatted)
+                if not writers[split].records:
+                    raise ValueError(f"No records were generated for {split}.")
+        else:
+            structured.mkdir()
+            outputs = {
+                split: stack.enter_context(path.open("x", encoding="utf-8", newline="\n"))
+                for split, path in structured_paths.items()
+            }
+
+            def emit(split: str, record: dict) -> bool:
+                formatted = encode_record(record)
+                if len(formatted["tokens"]) > context_length:
+                    return False
+                outputs[split].write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
+                writers[split].append(formatted)
+                return True
+
+            overlength = write_qa_examples(qa_files, emit, seed=seed)
+        for writer in writers.values():
+            writer.flush()
+
+    return {
+        split: {
+            "sha256": _sha256(encoded_paths[split]),
+            "structured_sha256": _sha256(structured_paths[split]),
+            "records": writer.records,
+            "total_tokens": writer.total_tokens,
+            "min_tokens": writer.min_tokens,
+            "max_tokens": writer.max_tokens,
+            **({"overlength": overlength[split]} if qa_files is not None else {}),
+        }
+        for split, writer in writers.items()
+    }
 
 
 def prepare_data(
     output_dir: str | Path, *, base_dir: Path = DEFAULT_BASE_DIR,
     context_length: int | None = None, seed: int = DEFAULT_SEED,
+    qa: Path | None = None,
 ) -> dict:
-    """Generate and publish assistant-masked data with the selected Base tokenizer."""
+    """Publish either simulated tool interactions or a standalone direct-answer supplement."""
     base = ToolBase.load(base_dir)
     # The final token is a target, not a model input.
     max_row_length = base.config.context_length + 1
@@ -112,6 +161,7 @@ def prepare_data(
     output_dir = Path(output_dir)
     if output_dir.exists() or output_dir.is_symlink():
         raise FileExistsError(f"Output directory already exists: {output_dir}")
+    qa_files = None if qa is None else qa_input_files(qa)
 
     output_dir.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output_dir.parent, prefix=".tool-calling-prepare-") as temporary:
@@ -124,8 +174,9 @@ def prepare_data(
                 or tokenizer.control_token_ids.get("<END_OF_DOCUMENT>") != base.eod_token_id
                 or set(tokenizer.control_token_ids) != set(CONTROL_TOKENS)):
             raise ValueError(f"Tokenizer in {base_dir} does not match the Waltzer tool protocol.")
-        write_structured_splits(staging / "structured", seed=seed)
-        splits = _encode_splits(staging, tokenizer)
+        if qa_files is None:
+            write_structured_splits(staging / "structured", seed=seed)
+        splits = _encode_splits(staging, tokenizer, qa_files=qa_files, seed=seed, context_length=context_length)
         measured_max = max(stats["max_tokens"] for stats in splits.values())
         if measured_max > context_length:
             guidance = (f"Retry with --context-length {measured_max}."
@@ -143,6 +194,8 @@ def prepare_data(
             "control_token_ids": dict(tokenizer.control_token_ids),
             "splits": splits,
         }
+        if qa_files is not None:
+            manifest["source"] = STACK_EXCHANGE_SOURCE
         manifest_path = staging / "manifest.json"
         _write_json(manifest_path, manifest)
 

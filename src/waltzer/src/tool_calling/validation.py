@@ -1,7 +1,7 @@
 """Measure held-out assistant loss and free-running greedy tool-name accuracy."""
 
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from threading import Event
 
 from model_tokenizer import Tokenizer
@@ -86,10 +86,11 @@ class Validation:
     """Compute diagnostics on fixed sets from the bound validation split."""
 
     def __init__(self, records: list[Record], tokenizer: Tokenizer, config: ModelConfig,
-                 settings: ToolSettings, stop_event: Event):
+                 settings: ToolSettings, stop_event: Event, *, direct_answers: Sequence[Record] = ()):
         self.tokenizer = tokenizer
         self.batch_size = settings.batch_size
         self.context_length = config.context_length
+        self.direct_answers = direct_answers
         control = tokenizer.control_token_ids
         tool_id = control["<TOOL>"]
         self.call_id = control["<TOOL_CALL>"]
@@ -148,6 +149,37 @@ class Validation:
                 pace(stop_event, step_delay, scale=VALIDATION_DELAY_SCALE)
         return (correct, len(self.references)), (multi_correct, multi_evaluated)
 
+    def _direct_answer_metrics(self, model, device, stop_event, step_delay):
+        """Report answer loss and first-token false calls, separately by tool availability."""
+        groups = defaultdict(lambda: [0.0, 0, 0, 0])
+        for offset in range(0, len(self.direct_answers), self.batch_size):
+            if stop_event.is_set():
+                return None
+            records = self.direct_answers[offset:offset + self.batch_size]
+            inputs, targets = pack_batch(records, device)
+            supervised = targets != IGNORE_TARGET
+            with autocast():
+                logits = model(inputs)
+                losses = token_losses(logits, targets, "none").reshape_as(targets).sum(1)
+            if not torch.isfinite(losses).all().item():
+                raise FloatingPointError("Non-finite Stack Exchange validation loss.")
+            # The first supervised target follows the runtime-supplied assistant marker.
+            starts = supervised.long().argmax(1)
+            first = logits[torch.arange(len(records), device=device), starts]
+            del logits
+            first[:, self.assistant_id] = -torch.inf
+            false_calls = first.argmax(1) == self.call_id
+            for record, total, count, called in zip(
+                records, losses.tolist(), supervised.sum(1).tolist(), false_calls.tolist(),
+            ):
+                stats = groups[record.schema_id]
+                stats[0] += total
+                stats[1] += count
+                stats[2] += called
+                stats[3] += 1
+            pace(stop_event, step_delay, scale=VALIDATION_DELAY_SCALE)
+        return groups
+
     @torch.no_grad()
     def evaluate(self, model, device, stop_event: Event, step_delay: Callable[[], float]):
         """Return token-weighted loss breakdowns and greedy counts, or no partial report."""
@@ -181,6 +213,9 @@ class Validation:
             accuracy = self._tool_name_accuracy(model, device, stop_event, step_delay)
             if accuracy is None or stop_event.is_set():
                 return None
-            return stages, schemas, accuracy
+            direct_answers = self._direct_answer_metrics(model, device, stop_event, step_delay)
+            if direct_answers is None or stop_event.is_set():
+                return None
+            return stages, schemas, accuracy, direct_answers
         finally:
             model.train(was_training)

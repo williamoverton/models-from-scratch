@@ -3,10 +3,10 @@
 import argparse
 import os
 from functools import partial
-from math import isfinite
 from pathlib import Path
 from threading import Event
 
+from .config import ToolConfig
 from .data_generation import DEFAULT_SEED
 from .prepare_data import prepare_data
 from .tool_base import DEFAULT_BASE_DIR
@@ -17,14 +17,6 @@ def _positive_int(value: str) -> int:
     if number < 1:
         raise argparse.ArgumentTypeError("must be a positive integer")
     return number
-
-
-def _nonnegative_seconds(value: str) -> float:
-    """Parse a finite delay in seconds; zero disables pacing."""
-    seconds = float(value)
-    if not isfinite(seconds) or seconds < 0:
-        raise argparse.ArgumentTypeError("must be a finite nonnegative number of seconds")
-    return seconds
 
 
 def main() -> None:
@@ -39,6 +31,13 @@ def main() -> None:
                          help="Maximum encoded row length (default: Base context + final target).")
     prepare.add_argument("--seed", type=int, default=DEFAULT_SEED,
                          help=f"Corpus generation seed (default: {DEFAULT_SEED}).")
+    prepare_qa = commands.add_parser("prepare-qa", help="Build a direct-answer supplement from Stack Exchange.")
+    prepare_qa.add_argument("--qa", type=Path, required=True, help="Stack Exchange JSONL, gzip file, or shard directory.")
+    prepare_qa.add_argument("--output-dir", type=Path, required=True, help="New directory for the supplement.")
+    prepare_qa.add_argument("--base-dir", type=Path, default=DEFAULT_BASE_DIR,
+                            help=f"FP32 Waltzer Base release directory (default: {DEFAULT_BASE_DIR}).")
+    prepare_qa.add_argument("--seed", type=int, default=DEFAULT_SEED,
+                            help=f"Tool presentation seed (default: {DEFAULT_SEED}).")
 
     prepare_text = commands.add_parser("prepare-pretrain", help="Pack local corpora for next-token pretraining.")
     prepare_text.add_argument("--wikipedia", type=Path, required=True, help="Local Wikipedia ZIM or article Parquet.")
@@ -52,26 +51,18 @@ def main() -> None:
                               default=getattr(os, "process_cpu_count", os.cpu_count)() or 1,
                               help="CPU worker processes (default: all available logical CPUs).")
 
-    train = commands.add_parser("train", help="Open the dashboard, then press S to start or resume.")
-    train.add_argument("--data-dir", type=Path, required=True, help="Directory from prepare-data.")
-    train.add_argument("--run-dir", type=Path, required=True,
-                       help="Directory for checkpoint.pt, training.log, and metrics.sqlite3.")
-    train.add_argument("--base-dir", type=Path, default=DEFAULT_BASE_DIR,
-                       help=f"FP32 Waltzer Base release directory (default: {DEFAULT_BASE_DIR}).")
-
-    train.add_argument("--headless", action="store_true",
-                       help="Start immediately without the dashboard; SIGINT or SIGTERM saves and stops.")
-    train.add_argument("--step-delay", type=_nonnegative_seconds, default=0.0, metavar="SECONDS",
-                       help="Initial delay after each completed update (default: 0).")
+    train = commands.add_parser("train", help="Run post-training using settings in tool_calling/config.py.")
     commands.add_parser("pretrain", help="Run text pretraining using settings in config.py.")
     args = parser.parse_args()
 
-    if args.command == "prepare-data":
+    if args.command in ("prepare-data", "prepare-qa"):
+        is_qa = args.command == "prepare-qa"
         try:
-            manifest = prepare_data(args.output_dir, base_dir=args.base_dir,
-                                    context_length=args.context_length, seed=args.seed)
+            manifest = prepare_data(args.output_dir, base_dir=args.base_dir, seed=args.seed,
+                                    qa=args.qa if is_qa else None,
+                                    context_length=None if is_qa else args.context_length)
         except (OSError, ValueError) as error:
-            prepare.error(str(error))
+            (prepare_qa if is_qa else prepare).error(str(error))
         counts = ", ".join(f"{name}: {split['records']:,} rows" for name, split in manifest["splits"].items())
         print(f"Prepared {args.output_dir} ({counts}; context length: {manifest['context_length']}).")
         return
@@ -100,21 +91,23 @@ def main() -> None:
         from .training import training_session
 
         try:
-            with training_session(data_dir=args.data_dir, run_dir=args.run_dir, base_dir=args.base_dir) as worker:
-                status = _run_training(args, train=worker)
+            config = ToolConfig()
+            with training_session(data_dir=config.data_dir, run_dir=config.run_dir, base_dir=config.base_dir,
+                                  qa_dir=config.qa_dir) as worker:
+                status = _run_training(tool_config=config, train=worker)
         except (OSError, RuntimeError, ValueError) as error:
             train.error(str(error))
         raise SystemExit(status)
 
-    raise SystemExit(_run_training(args))
+    raise SystemExit(_run_training())
 
 
-def _run_training(args: argparse.Namespace, *, train=None) -> int:
+def _run_training(*, tool_config: ToolConfig | None = None, train=None) -> int:
     """Send the same training worker to the dashboard or the headless runner."""
     generation_request = None
     generate_text = None
     generation_prompt = ""
-    if args.command == "pretrain":
+    if tool_config is None:
         from pretraining.config import PretrainConfig
         from pretraining.pretraining import generate_pretraining_example, run_pretraining
 
@@ -143,10 +136,10 @@ def _run_training(args: argparse.Namespace, *, train=None) -> int:
                                     swallow_math_dir=launch.swallow_math_dir, fineweb_edu_dir=launch.fineweb_edu_dir,
                                     run_dir=run_dir)
     else:
-        run_dir = args.run_dir
+        run_dir = tool_config.run_dir
         history_path = run_dir / "metrics.sqlite3"
-        headless = args.headless
-        step_delay_seconds = args.step_delay
+        headless = tool_config.headless
+        step_delay_seconds = tool_config.step_delay_seconds
         title = "Tool Calling"
 
     log_path = run_dir / "training.log"

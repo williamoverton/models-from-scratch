@@ -1,13 +1,15 @@
 """Train, validate, checkpoint, and publish fixed previews from the Textual worker."""
 
 from collections.abc import Callable, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from hashlib import sha256
 from logging import Logger
 from math import isfinite
 from pathlib import Path
 from threading import Event
 from time import perf_counter
 
+from model_tokenizer import Tokenizer
 from model_training.progress import ProgressCallback, TrainingProgress, TrainingStarted
 import torch
 
@@ -17,8 +19,9 @@ from shared.pacing import pace
 from shared.precision import autocast
 from shared.sampling import SAMPLE_INTERVAL
 
-from .batching import BundleManifest, Record, TokenBatcher, open_bundle, read_bundle_manifest
+from .batching import DIRECT_ANSWER_PERCENT, BundleManifest, Record, TokenBatcher, open_bundle, read_bundle_manifest
 from .checkpoint import CHECKPOINT_NAME, read_checkpoint, restore_checkpoint, save_checkpoint
+from .data_generation import STACK_EXCHANGE_SOURCE
 from .generation import create_preview
 from .settings import ADAMW_OPTIONS, ToolSettings
 from .tool_base import ToolBase
@@ -35,7 +38,7 @@ def _stage_metrics(losses, masks, split: str) -> dict[str, float]:
 
 
 def _add_validation_metrics(result, metrics: dict[str, float], log: Logger, step: int) -> None:
-    stages, schemas, ((correct, evaluated), (multi_correct, multi_evaluated)) = result
+    stages, schemas, ((correct, evaluated), (multi_correct, multi_evaluated)), direct_answers = result
     for stage, (total, count) in stages.items():
         name = "validation loss" if stage == "overall" else f"validation {stage} loss"
         if count:
@@ -53,27 +56,43 @@ def _add_validation_metrics(result, metrics: dict[str, float], log: Logger, step
     for schema, (total, count, samples) in sorted(schemas.items()):
         log.info("Step %s validation schema %s: %.4f (%s targets, %s samples)",
                  step, schema, total / count, count, samples)
+    for schema, (total, count, called, samples) in sorted(direct_answers.items()):
+        metrics[f"validation {schema} answer loss"] = total / count
+        metrics[f"validation {schema} false-call rate"] = called / samples
+        log.info("Step %s validation %s: %.4f answer loss, %s/%s first-token tool calls",
+                 step, schema, total / count, called, samples)
 
 
 @contextmanager
-def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path):
+def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path, qa_dir: Path | None = None):
     """Validate the run before the dashboard or headless launcher can write to it."""
     base = ToolBase.load(base_dir)
     settings = ToolSettings()
     base.read_tokenizer()
     manifest = read_bundle_manifest(data_dir, base)
-    # The final token in each interaction is a target, not a model input.
-    longest_input = max(manifest.splits[name]["max_tokens"] for name in ("train", "validation")) - 1
-    if longest_input > base.config.context_length:
-        raise ValueError(f"Waltzer Base supports {base.config.context_length} input positions, but "
-                         f"the prepared data needs {longest_input}. Run prepare-data with the same "
-                         "--base-dir and --output-dir <new-directory>.")
+    if manifest.source is not None:
+        raise ValueError(f"ToolConfig.data_dir requires a tool bundle from prepare-data, not {data_dir}.")
+    qa_manifest = read_bundle_manifest(qa_dir, base) if qa_dir is not None else None
+    if qa_manifest is not None and qa_manifest.source != STACK_EXCHANGE_SOURCE:
+        raise ValueError(f"ToolConfig.qa_dir requires a Stack Exchange bundle from prepare-qa, not {qa_dir}.")
+    # Bind resume to both corpora and the sampling rate, without changing tool-only runs.
+    digest = manifest.digest
+    if qa_manifest is not None:
+        digest = sha256(f"{digest}:{qa_manifest.digest}:{DIRECT_ANSWER_PERCENT}".encode("ascii")).hexdigest()
+    bundles = [(data_dir, manifest)]
+    if qa_dir is not None and qa_manifest is not None:
+        bundles.append((qa_dir, qa_manifest))
+    for directory, bundle in bundles:
+        longest_input = max(bundle.splits[name]["max_tokens"] for name in ("train", "validation")) - 1
+        if longest_input > base.config.context_length:
+            raise ValueError(f"{directory} needs {longest_input} input positions, but Waltzer Base "
+                             f"supports {base.config.context_length}.")
     if run_dir.is_symlink() or (run_dir.exists() and not run_dir.is_dir()):
-        raise ValueError(f"Run path {run_dir} is not a real directory. Use another --run-dir.")
+        raise ValueError(f"Run path {run_dir} is not a real directory. Change ToolConfig.run_dir.")
     run_dir.mkdir(parents=True, exist_ok=True)
     with lock_run(run_dir):
         path = run_dir / CHECKPOINT_NAME
-        state = read_checkpoint(path, base.config, settings, manifest.digest)
+        state = read_checkpoint(path, base.config, settings, digest)
         for entry in run_dir.iterdir():
             name = entry.name
             rotation = name.removeprefix("training.log.")
@@ -89,7 +108,7 @@ def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path):
                     or name.startswith(("pretrain-", "pretrain."))
                     or (state is None and not is_bookkeeping)):
                 raise ValueError(f"Run directory contains an incompatible artifact: {entry}. "
-                                 "Use another --run-dir.")
+                                 "Change ToolConfig.run_dir for a fresh run.")
         first_start = True
 
         def take_checkpoint() -> dict | None:
@@ -98,11 +117,11 @@ def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path):
                 checkpoint, state = state, None
                 first_start = False
                 return checkpoint
-            return read_checkpoint(path, base.config, settings, manifest.digest)
+            return read_checkpoint(path, base.config, settings, digest)
 
         def train(report: ProgressCallback, stop_event: Event, *, log: Logger,
                   step_delay: Callable[[], float]) -> None:
-            _run_training(report, stop_event, data_dir, path, base, manifest, settings,
+            _run_training(report, stop_event, path, base, bundles, digest, settings,
                           take_checkpoint, log, step_delay)
 
         yield train
@@ -125,11 +144,11 @@ def _base_model(base: ToolBase, device: torch.device) -> LanguageModel:
         return model
     except Exception as error:
         raise ValueError(f"Cannot initialize tool training from {path}: {error} "
-                         "Pass --base-dir <FP32-release-directory>.") from error
+                         "Set ToolConfig.base_dir to an FP32 release directory.") from error
 
 
-def _run_training(report: ProgressCallback, stop_event: Event, data_dir: Path, path: Path,
-                  base: ToolBase, manifest: BundleManifest, settings: ToolSettings,
+def _run_training(report: ProgressCallback, stop_event: Event, path: Path, base: ToolBase,
+                  bundles: list[tuple[Path, BundleManifest]], digest: str, settings: ToolSettings,
                   take_checkpoint: Callable[[], dict | None], log: Logger,
                   step_delay: Callable[[], float]) -> None:
     if stop_event.is_set():
@@ -137,19 +156,24 @@ def _run_training(report: ProgressCallback, stop_event: Event, data_dir: Path, p
     if not torch.cuda.is_available():
         raise RuntimeError("Tool-calling training requires CUDA.")
     device = torch.device("cuda", torch.cuda.current_device())
-    log.info("Checking prepared data bundle: %s", data_dir)
-    with open_bundle(data_dir, manifest, stop_event) as splits:
-        if splits is None or stop_event.is_set():
-            return
-        _train_bundle(report, stop_event, path, base, manifest, settings, take_checkpoint, log,
-                      step_delay, device, *splits)
+    with ExitStack() as stack:
+        datasets = []
+        for directory, manifest in bundles:
+            log.info("Checking prepared data bundle: %s", directory)
+            splits = stack.enter_context(open_bundle(directory, manifest, stop_event))
+            if splits is None or stop_event.is_set():
+                return
+            datasets.append(splits)
+        _train_bundle(report, stop_event, path, base, bundles[0][1].tokenizer, digest, settings,
+                      take_checkpoint, log, step_delay, device, datasets)
 
 
 def _train_bundle(report: ProgressCallback, stop_event: Event, path: Path, base: ToolBase,
-                  manifest: BundleManifest, settings: ToolSettings,
-                  take_checkpoint: Callable[[], dict | None], log: Logger,
-                  step_delay: Callable[[], float], device: torch.device,
-                  train_records: Sequence[Record], validation_records: list[Record]) -> None:
+                  tokenizer: Tokenizer, digest: str, settings: ToolSettings,
+                  take_checkpoint: Callable[[], dict | None], log: Logger, step_delay: Callable[[], float],
+                  device: torch.device, datasets: list[tuple[Sequence[Record], list[Record]]]) -> None:
+    train_records, validation_records = datasets[0]
+    qa_train, qa_validation = datasets[1] if len(datasets) > 1 else ((), [])
     config = base.config
     state = take_checkpoint()
     torch.manual_seed(settings.seed)
@@ -163,7 +187,7 @@ def _train_bundle(report: ProgressCallback, stop_event: Event, path: Path, base:
         model.parameters(), lr=settings.learning_rate_for_update(step + 1), **ADAMW_OPTIONS,
     )
     scaler = torch.amp.GradScaler("cuda")
-    batcher = TokenBatcher(train_records, settings.batch_size, settings.seed)
+    batcher = TokenBatcher(train_records, settings.batch_size, settings.seed, direct_answers=qa_train)
     if state is not None:
         restore_checkpoint(path, state, model, optimizer, scaler, batcher, device)
         del state
@@ -173,15 +197,18 @@ def _train_bundle(report: ProgressCallback, stop_event: Event, path: Path, base:
              sum(parameter.numel() for parameter in model.parameters()), config.context_length,
              len(train_records), len(validation_records))
     report(TrainingStarted(step))
-    tokenizer = manifest.tokenizer
-    validation = Validation(validation_records, tokenizer, config, settings, stop_event)
+    if qa_train:
+        log.info("Stack Exchange: %s%% of sampled rows, %s train rows / %s sampled validation rows",
+                 DIRECT_ANSWER_PERCENT, len(qa_train), len(qa_validation))
+    validation = Validation(validation_records, tokenizer, config, settings, stop_event,
+                            direct_answers=qa_validation)
     if step == 0 and not stop_event.is_set():
         result = validation.evaluate(model, device, stop_event, step_delay)
         if result is not None:
             metrics = {}
             _add_validation_metrics(result, metrics, log, step)
             report(TrainingProgress(step, None, metrics))
-    _train(report, stop_event, log, path, manifest.digest, config, settings, device,
+    _train(report, stop_event, log, path, digest, config, settings, device,
            model, batcher, tokenizer, optimizer, scaler, validation, step, step_delay)
 
 

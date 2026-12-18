@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from hashlib import file_digest, sha256
 import json
 from pathlib import Path
+from random import Random
 from threading import Event
 from typing import overload
 
@@ -23,6 +24,8 @@ from .tool_base import ToolBase
 
 IGNORE_TARGET = -100
 _ROW_GROUP_CACHE_SIZE = 16
+DIRECT_ANSWER_PERCENT = 5
+_DIRECT_ANSWER_EVAL_ROWS = 128
 
 
 @dataclass(frozen=True)
@@ -42,6 +45,7 @@ class BundleManifest:
     digest: str
     context_length: int
     splits: dict
+    source: str | None
 
 
 def _object(data: bytes, path: Path) -> dict:
@@ -194,8 +198,12 @@ def _read_validation(directory: Path, manifest: BundleManifest, stop_event: Even
                               manifest.tokenizer, stop_event)
         if records is None:
             return None
+        # Keep the full Stack Exchange holdout on disk; diagnostics use a fixed sample.
+        indices = range(len(records))
+        if manifest.source is not None and len(records) > _DIRECT_ANSWER_EVAL_ROWS:
+            indices = sorted(Random(42).sample(indices, _DIRECT_ANSWER_EVAL_ROWS))
         validation = []
-        for index in range(len(records)):
+        for index in indices:
             if stop_event.is_set():
                 return None
             validation.append(records[index])
@@ -241,7 +249,8 @@ def read_bundle_manifest(directory: Path, base: ToolBase) -> BundleManifest:
                 or tokenizer.vocab_size != base.vocab_size):
             raise ValueError(f"Tokenizer control map does not match the prepared format: {tokenizer_path}.")
 
-        return BundleManifest(tokenizer, sha256(manifest_bytes).hexdigest(), context, splits)
+        return BundleManifest(tokenizer, sha256(manifest_bytes).hexdigest(), context, splits,
+                              manifest.get("source"))
     except (KeyError, OSError, TypeError, ValueError) as error:
         raise ValueError(
             f"Cannot use prepared bundle {directory}: {error} "
@@ -284,11 +293,22 @@ def pack_batch(records: list[Record], device: torch.device) -> tuple[torch.Tenso
 class TokenBatcher:
     """Sample training records with replacement using a checkpointable CPU RNG."""
 
-    def __init__(self, records: Sequence[Record], batch_size: int, seed: int):
+    def __init__(self, records: Sequence[Record], batch_size: int, seed: int,
+                 *, direct_answers: Sequence[Record] = ()):
         self.records = records
+        self.direct_answers = direct_answers
         self.batch_size = batch_size
         self.generator = torch.Generator().manual_seed(seed)
 
     def next_batch(self, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
-        indices = torch.randint(len(self.records), (self.batch_size,), generator=self.generator)
-        return pack_batch([self.records[index] for index in indices.tolist()], device)
+        # Choose the source before reading rows; the same saved RNG drives both choices.
+        use_qa = ([draw < DIRECT_ANSWER_PERCENT for draw in
+                   torch.randint(100, (self.batch_size,), generator=self.generator).tolist()]
+                  if self.direct_answers else [False] * self.batch_size)
+        qa_count = sum(use_qa)
+        tool_indices = iter(torch.randint(len(self.records), (self.batch_size - qa_count,),
+                                         generator=self.generator).tolist())
+        qa_indices = iter(torch.randint(len(self.direct_answers), (qa_count,),
+                                       generator=self.generator).tolist()) if qa_count else iter(())
+        return pack_batch([self.direct_answers[next(qa_indices)] if qa else self.records[next(tool_indices)]
+                           for qa in use_qa], device)

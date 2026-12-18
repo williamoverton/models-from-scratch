@@ -4,13 +4,9 @@ from array import array
 from collections import deque
 from collections.abc import Callable, Iterator
 from concurrent.futures import ProcessPoolExecutor
-from contextlib import ExitStack, closing
-from functools import lru_cache
-import gzip
+from contextlib import closing
 from hashlib import file_digest, sha256
-from heapq import heapify, heappop, heappush
 from html.parser import HTMLParser
-from itertools import islice
 import json
 from multiprocessing import get_context
 from pathlib import Path
@@ -25,13 +21,13 @@ from model_tokenizer.pretokenization import split_chunks
 import numpy as np
 import pyarrow.parquet as pq
 
+from shared.corpus import QA_SOURCE, VALIDATION_MODULUS, held_out_document, qa_input_files, qa_pairs
+from shared.corpus_encoding import chunk_encoder
+
 _MANIFEST_FORMAT = "tool-calling-pretrain-data"
 _MANIFEST_VERSION = 1
 _ROWS_PER_SHARD = 65_536
 _VALIDATION_WINDOWS = 1024
-_VALIDATION_MODULUS = 100
-_QA_OPEN_SHARDS = 32
-_QA_RECORDS_PER_TURN = 8
 _TASK_BYTES = 512 * 1024
 _TASK_RECORDS = 256
 _IGNORED_HTML = frozenset({"aside", "footer", "head", "nav", "script", "style", "template"})
@@ -112,105 +108,10 @@ def _parquet_records(path: Path) -> Iterator[tuple[str, str]]:
                     yield str(document_id), f"{title}\n\n{text}" if title else text
 
 
-def _qa_file_records(path: Path) -> Iterator[tuple[str, str]]:
-    open_text = gzip.open if path.suffix.lower() == ".gz" else open
-    with open_text(path, "rt", encoding="utf-8") as stream:
-        for line_number, line in enumerate(stream, 1):
-            if not line.strip():
-                continue
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"{path}:{line_number}: {exc.msg}") from exc
-            if isinstance(record, dict):
-                question, answer = record.get("title_body"), record.get("upvoted_answer")
-            elif isinstance(record, list) and len(record) == 2:
-                question, answer = record
-            else:
-                raise ValueError(f"{path}:{line_number}: expected a Q&A object or pair.")
-            if not isinstance(question, str) or not isinstance(answer, str):
-                raise ValueError(f"{path}:{line_number}: expected two Q&A strings.")
-            question, answer = question.strip(), answer.strip()
-            if question and answer:
-                # Raw shards have no ID. Group the same question even if
-                # duplicated across files with different top answers.
-                yield " ".join(question.split()).casefold(), f"Question: {question}\n\nAnswer: {answer}"
-
-
 def _qa_records(files: list[Path]) -> Iterator[tuple[str, str]]:
-    # Spread each group across sorted filenames and interleave short runs so a
-    # capped corpus spans many communities without unbounded open descriptors.
-    groups = (len(files) + _QA_OPEN_SHARDS - 1) // _QA_OPEN_SHARDS
-    for group in range(groups):
-        with ExitStack() as stack:
-            active = [
-                stack.enter_context(closing(_qa_file_records(path)))
-                for path in files[group::groups]
-            ]
-            while active:
-                remaining = []
-                for records in active:
-                    count = 0
-                    for count, record in enumerate(islice(records, _QA_RECORDS_PER_TURN), 1):
-                        yield record
-                    if count == _QA_RECORDS_PER_TURN:
-                        remaining.append(records)
-                active = remaining
-
-
-def _chunk_encoder(tokenizer: Tokenizer) -> Callable[[bytes], tuple[int, ...]]:
-    """Encode repeated byte chunks without scanning every merge rule."""
-    ranks = dict(tokenizer.merges)
-
-    def merge_chunk(chunk: bytes) -> tuple[int, ...]:
-        if len(chunk) <= 1:
-            return tuple(chunk)
-        if len(chunk) == 2:
-            rank = ranks.get((chunk[0], chunk[1]))
-            return tuple(chunk) if rank is None else (rank,)
-        queue = [(rank, index) for index, pair in enumerate(zip(chunk, chunk[1:]))
-                 if (rank := ranks.get(pair)) is not None]
-        if not queue:
-            return tuple(chunk)
-
-        # New token IDs are merge ranks: each rule can introduce only pairs with
-        # higher ranks. Equal-ranked overlaps merge left-to-right, just as in the
-        # tokenizer's full rule scan. Update only the two neighboring pairs.
-        heapify(queue)
-        size = len(chunk)
-        tokens = list(chunk)
-        after = list(range(1, size + 1))
-        before = list(range(-1, size - 1))
-        while queue:
-            rank, left = heappop(queue)
-            right = after[left]
-            if right == size or ranks.get((tokens[left], tokens[right])) != rank:
-                continue
-            previous, following = before[left], after[right]
-            tokens[left] = rank
-            after[left] = following
-            after[right] = size
-            if previous >= 0:
-                if (neighbor := ranks.get((tokens[previous], rank))) is not None:
-                    heappush(queue, (neighbor, previous))
-            if following != size:
-                before[following] = left
-                if (neighbor := ranks.get((rank, tokens[following]))) is not None:
-                    heappush(queue, (neighbor, left))
-
-        result = []
-        index = 0
-        while index != size:
-            result.append(tokens[index])
-            index = after[index]
-        return tuple(result)
-
-    cached = lru_cache(maxsize=131_072)(merge_chunk)
-
-    def encode(chunk: bytes) -> tuple[int, ...]:
-        return cached(chunk) if len(chunk) <= 128 else merge_chunk(chunk)
-
-    return encode
+    with closing(qa_pairs(files)) as pairs:
+        for document_id, question, answer in pairs:
+            yield document_id, f"Question: {question}\n\nAnswer: {answer}"
 
 
 class _WindowWriter:
@@ -279,7 +180,7 @@ _eod: int
 def _init_worker(tokenizer_path: Path, eod: int) -> None:
     """Build a private bounded encode cache in each process."""
     global _encoder, _eod
-    _encoder = _chunk_encoder(Tokenizer.load(tokenizer_path))
+    _encoder = chunk_encoder(Tokenizer.load(tokenizer_path))
     _eod = eod
 
 
@@ -289,8 +190,7 @@ def _encode_records(source: str, records: list[_Record],
     train, validation = array("H"), array("H")
     prefix = source.encode("ascii") + b"\0"
     for document_id, text, *html in records:
-        bucket = int.from_bytes(sha256(prefix + document_id.encode("utf-8")).digest()[:8], "big")
-        held_out = bucket % _VALIDATION_MODULUS == 0
+        held_out = held_out_document(prefix, document_id)
         if not (include_validation if held_out else include_train):
             continue
         if html:
@@ -399,14 +299,7 @@ def prepare_pretraining(
     wikipedia_suffix = wikipedia.suffix.lower()
     if not wikipedia.is_file() or wikipedia_suffix not in {".zim", ".parquet"}:
         raise ValueError(f"Wikipedia input must be a .zim or .parquet file: {wikipedia}")
-    if qa.is_dir():
-        qa_files = sorted(path for path in qa.glob("*.jsonl.gz") if path.is_file())
-        if not qa_files:
-            raise ValueError(f"No .jsonl.gz input files found in {qa}.")
-    elif qa.is_file() and qa.name.lower().endswith((".jsonl", ".jsonl.gz")):
-        qa_files = [qa]
-    else:
-        raise ValueError(f"Q&A input must be a JSONL file or directory of .jsonl.gz files: {qa}")
+    qa_files = qa_input_files(qa)
 
     limits = {
         "train": windows_per_source,
@@ -433,7 +326,7 @@ def prepare_pretraining(
                                  initializer=_init_worker, initargs=(frozen_tokenizer, eod)) as pool:
             for source, path, adapter, files, records in (
                 ("wikipedia", wikipedia, wikipedia_suffix[1:], [wikipedia], wikipedia_records(wikipedia)),
-                ("qa", qa, "jsonl", qa_files, _qa_records(qa_files)),
+                (QA_SOURCE, qa, "jsonl", qa_files, _qa_records(qa_files)),
             ):
                 provenance = _provenance(path.resolve(), adapter, files)
                 with closing(records):
@@ -447,7 +340,7 @@ def prepare_pretraining(
             "tokenizer_sha256": tokenizer_sha256,
             "end_of_document_id": eod,
             "window_limits": limits,
-            "split": {"algorithm": "sha256-source-nul-id-first-8-be", "validation_modulus": _VALIDATION_MODULUS},
+            "split": {"algorithm": "sha256-source-nul-id-first-8-be", "validation_modulus": VALIDATION_MODULUS},
             "sources": sources,
         }
         with (staging / "manifest.json").open("x", encoding="utf-8", newline="\n") as stream:

@@ -341,7 +341,7 @@ Set up the repository environment using the [development guide](../../DEVELOMENT
 Run these commands from the workspace root:
 
 ```sh
-uv run --locked waltzer prepare-data --output-dir datasets/tool-calling-bundle
+uv run --locked waltzer prepare-data --output-dir datasets/tool-calling-bundle-v3
 ```
 
 Preparation uses seed 42 by default and refuses an existing output path.
@@ -388,21 +388,50 @@ Vary tool aliases, argument values, and results. When a later call depends
 on a lookup, pass the returned value rather than revealing it in the prompt.
 Keep near-duplicates out of the held-out validation split.
 
-Preparation and training both accept `--base-dir`, which defaults to
-`trained-models/releases/waltzer-40m-base`. Use a bundle with FP32
-weights. The base context determines the row limit: an 800-token model
+Preparation accepts `--base-dir`; training reads `base_dir` from its launch
+config. Both default to `trained-models/releases/waltzer-v1.1-46M-base`. Use a
+bundle with FP32 weights. The base context determines the row limit: an 800-token model
 accepts up to 801 stored IDs, since the last ID is only a target. Overlength
 interactions are rejected, not truncated. Use `--seed N` to vary the corpus.
 Tool bundle v3 requires a fresh preparation and a new fine-tuning run from
 the same Base. Older tool checkpoints use different framing and cannot resume.
 
+### Stack Exchange direct answers
+
+Build the supplement from the same raw question and highly voted answer pairs
+used for pretraining. This does not rebuild the tool bundle.
+
+```sh
+uv run --locked waltzer prepare-qa \
+  --qa /mnt/StorageBox/datasets/stackexchange-title-best-voted-answer \
+  --output-dir /mnt/StorageBox/datasets/waltzer-stack-exchange-full
+```
+
+Waltzer sees each question as a user message and the answer as an assistant
+message. Roughly half of the prompts offer unrelated tools; none of the
+answers calls them. Preparation scans every shard and keeps every complete
+pair that fits, including repeated questions. Repeated questions stay in the
+same split under the pretraining holdout rule. Pairs too long even without
+tools are counted in the manifest and skipped rather than truncated. No
+missing-context filtering.
+
 ## Train in Textual
 
 ```sh
-uv run --locked waltzer train \
-  --data-dir datasets/tool-calling-bundle \
-  --run-dir trained-models/waltzer
+uv run --locked waltzer train
 ```
+
+Edit [`ToolConfig`](src/tool_calling/config.py) to change the launch settings.
+By default it uses the v3 tool bundle and the full Stack Exchange supplement
+and writes to `trained-models/waltzer-with-full-qa`. For a tool-only run, set
+`qa_dir = None` and choose a different `run_dir`. Set `headless = True` to
+start immediately without the dashboard; SIGINT or SIGTERM saves and stops.
+
+Stack Exchange supplies **5% of sampled rows** in expectation, not 5% of
+supervised tokens. Validation uses a fixed sample of 128 rows from the
+on-disk Stack Exchange holdout and reports answer loss and first-token
+tool-call rate by tool availability. The existing tool validation metrics
+are unchanged.
 
 Press **S** to start or resume. Training runs until you press **X** to stop or
 **Q** to stop and quit. The dashboard shows completed steps without a total.
@@ -423,9 +452,9 @@ row-group cache. The small validation split is loaded into memory. Neither
 split is hashed at startup. Existing prepared bundles and checkpoints do
 not need to be rebuilt.
 
-Press **D** to edit the live step delay, just as in pretraining. Use
-`--step-delay 0.5` to start with a half-second delay in the dashboard or in
-headless mode; the default is `0`. The delay applies after completed updates,
+Press **D** to edit the live step delay, just as in pretraining. Set
+`step_delay_seconds` in `ToolConfig` to change the initial delay in either
+launch mode; the default is `0`. The delay applies after completed updates,
 and validation forward passes use one third of it. Average update time
 includes the update delay. Delay changes are not saved to checkpoints.
 
@@ -442,8 +471,9 @@ visible when progress metrics update or training stops.
 `training.log` and `checkpoint.pt` live in the run directory. The trainer
 checkpoints periodically and saves the latest completed step on Stop or Quit.
 A new run loads base weights and starts with fresh AdamW state.
-Use the same base bundle, data directory, and run directory to resume an
-existing fine-tune. Incompatible checkpoints are never overwritten.
+Use the same base bundle, data directories, and run directory to resume.
+Adding or removing the Q&A supplement requires a fresh run. Incompatible
+checkpoints are never overwritten.
 
 ## What the model learns
 

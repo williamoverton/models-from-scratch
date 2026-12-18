@@ -33,8 +33,7 @@ class ToolBase:
             return cls(directory, ModelConfig.from_mapping(manifest["model_settings"]), vocab_size,
                        eod, tokenizer_sha256)
         except (KeyError, OSError, TypeError, ValueError) as error:
-            raise ValueError(f"Cannot use Waltzer Base at {directory}: {error} "
-                             "Pass --base-dir <FP32-release-directory>.") from error
+            raise ValueError(f"Cannot use Waltzer Base at {directory}: {error}") from error
 
     def read_tokenizer(self) -> bytes:
         path = self.directory / "tokenizer.json"
@@ -44,5 +43,4 @@ class ToolBase:
                 raise ValueError("Does not match the SHA-256 in the release config.")
             return data
         except (OSError, ValueError) as error:
-            raise ValueError(f"Cannot use Waltzer Base tokenizer {path}: {error} "
-                             "Pass --base-dir <FP32-release-directory>.") from error
+            raise ValueError(f"Cannot use Waltzer Base tokenizer {path}: {error}") from error
