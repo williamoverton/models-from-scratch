@@ -84,8 +84,8 @@ output name for each snapshot. The export includes the checkpoint step,
 tokenizer and packed FP16 parameters, not the optimizer or training data.
 The WebGPU decoder reads FP16 directly with `shader-f16` or unpacks the
 same file using standard WebGPU operations. Compare warm greedy runs
-with the same prompt and budget. Sampling transfers logits to the browser
-for every token, so its timings are separate.
+with the same prompt and budget. Both greedy and sampled generation select
+tokens on the GPU, returning up to eight IDs at a time.
 
 ### Portable ONNX export
 
