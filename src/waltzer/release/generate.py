@@ -19,7 +19,7 @@ from waltzer.model import LanguageModel
 
 
 @torch.inference_mode()
-def _sample_tokens(model: LanguageModel, prefix: list[int], budget: int, eod: int,
+def _sample_tokens(model: LanguageModel, tokenizer: Tokenizer, prefix: list[int], budget: int, eod: int,
                    temperature: float, seed: int | None, device: torch.device, *,
                    fp16: bool) -> Iterator[int]:
     """Yield one sampled token at a time until end-of-document or the budget."""
@@ -31,7 +31,8 @@ def _sample_tokens(model: LanguageModel, prefix: list[int], budget: int, eod: in
         rng.seed()
     else:
         rng.manual_seed(seed)
-    decode = GraphDecode(model, ids, fp16=fp16, temperature=temperature, generator=rng)
+    decode = GraphDecode(model, ids, vocabulary=tokenizer.vocabulary, fp16=fp16,
+                         temperature=temperature, generator=rng)
     for token_id in decode.tokens(budget, {eod}):
         if token_id == eod:
             break
@@ -43,7 +44,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prompt", nargs="?", help="prompt text (default: read from stdin)")
     parser.add_argument("--max-new-tokens", type=int, help="cap generation (default: fill remaining context)")
-    parser.add_argument("--temperature", type=float, default=0.8, help="sampling temperature (default: 0.8)")
+    parser.add_argument("--temperature", type=float, default=0.9, help="sampling temperature (default: 0.9)")
     parser.add_argument("--seed", type=int, help="set a repeatable sampling seed (default: random)")
     args = parser.parse_args()
     if args.max_new_tokens is not None and args.max_new_tokens < 1:
@@ -89,7 +90,7 @@ def main() -> None:
     torch.cuda.synchronize(device)
     started = perf_counter()
     generated = 0
-    for token in _sample_tokens(model, prefix, budget, manifest["eod_token_id"],
+    for token in _sample_tokens(model, tokenizer, prefix, budget, manifest["eod_token_id"],
                                 args.temperature, args.seed, device, fp16=fp16):
         generated += 1
         chunk = tokenizer.vocabulary.get(token)  # Reserved control tokens are not displayed.

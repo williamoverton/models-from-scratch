@@ -313,8 +313,11 @@ prompt and the headless prompt, without affecting checkpoint compatibility.
 
 Set `PretrainSettings.sample_temperature` for pretraining or
 `ToolSettings.sample_temperature` for tool fine-tuning. The default is
-`0.8`. Previews and the bundled generator keep the 50 highest logits, then
-sample from the smallest prefix covering 92% of their probability mass.
+`0.9`. Previews and the bundled generator apply a 1.15 repetition penalty
+once per distinct token in the last 128 generated tokens, excluding
+whitespace-only tokens and control IDs. Prompt tokens do not count.
+They keep the 50 highest adjusted logits and sample from the smallest
+prefix covering 95% of their probability mass.
 Sampling does not affect weight updates or greedy validation.
 
 ## Training logs

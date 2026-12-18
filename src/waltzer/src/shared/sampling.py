@@ -2,6 +2,7 @@
 
 from threading import Event
 
+from model_tokenizer import Tokenizer
 import torch
 
 from .config import ModelConfig
@@ -13,7 +14,7 @@ _SAMPLE_TOKENS = 128
 
 
 @torch.inference_mode()
-def sample_tokens(model, prefix: list[int], terminators: set[int], config: ModelConfig,
+def sample_tokens(model, tokenizer: Tokenizer, prefix: list[int], terminators: set[int], config: ModelConfig,
                    device: torch.device, stop_event: Event, *, temperature: float, fresh: bool = False,
                    forbidden_token: int | None = None) -> list[int] | None:
     """Generate within the remaining context using an independent RNG."""
@@ -29,7 +30,8 @@ def sample_tokens(model, prefix: list[int], terminators: set[int], config: Model
         generator.seed()
     else:
         generator.manual_seed(_SAMPLE_SEED)
-    decode = GraphDecode(model, ids, fp16=False, temperature=temperature, generator=generator,
+    decode = GraphDecode(model, ids, vocabulary=tokenizer.vocabulary, fp16=False,
+                         temperature=temperature, generator=generator,
                          forbidden_token=forbidden_token)
     generated = []
     for token_id in decode.tokens(budget, terminators):

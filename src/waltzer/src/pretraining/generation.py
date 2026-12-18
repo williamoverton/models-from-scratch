@@ -22,7 +22,7 @@ def create_pretraining_preview(model, tokenizer: Tokenizer, prompt: str, config:
     was_training = model.training
     model.eval()
     try:
-        generated = sample_tokens(model, prefix, terminators, config, device, stop_event,
+        generated = sample_tokens(model, tokenizer, prefix, terminators, config, device, stop_event,
                                   temperature=temperature, fresh=fresh)
     finally:
         model.train(was_training)

@@ -62,7 +62,7 @@ def create_preview(model, tokenizer: Tokenizer, config: ModelConfig, device: tor
         ):
             if stop_event.is_set():
                 return None
-            generated = sample_tokens(model, prefix, terminators, config, device, stop_event,
+            generated = sample_tokens(model, tokenizer, prefix, terminators, config, device, stop_event,
                                       temperature=temperature, forbidden_token=controls["<ASSISTANT>"])
             if generated is None or stop_event.is_set():
                 return None

@@ -1,16 +1,27 @@
 """Single-sequence CUDA decoding for training previews and standalone releases."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 
 import torch
 
 from .model import DecodeCache, LanguageModel
 
+_LOOKBACK = 128
+_PENALTY = 1.15
+
+
+def _penalize_repeats(scores: torch.Tensor, last_seen: torch.Tensor, position: torch.Tensor,
+                      eligible: torch.Tensor) -> torch.Tensor:
+    """Lower each recent token's logit once, regardless of sign or frequency."""
+    recent = eligible & (last_seen > position - _LOOKBACK)
+    reduced = torch.where(scores > 0, scores / _PENALTY, scores * _PENALTY)
+    return torch.where(recent, reduced, scores)
+
 
 class GraphDecode:
     """Decode one sequence while model weights remain fixed."""
 
-    def __init__(self, model: LanguageModel, ids: torch.Tensor, *, fp16: bool,
+    def __init__(self, model: LanguageModel, ids: torch.Tensor, *, vocabulary: Mapping[int, bytes], fp16: bool,
                  temperature: float, generator: torch.Generator, forbidden_token: int | None = None) -> None:
         self.model = model
         self.cache = DecodeCache()
@@ -24,6 +35,12 @@ class GraphDecode:
         self.stream = None
         with self._precision():
             logits = model.prefill(ids, self.cache)
+        # Control IDs are outside the byte vocabulary. Do not count the prompt.
+        eligible = [False] * logits.size(-1)
+        for token, piece in vocabulary.items():
+            eligible[token] = not piece.decode("utf-8", errors="replace").isspace()
+        self.eligible = torch.tensor(eligible, dtype=torch.bool, device=ids.device)
+        self.last_seen = ids.new_full((logits.size(-1),), -_LOOKBACK)
         self._sample(logits)
 
     def _precision(self):
@@ -38,12 +55,14 @@ class GraphDecode:
         scores.masked_fill_(~valid, 0.0)
         if self.forbidden_token is not None:
             scores[..., self.forbidden_token] = -torch.inf
+        scores = _penalize_repeats(scores, self.last_seen, self.position, self.eligible)
         scores, ids = scores.topk(min(50, scores.size(-1)), dim=-1)
         weights = scores.div_(self.temperature).softmax(dim=-1)
-        # Keep the token that crosses 92% of the top-50 probability mass.
-        weights[..., 1:].masked_fill_(weights[..., :-1].cumsum(dim=-1) >= 0.92, 0.0)
+        # Keep the token that crosses 95% of the top-50 probability mass.
+        weights[..., 1:].masked_fill_(weights[..., :-1].cumsum(dim=-1) >= 0.95, 0.0)
         choice = torch.multinomial(weights, 1, generator=self.generator)
         torch.gather(ids, -1, choice, out=self.token)
+        self.last_seen.scatter_(0, self.token.view(1), self.position)
         # Only the host result gets a sentinel; the embedding lookup always gets a valid ID.
         self.result = self.token.masked_fill(~valid, -1)
 

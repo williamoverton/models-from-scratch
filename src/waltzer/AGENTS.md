@@ -35,4 +35,5 @@
 - Keep local FP16 exports separate from the default FP32 export. Run the FP16 bundle without autocast and keep token sampling in FP32; preserve the FP32 residual stream under training autocast.
 - Share `GraphDecode` between previews and standalone generation. Keep attention and convolution histories per sequence and per block application. Packed projections can be shared across passes, never across training updates. Preserve per-head parameter names and optimizer order when packing QKV.
 - Keep the fused Triton residual limited to single-token CUDA decoding. Capture sampling with the sequence's own generator and check termination and numerical errors in token order when reading batches.
+- Keep repetition history on the GPU and scoped to the generated continuation. Exempt whitespace-only tokens and control IDs, and adjust logits before top-k selection.
 - Keep the README current with launch, preparation, and recovery commands. Follow the root policy on explicit test and smoke-run authorization.

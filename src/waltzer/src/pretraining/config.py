@@ -41,7 +41,7 @@ class PretrainSettings:
     eval_interval: int = 500
     eval_batches: int = 15
     checkpoint_interval: int = 200
-    sample_temperature: float = 0.8
+    sample_temperature: float = 0.9
 
     def __post_init__(self) -> None:
         if not isfinite(self.sample_temperature) or self.sample_temperature <= 0:

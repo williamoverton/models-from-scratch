@@ -15,7 +15,7 @@ class ToolSettings:
     eval_interval: int = 100
     eval_batches: int = 10
     checkpoint_interval: int = 200
-    sample_temperature: float = 0.8
+    sample_temperature: float = 0.9
 
     def learning_rate_for_update(self, update: int) -> float:
         """Return the rate for a one-based successful update number."""

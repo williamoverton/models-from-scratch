@@ -68,7 +68,7 @@ Omit the positional prompt to read it from standard input, including any
 newlines. For example: `python generate.py --max-new-tokens 128 < prompt.txt`.
 
 `model.safetensors` contains the model weights, not the optimizer or training state. `config.json` describes the architecture and identifies `tokenizer.json` by SHA-256. Generation streams until end-of-document or 800 tokens including the prompt. Set `--max-new-tokens` to stop earlier.
-Sampling defaults to temperature 0.8, top-k 50 and top-p 0.92. Pass `--seed 42` to repeat the same sampling sequence.
+Sampling defaults to temperature 0.9, top-k 50 and top-p 0.95. A 1.15 repetition penalty applies once per distinct token in the last 128 generated tokens, excluding whitespace and control tokens. The prompt does not count. Pass `--seed 42` to repeat the same sampling sequence.
 The final stderr line reports generated tokens per second, including text streaming but excluding model loading and prompt tokenization.
 
 The generator processes the prompt once and caches attention and convolution history separately for each pass. It streams the first token immediately, then returns up to eight tokens at a time. CUDA Graph replay includes sampling. Single-token residual updates use Triton, installed with Linux CUDA PyTorch. Generation timing includes graph setup.
