@@ -64,6 +64,11 @@ Each curve gains points only when its metric is reported; metrics that are not
 charted remain in the training log. Do not mutate published dictionaries or
 Pillow images.
 
+Click **All history**, **Last 100K**, **Last 25K**, or **Last 5K** above
+the tabs, or press **R** to cycle. Both loss tabs follow the latest loss
+update. Each chart scales its Y-axis to the visible reports. The selection
+does not trim saved metrics or change the **Training Progress** timeline.
+
 For a resumable run, give `TrainingApp` a `history_path` alongside its
 checkpoint. The dashboard loads the saved curves for both loss tabs on open.
 The training worker must publish `TrainingStarted(step)` after loading its checkpoint

@@ -37,6 +37,7 @@ _LOSS_CHARTS = (
     ("validation loss", "validation-loss", "Validation loss"),
 )
 _DATASET_LOSS_PATTERN = "validation ?* loss"
+_LOSS_RANGES = (None, 100_000, 25_000, 5_000)
 
 
 class _PromptEditor(ModalScreen[str | None]):
@@ -117,6 +118,7 @@ class TrainingApp(App):
         ("g", "generate", "Generate"),
         ("e", "edit_prompt", "Edit prompt"),
         ("d", "edit_step_delay", "Step delay"),
+        ("r", "loss_range", "Loss range"),
         ("q", "quit", "Quit"),
     ]
 
@@ -149,6 +151,7 @@ class TrainingApp(App):
         self.history_path = history_path
         self.metrics_history: MetricsHistory | None = None
         self._dataset_loss_charts: dict[str, PlotextPlot] = {}
+        self._range_index = 0
 
         # Leave the previous segment untouched until training starts.
         self.file_logger = logging.Logger("model_training", level=logging.INFO)
@@ -200,6 +203,7 @@ class TrainingApp(App):
             yield ImageGenerationPanel(id="image-generation", classes="panel")
         with VerticalScroll(id="dashboard"):
             yield Static("Idle — press S to train.", id="status")
+            yield Static(self._range_label(), id="loss-range")
             with TabbedContent(initial="global-loss"):
                 with TabPane("Loss", id="global-loss"):
                     with Horizontal(id="loss-charts"):
@@ -434,17 +438,14 @@ class TrainingApp(App):
         if preview is not None and not progress.metrics:
             return
 
-        for metric, chart_id, _ in _LOSS_CHARTS:
-            value = progress.metrics.get(metric)
-            if value is not None and isfinite(value):
-                self.loss_history[metric][progress.step] = value
-                chart = self.query_one(f"#{chart_id}", PlotextPlot)
-                self._draw_loss_chart(chart, self.loss_history[metric])
+        changed = set()
         for metric, value in progress.metrics.items():
-            if fnmatchcase(metric, _DATASET_LOSS_PATTERN) and isfinite(value):
-                history = self.loss_history.setdefault(metric, {})
-                history[progress.step] = value
-                self._draw_loss_chart(self._dataset_loss_chart(metric), history)
+            if isfinite(value) and (metric in self.loss_history or fnmatchcase(metric, _DATASET_LOSS_PATTERN)):
+                self.loss_history.setdefault(metric, {})[progress.step] = value
+                changed.add(metric)
+        if changed:
+            # A moving window can evict sparse validation points even on a training report.
+            self._draw_losses(changed if self._range_index == 0 else None)
         self.write_log(
             f"Step {progress.step}: "
             + ", ".join(f"{name}={value:.6g}" for name, value in progress.metrics.items())
@@ -463,10 +464,8 @@ class TrainingApp(App):
     def _reload_loss_history(self) -> None:
         """Restore saved curves and drop dataset charts with no surviving points."""
         self.loss_history: dict[str, dict[int, float]] = {}
-        for metric, chart_id, _ in _LOSS_CHARTS:
-            history = self.metrics_history.series(metric) if self.metrics_history is not None else {}
-            self.loss_history[metric] = history
-            self._draw_loss_chart(self.query_one(f"#{chart_id}", PlotextPlot), history)
+        for metric, _, _ in _LOSS_CHARTS:
+            self.loss_history[metric] = self.metrics_history.series(metric) if self.metrics_history is not None else {}
 
         datasets = (
             self.metrics_history.series_matching(_DATASET_LOSS_PATTERN)
@@ -476,8 +475,39 @@ class TrainingApp(App):
             self._dataset_loss_charts.pop(metric).remove()
         self.query_one("#dataset-loss-empty", Static).display = not datasets
         self.loss_history.update(datasets)
-        for metric, history in datasets.items():
-            self._draw_loss_chart(self._dataset_loss_chart(metric), history)
+        self._draw_losses()
+
+    def _range_label(self) -> str:
+        """Show clickable ranges with a visible selection even without color."""
+        options = []
+        for index, updates in enumerate(_LOSS_RANGES):
+            label = "All history" if updates is None else f"Last {updates // 1000}K"
+            if index == self._range_index:
+                label = f"[bold reverse] {label} [/]"
+            else:
+                label = f" {label} "
+            options.append(f"[@click=app.loss_range({index})]{label}[/]")
+        return "Loss range: " + "".join(options)
+
+    def action_loss_range(self, index: int | None = None) -> None:
+        """Cycle with R or select a range directly without reloading the database."""
+        self._range_index = (self._range_index + 1) % len(_LOSS_RANGES) if index is None else index
+        self.query_one("#loss-range", Static).update(self._range_label())
+        self._draw_losses()
+
+    def _draw_losses(self, changed: set[str] | None = None) -> None:
+        """Anchor both loss tabs to the same latest update, not a count of reports."""
+        window = _LOSS_RANGES[self._range_index]
+        first = None
+        if window is not None:
+            latest = max((next(reversed(points)) for points in self.loss_history.values() if points), default=0)
+            first = max(0, latest - window + 1)
+        for metric, chart_id, _ in _LOSS_CHARTS:
+            if changed is None or metric in changed:
+                self._draw_loss_chart(self.query_one(f"#{chart_id}", PlotextPlot), self.loss_history[metric], first)
+        for metric, history in self.loss_history.items():
+            if (changed is None or metric in changed) and fnmatchcase(metric, _DATASET_LOSS_PATTERN):
+                self._draw_loss_chart(self._dataset_loss_chart(metric), history, first)
 
     def _dataset_loss_chart(self, metric: str) -> PlotextPlot:
         """Mount one chart on the first report for a dataset."""
@@ -493,14 +523,23 @@ class TrainingApp(App):
         return chart
 
     @staticmethod
-    def _draw_loss_chart(chart: PlotextPlot, history: dict[int, float]) -> None:
-        """Redraw one loss series against actual completed updates."""
+    def _draw_loss_chart(chart: PlotextPlot, history: dict[int, float], first: int | None) -> None:
+        """Let Plotext rescale both axes using only reported points in the window."""
         plot = chart.plt
         plot.clear_data()
-        # Validation is sparse; never insert points for steps without a report.
-        if history:
-            draw = plot.scatter if len(history) == 1 else plot.plot
-            draw(list(history), list(history.values()))
+        if first is None:
+            steps = list(history)
+        else:
+            # Reports arrive in update order. Stop scanning at the window boundary.
+            steps = []
+            for step in reversed(history):
+                if step < first:
+                    break
+                steps.append(step)
+            steps.reverse()
+        if steps:
+            draw = plot.scatter if len(steps) == 1 else plot.plot
+            draw(steps, [history[step] for step in steps])
         chart.refresh()
 
     def write_log(self, message: str) -> None:

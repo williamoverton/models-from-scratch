@@ -27,6 +27,8 @@ Read [README.md](README.md) for the callback and dashboard mode contract.
   using the same glob for live reports and SQLite history. Show an empty
   state when none match. Load persisted curves on open and reload after
   reconciling `TrainingStarted`; clear transient curves on Start.
+- Share one rolling update range across both loss tabs. Filter only for
+  rendering; keep full histories and scale each chart to its visible points.
 - Show **Training Progress** only for histories with `completed tokens`.
   Keep report timing in `MetricsHistory` for both headless and interactive
   runs. Reconcile timestamps with the same restored step as the scalars.
