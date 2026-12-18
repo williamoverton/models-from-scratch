@@ -79,13 +79,14 @@ uv run --locked python src/waltzer/release/export_webgpu.py \
   trained-models/releases/waltzer-v1.1-46M-base-preview.waltzer
 ```
 
-Choose the file in the playground on localhost or HTTPS. Use a fresh
-output name for each snapshot. The export includes the checkpoint step,
+The playground downloads its bundled snapshot on first use. To replace it,
+put the export under WillThen's `public/projects/waltzer-v1.1/` and update
+the download URL and checkpoint number there. Use a fresh output name
+for each snapshot. The export includes the checkpoint step,
 tokenizer and packed FP16 parameters, not the optimizer or training data.
 The WebGPU decoder reads FP16 directly with `shader-f16` or unpacks the
-same file using standard WebGPU operations. Compare warm greedy runs
-with the same prompt and budget. Both greedy and sampled generation select
-tokens on the GPU, returning up to eight IDs at a time.
+same file using standard WebGPU operations. Compare warm runs with the
+same prompt and budget. The GPU samples up to eight tokens per readback.
 
 ### Portable ONNX export
 
