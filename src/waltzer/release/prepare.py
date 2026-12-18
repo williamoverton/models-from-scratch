@@ -7,6 +7,7 @@ from math import isfinite
 from pathlib import Path
 from pickle import UnpicklingError
 from shutil import copyfile
+import sys
 from tempfile import TemporaryDirectory
 
 import torch
@@ -21,6 +22,20 @@ _DEFAULT_TOKENIZER = _ROOT / "trained-models/tokenizers/simple-wikipedia-compari
 _CHECKPOINT_FORMAT = "llm-from-scratch/tool-calling-pretrain"
 _MODEL_SOURCE = _RELEASE.parent / "src/shared"
 _TOKENIZER_SOURCE = _ROOT / "libs/model-tokenizer/src/model_tokenizer"
+
+
+def _character_classes() -> list[list[int]]:
+    """Share the Python pretokenizer's Unicode predicates with both browser runtimes."""
+    ranges: list[list[int]] = []
+    for point in range(sys.maxunicode + 1):
+        character = chr(point)
+        kind = (1 if character.isnumeric() else 2 if character.isalnum() else 3 if character.isspace() else 0)
+        if kind:
+            if ranges and ranges[-1][1] == point - 1 and ranges[-1][2] == kind:
+                ranges[-1][1] = point
+            else:
+                ranges.append([point, point, kind])
+    return ranges
 
 
 def _validate_tokenizer(path: Path, release: dict) -> None:

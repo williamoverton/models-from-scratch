@@ -68,6 +68,26 @@ The first incremental token warms up the CUDA stream; the next captures the
 single-token forward pass for replay. Sampling and streaming stay outside the
 graph. Reported generation speed includes warm-up and capture.
 
+### Try v1.1 with WebGPU during training
+
+From the workspace root, pack an atomically saved checkpoint into one local
+file for the WillThen `/projects/waltzer-v1.1` playground:
+
+```sh
+uv run --locked python src/waltzer/release/export_webgpu.py \
+  trained-models/tool-calling/runs/waltzer-46m-gated-b4/pretrain-best.pt \
+  trained-models/releases/waltzer-v1.1-46M-base-preview.waltzer
+```
+
+Choose the file in the playground on localhost or HTTPS. Use a fresh
+output name for each snapshot. The export includes the checkpoint step,
+tokenizer and packed FP16 parameters, not the optimizer or training data.
+The native WebGPU decoder requires `shader-f16`. Compare warm greedy runs
+with the same prompt and budget. Sampling transfers logits to the browser
+for every token, so its timings are separate.
+
+### Portable ONNX export
+
 For browser inference, `release/export_onnx.py` turns a local FP32 release
 bundle into an ONNX graph and the matching tokenizer assets. Install `onnx`
 and `onnxruntime` for export and numerical verification:

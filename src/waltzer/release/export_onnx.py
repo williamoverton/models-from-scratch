@@ -5,7 +5,6 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 from shutil import copyfile
-import sys
 from tempfile import TemporaryDirectory
 
 import numpy as np
@@ -16,7 +15,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from prepare import _require_new_output, _validate_tokenizer
+from prepare import _character_classes, _require_new_output, _validate_tokenizer
 from shared.config import ModelConfig
 from shared.model import GatedShortConvolution, LanguageModel, LoopBlock, MultiHeadAttention, TransformerBlock
 
@@ -214,20 +213,6 @@ def _store_half_weights(path: Path) -> None:
         model.graph.node.insert(0, node)
     onnx.checker.check_model(model)
     onnx.save_model(model, path)
-
-
-def _character_classes() -> list[list[int]]:
-    """Coalesce inclusive ranges using the canonical pretokenizer's Python predicates."""
-    ranges: list[list[int]] = []
-    for point in range(sys.maxunicode + 1):
-        character = chr(point)
-        kind = (1 if character.isnumeric() else 2 if character.isalnum() else 3 if character.isspace() else 0)
-        if kind:
-            if ranges and ranges[-1][1] == point - 1 and ranges[-1][2] == kind:
-                ranges[-1][1] = point
-            else:
-                ranges.append([point, point, kind])
-    return ranges
 
 
 @torch.no_grad()
