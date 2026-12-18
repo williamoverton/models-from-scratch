@@ -22,6 +22,7 @@ from shared.sampling import SAMPLE_INTERVAL
 
 from .config import PretrainSettings
 from .generation import create_pretraining_preview
+from .loop_telemetry import observe_loops
 from .pretrain_citations import WikipediaCitationFilter
 from .pretrain_checkpoint import (
     BEST, LATEST, Progress, initialize_weights, make_metadata, read_preview_weights, restore_latest,
@@ -93,11 +94,13 @@ class _TrainingGraph:
 
 @torch.no_grad()
 def _validate(model: LanguageModel, validation: dict[str, PackedSplit], config: PretrainSettings,
-              device: torch.device, stop_event: Event, step_delay: Callable[[], float]) -> dict[str, float] | None:
+              device: torch.device, stop_event: Event,
+              step_delay: Callable[[], float]) -> tuple[dict[str, float], dict[str, float]] | None:
     """Evaluate fixed, independent held-out samples and weight them like the training mix."""
     model.eval()
     try:
         losses = {}
+        loop_samples = []
         for index, source in enumerate(SOURCES):
             split = validation[source]
             sample_size = min(len(split), config.batch_size * config.eval_batches)
@@ -109,14 +112,25 @@ def _validate(model: LanguageModel, validation: dict[str, PackedSplit], config: 
                     return None
                 batch = split.batch(indices[start:start + config.batch_size], device)
                 with autocast():
-                    total += _loss(model, batch, "sum").item()
+                    if start == 0:
+                        with observe_loops(model) as sample:
+                            loss = _loss(model, batch, "sum")
+                        loop_samples.append(sample)
+                    else:
+                        loss = _loss(model, batch, "sum")
+                    total += loss.item()
                 del batch
                 # Validation runs only the forward pass, so the full update delay over-throttles it.
                 pace(stop_event, step_delay, scale=VALIDATION_DELAY_SCALE)
             if not isfinite(total):
                 raise FloatingPointError(f"Non-finite {source} validation loss.")
             losses[source] = total / (sample_size * config.model.context_length)
-        return losses
+        # Equal weight per source, with a single host transfer for all loop diagnostics.
+        names = loop_samples[0].keys()
+        if not names:
+            return losses, {}
+        rows = torch.stack([torch.stack([sample[name] for name in names]) for sample in loop_samples])
+        return losses, dict(zip(names, rows.mean(dim=0).tolist(), strict=True))
     finally:
         model.train()
 
@@ -188,19 +202,24 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
                 or (step != mix_start_step + 1 and step % config.eval_interval)
                 or stop_event.is_set()):
             return {}
-        losses = _validate(model, splits.validation, config, device, stop_event, step_delay)
-        if losses is None:
+        result = _validate(model, splits.validation, config, device, stop_event, step_delay)
+        if result is None:
             return {}
+        losses, telemetry = result
         weighted = sum(losses[source] * count for source, count in MIX_COUNTS.items()) / len(MIX)
         progress.validated_step = step
         log.info("Step %s validation loss %.4f (%s)", step, weighted,
                  ", ".join(f"{source} {loss:.4f}" for source, loss in losses.items()))
+        if telemetry:
+            log.info("Step %s loop diagnostics: %s", step,
+                     ", ".join(f"{name} {value:.5f}" for name, value in telemetry.items()))
         if progress.best_loss is None or weighted < progress.best_loss:
             progress.best_loss = weighted
             progress.best_step = step
             save_latest()
             save_best(metadata)
-        return {"validation loss": weighted, **{f"validation {name} loss": loss for name, loss in losses.items()}}
+        return {"validation loss": weighted, **{f"validation {name} loss": loss for name, loss in losses.items()},
+                **telemetry}
 
     samplers = {source: ShuffledRows(len(splits.train[source]), config.seed, index)
                 for index, source in enumerate(SOURCES)}

@@ -44,17 +44,17 @@ The two passes share the attention, convolution and feed-forward weights. They h
 
 | Setting | Value |
 | --- | --- |
-| Parameters | 54,085,165 |
+| Parameters | 53,676,477 |
 | Context | 800 tokens |
 | Hidden width | 512 |
 | Attention | 8 heads of width 64, with learned per-token head gates |
 | Convolution | Gated depthwise causal convolution, width 7 |
 | Feed-forward | SwiGLU, intermediate width 1,024; gated product clamped to ±2,048 |
-| Position embeddings | Learned absolute positions |
+| Position encoding | Per-head query and key RMSNorm, then interleaved RoPE (base 10,000) |
 | Tokenizer | Byte-level BPE trained on a mixed corpus, with leading spaces attached to words and 32,768 IDs including 12 reserved IDs |
 | Output weights | Shared with input embeddings, plus a separate bias per token |
 
-Local attention sees the last 64 or 128 tokens, including the current token. Global attention sees the entire prefix within the 800-token context.
+Local attention sees the last 64 or 128 tokens, including the current token. Global attention sees the entire prefix within the 800-token context. In blocks 7 and 11, the second pass queries two histories: the first pass's full prefix and the second pass's latest 128 tokens. Each head learns how to blend the two attention outputs. Neither can see future tokens.
 
 ## Generate with PyTorch
 
@@ -71,7 +71,7 @@ newlines. For example: `python generate.py --max-new-tokens 128 < prompt.txt`.
 Sampling defaults to temperature 0.9, top-k 50 and top-p 0.95. A 1.15 repetition penalty applies once per distinct token in the last 128 generated tokens, excluding whitespace and control tokens. The prompt does not count. Pass `--seed 42` to repeat the same sampling sequence.
 The final stderr line reports generated tokens per second, including text streaming but excluding model loading and prompt tokenization.
 
-The generator processes the prompt once and caches attention and convolution history separately for each pass. It streams the first token immediately, then returns up to eight tokens at a time. CUDA Graph replay includes sampling. Single-token residual updates use Triton, installed with Linux CUDA PyTorch. Generation timing includes graph setup.
+The generator processes the prompt once. Each pass keeps its own history, and pass two also reads the first pass's global keys and values in place. It streams the first token immediately, then returns up to eight tokens at a time. CUDA Graph replay includes sampling. Single-token residual updates use Triton, installed with Linux CUDA PyTorch. Generation timing includes graph setup.
 
 ## Pretraining
 

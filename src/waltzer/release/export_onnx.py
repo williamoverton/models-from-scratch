@@ -17,7 +17,10 @@ from torch.nn import functional as F
 
 from prepare import _character_classes, _require_new_output, _validate_tokenizer
 from shared.config import ModelConfig
-from shared.model import GatedShortConvolution, LanguageModel, LoopBlock, MultiHeadAttention, TransformerBlock
+from shared.model import (
+    CROSS_LOOP_WINDOW, ROPE_BASE, GatedShortConvolution, LanguageModel, LoopBlock, MultiHeadAttention,
+    TransformerBlock, rotary,
+)
 
 
 class _ExportAttention(nn.Module):
@@ -29,43 +32,66 @@ class _ExportAttention(nn.Module):
         self.num_heads = attention.num_heads
         self.head_dim = attention.head_dim
         self.window = attention.window
+        self.q_norm = attention.q_norm
+        self.k_norm = attention.k_norm
+        self.cross_loop_gate = attention.cross_loop_gate
         self.head_gate = attention.head_gate
         self.output = attention.output
 
-    def _project(self, vectors: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def window_for_pass(self, pass_index: int) -> int | None:
+        return CROSS_LOOP_WINDOW if pass_index and self.cross_loop_gate is not None else self.window
+
+    def _project(self, vectors: torch.Tensor, positions: torch.Tensor):
         batch, time, _ = vectors.shape
         qkv = F.linear(vectors, self.qkv_weight).reshape(batch, time, 3, self.num_heads, self.head_dim)
-        return qkv.permute(2, 0, 3, 1, 4).unbind(0)
+        queries, keys, values = qkv.unbind(2)
+        queries, keys = rotary(self.q_norm(queries), self.k_norm(keys), positions)
+        return queries.transpose(1, 2), keys.transpose(1, 2), values.transpose(1, 2)
 
-    def _mix(self, vectors, queries, keys, values, distance, visible):
+    def _attend(self, queries, keys, values, positions, window):
+        # Both histories end at the last new token, but only the global one
+        # retains the initial sentinel (position -1) after the local window fills.
+        key_positions = torch.arange(keys.shape[2], device=keys.device, dtype=positions.dtype)
+        key_positions = key_positions + (positions[-1] + 1 - keys.shape[2])
+        distance = positions[:, None] - key_positions[None, :]
+        visible = (key_positions >= 0) & (distance >= 0)
+        if window is not None:
+            visible = visible & (distance < window)
         scores = torch.matmul(queries, keys.transpose(-1, -2)) * self.head_dim ** -0.5
-        if self.window is not None:
-            visible = visible & (distance < self.window)
         probabilities = scores.masked_fill(~visible, float("-inf")).softmax(dim=-1)
-        mixed = torch.matmul(probabilities, values).transpose(1, 2)
+        return torch.matmul(probabilities, values)
+
+    def _mix(self, vectors, queries, keys, values, positions, memory):
+        first = memory.get(self) if self.cross_loop_gate is not None else None
+        if first is None:
+            if self.cross_loop_gate is not None:
+                memory[self] = (keys, values)
+            mixed = self._attend(queries, keys, values, positions, self.window)
+        else:
+            local = self._attend(queries, keys, values, positions, CROSS_LOOP_WINDOW)
+            original = self._attend(queries, *first, positions, None)
+            gate = self.cross_loop_gate.sigmoid().view(1, -1, 1, 1)
+            mixed = local + gate * (original - local)
+        mixed = mixed.transpose(1, 2)
         if self.head_gate is not None:
             mixed = mixed * torch.sigmoid(self.head_gate(vectors)).unsqueeze(-1)
         return self.output(mixed.flatten(2))
 
-    def forward(self, vectors: torch.Tensor) -> torch.Tensor:
+    def forward(self, vectors: torch.Tensor, *, state=None, step=None, memory=None, positions=None) -> torch.Tensor:
         """Portable full-prefix reference, without cache or sentinel."""
-        queries, keys, values = self._project(vectors)
-        positions = torch.arange(vectors.shape[1], device=vectors.device)
-        distance = positions[:, None] - positions[None, :]
-        return self._mix(vectors, queries, keys, values, distance, distance >= 0)
+        assert state is None and step is None
+        if positions is None:
+            positions = torch.arange(vectors.shape[1], device=vectors.device)
+        return self._mix(vectors, *self._project(vectors, positions), positions, memory)
 
-    def cached(self, vectors, positions, offset, past_keys, past_values):
-        queries, keys, values = self._project(vectors)
+    def cached(self, vectors, positions, past_keys, past_values, memory, pass_index):
+        queries, keys, values = self._project(vectors, positions)
         keys = torch.cat((past_keys, keys), dim=2)
         values = torch.cat((past_values, values), dim=2)
-        key_positions = torch.arange(keys.shape[2], device=vectors.device, dtype=positions.dtype)
-        key_positions = key_positions + (offset - past_keys.shape[2])
-        distance = positions[:, None] - key_positions[None, :]
-        # The zero sentinel has position -1; local caches eventually evict it.
-        visible = (key_positions >= 0) & (distance >= 0)
-        mixed = self._mix(vectors, queries, keys, values, distance, visible)
-        if self.window is not None:
-            history = self.window - 1
+        mixed = self._mix(vectors, queries, keys, values, positions, memory)
+        window = self.window_for_pass(pass_index)
+        if window is not None:
+            history = window - 1
             keys = keys[:, :, -history:, :]
             values = values[:, :, -history:, :]
         return mixed, keys, values
@@ -119,14 +145,15 @@ class _CachedModel(nn.Module):
         slots = []
         application = 0
         for blocks, passes, _ in self._groups():
-            for _ in range(passes):
+            for pass_index in range(passes):
                 for block in blocks:
                     if not isinstance(block, TransformerBlock):
                         continue
                     mixer = block.mixer
                     if isinstance(mixer, _ExportAttention) and mixer.window != 1:
                         shape = (1, mixer.num_heads, 1, mixer.head_dim)
-                        history_limit = None if mixer.window is None else mixer.window - 1
+                        window = mixer.window_for_pass(pass_index)
+                        history_limit = None if window is None else window - 1
                         slots.extend(_CacheSlot(f"{application}_{kind}", shape, history_limit)
                                      for kind in ("key", "value"))
                     elif isinstance(mixer, GatedShortConvolution) and mixer.kernel_size > 1:
@@ -147,12 +174,13 @@ class _CachedModel(nn.Module):
 
     def forward(self, token_ids: torch.Tensor, position_offset: torch.Tensor, *cache: torch.Tensor):
         positions = torch.arange(token_ids.shape[1], device=token_ids.device, dtype=torch.int32) + position_offset
-        embeddings = self.model.embeddings
-        vectors = embeddings.token_embedding(token_ids) + embeddings.position_embedding(positions)
+        # The browser enforces the context limit; don't trace a Python shape check.
+        vectors = self.model.embeddings.token_embedding(token_ids)
         past = iter(cache)
         present = []
         for blocks, passes, reenter in self._groups():
             source = vectors
+            memory = {}
             for pass_index in range(passes):
                 if pass_index:
                     vectors = reenter(source, vectors)
@@ -162,10 +190,13 @@ class _CachedModel(nn.Module):
                         continue
                     mixer = block.mixer
                     normalized = block.attention_norm(vectors)
-                    if isinstance(mixer, _ExportAttention) and mixer.window != 1:
-                        mixed, keys, values = mixer.cached(normalized, positions, position_offset,
-                                                           next(past), next(past))
-                        present.extend((keys, values))
+                    if isinstance(mixer, _ExportAttention):
+                        if mixer.window == 1:
+                            mixed = mixer(normalized, positions=positions)
+                        else:
+                            mixed, keys, values = mixer.cached(normalized, positions, next(past), next(past),
+                                                               memory, pass_index)
+                            present.extend((keys, values))
                     elif isinstance(mixer, GatedShortConvolution) and mixer.kernel_size > 1:
                         mixed, history = _apply_convolution(mixer, normalized, next(past))
                         present.append(history)
@@ -297,11 +328,16 @@ def _export(release_dir: Path, output: Path, *, verify: bool) -> None:
             _verify(path, model, context_length, vocab_size)
         (staging / "model.json").write_text(json.dumps({
             "contextLength": context_length,
+            "positionEncoding": "rope",
+            "ropeBase": ROPE_BASE,
+            "qkNorm": "rmsnorm",
+            "crossLoopWindow": CROSS_LOOP_WINDOW,
             "vocabSize": vocab_size,
             "eodTokenId": manifest["eod_token_id"],
             "bytes": path.stat().st_size,
             "characterClasses": _character_classes(),
-            "cache": [{"input": slot.input, "output": slot.output, "shape": slot.shape} for slot in slots],
+            "cache": [{"input": slot.input, "output": slot.output, "shape": slot.shape,
+                       "historyLimit": slot.history_limit} for slot in slots],
         }, separators=(",", ":")) + "\n", encoding="utf-8")
         _require_new_output(output)
         staging.rename(output)

@@ -1,6 +1,12 @@
 {
   "model_type": "waltzer",
-  "parameter_count": 54085165,
+  "parameter_count": 53676477,
+  "attention": {
+    "position_encoding": "interleaved-rope",
+    "rope_base": 10000.0,
+    "qk_norm": "per-head-rmsnorm",
+    "cross_loop_window": 128
+  },
   "vocab_size": 32768,
   "tokenizer_sha256": "2ebd9a2014cacf3a5a6e38ee1245f75b6eff624c843d95340a0f9c1520a95700",
   "eod_token_id": 32767,

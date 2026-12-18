@@ -29,15 +29,17 @@
     <rect x="291" y="420" width="159" height="74" rx="6" stroke="#c6f467"/>
   </g>
   <g fill="#eef2e8">
-    <text x="146" y="32">Token + position embeddings</text>
+    <text x="146" y="32">Token embeddings</text>
+    <text x="372" y="74" font-size="12">All attention layers</text>
+    <text x="372" y="93" font-size="12">QK RMSNorm → RoPE</text>
     <text x="146" y="213">Original core input</text>
     <g text-anchor="start" font-size="13">
       <text x="42" y="78">1 · Global attention</text><text x="42" y="120">2 · Causal convolution</text>
       <text x="42" y="162">3 · Global attention</text>
       <text x="42" y="316">4 · Causal convolution</text><text x="42" y="358">5 · Local attention (64)</text>
-      <text x="42" y="400">6 · Causal convolution</text><text x="42" y="442">7 · Global attention</text>
+      <text x="42" y="400">6 · Causal convolution</text><text x="42" y="442">7 · Global → cross-loop</text>
       <text x="42" y="484">8 · Causal convolution</text><text x="42" y="526">9 · Local attention (128)</text>
-      <text x="42" y="568">10 · Causal convolution</text><text x="42" y="610">11 · Global attention</text>
+      <text x="42" y="568">10 · Causal convolution</text><text x="42" y="610">11 · Global → cross-loop</text>
       <text x="42" y="692">12 · Causal convolution</text><text x="42" y="734">13 · Global attention</text>
       <text x="42" y="776">14 · Causal convolution</text>
     </g>
@@ -53,5 +55,9 @@
     <text x="333" y="348">Pass 2</text><text x="333" y="367">Separate gates</text>
     <text x="333" y="550">After pass 1</text><text x="155" y="658">After pass 2</text>
     <text x="308" y="194">Saved core input</text>
+    <text x="282" y="691" fill="#c6f467">Cross-loop attention</text>
+    <text x="282" y="712">Pass 1: full prefix</text>
+    <text x="282" y="731">Pass 2: latest 128</text>
+    <text x="282" y="750">Blend per head</text>
   </g>
 </svg>

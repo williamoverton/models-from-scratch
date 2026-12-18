@@ -11,8 +11,30 @@ from flash_attn import flash_attn_func
 from .config import BlockSpec, Loop, ModelConfig
 
 
+CROSS_LOOP_WINDOW = 128
+ROPE_BASE = 10000.0
+type _LoopMemory = dict[nn.Module, tuple[torch.Tensor, torch.Tensor]]
+
+
+def rotary(queries: torch.Tensor, keys: torch.Tensor, positions: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Rotate adjacent channel pairs at absolute positions in [batch, time, head, channel]."""
+    width = queries.shape[-1]
+    channels = torch.arange(0, width, 2, device=queries.device, dtype=torch.float32)
+    angles = positions.float()[:, None] * (ROPE_BASE ** (-channels / width))
+    cosine = angles.cos()[None, :, None, :]
+    sine = angles.sin()[None, :, None, :]
+
+    def rotate(x: torch.Tensor) -> torch.Tensor:
+        """Apply the same rotation to every head without rotating values."""
+        even, odd = x[..., 0::2], x[..., 1::2]
+        return torch.stack((even * cosine - odd * sine, odd * cosine + even * sine), dim=-1).flatten(-2)
+
+    return rotate(queries), rotate(keys)
+
+
 @dataclass(slots=True)
 class _GraphDecodeStep:
+    position: torch.Tensor
     # All attention applications of a given capacity share these per-step tensors.
     attention: dict[int, tuple[torch.Tensor, torch.Tensor]]
 
@@ -40,7 +62,7 @@ class _GraphAttentionCache:
                 # contiguous with an aligned row stride for the FP16 release capacities.
                 mask = torch.where(positions <= position, visible, masked).unsqueeze(0)
                 attention[capacity] = (position.remainder(capacity), mask)
-        return _GraphDecodeStep(attention)
+        return _GraphDecodeStep(position, attention)
 
 
 @dataclass(slots=True)
@@ -114,23 +136,19 @@ class DecodeCache:
 
 
 class InputEmbeddings(nn.Module):
-    """Add learned token and absolute position vectors."""
+    """Look up token vectors. Attention applies position information to queries and keys."""
 
     def __init__(self, vocab_size: int, config: ModelConfig):
         super().__init__()
         self.context_length = config.context_length
         self.token_embedding = nn.Embedding(vocab_size, config.embedding_dim)
-        self.position_embedding = nn.Embedding(config.context_length, config.embedding_dim)
-        # Keep the tied logits small without letting positions drown out token inputs.
         nn.init.normal_(self.token_embedding.weight, std=0.02)
-        nn.init.normal_(self.position_embedding.weight, std=0.02)
 
-    def forward(self, token_ids: torch.Tensor, *, position: torch.Tensor | None = None) -> torch.Tensor:
-        if position is None:
-            if token_ids.ndim != 2 or not 0 < token_ids.shape[1] <= self.context_length:
-                raise ValueError("Expected [batch, time] token IDs within the context length.")
-            position = torch.arange(0, token_ids.shape[1], device=token_ids.device)
-        return self.token_embedding(token_ids) + self.position_embedding(position)
+    def forward(self, token_ids: torch.Tensor) -> torch.Tensor:
+        """Embed a prompt or a single incremental token."""
+        if token_ids.ndim != 2 or not 0 < token_ids.shape[1] <= self.context_length:
+            raise ValueError("Expected [batch, time] token IDs within the context length.")
+        return self.token_embedding(token_ids)
 
 
 def _projection_input(vectors: torch.Tensor) -> torch.Tensor:
@@ -155,12 +173,17 @@ class CausalAttentionHead(nn.Module):
 class MultiHeadAttention(nn.Module):
     """Mix causal attention heads, with optional local windows and token-wise gates."""
 
-    def __init__(self, config: ModelConfig, window: int | None = None):
+    def __init__(self, config: ModelConfig, window: int | None = None, *, passes: int = 1):
         super().__init__()
         self.window = window
         self.context_length = config.context_length
         self.num_heads = config.num_heads
         self.head_dim = config.embedding_dim // config.num_heads
+        if self.head_dim % 2:
+            raise ValueError("RoPE needs an even number of channels per head.")
+        self.q_norm = nn.RMSNorm(self.head_dim, eps=1e-5)
+        self.k_norm = nn.RMSNorm(self.head_dim, eps=1e-5)
+        self.cross_loop_gate = nn.Parameter(torch.zeros(self.num_heads)) if passes > 1 and window is None else None
         self.heads = nn.ModuleList(CausalAttentionHead(config) for _ in range(config.num_heads))
         self.register_parameter("qkv_weight", None)
         self.head_gate = (
@@ -168,6 +191,15 @@ class MultiHeadAttention(nn.Module):
             if config.attention_head_gating else None
         )
         self.output = nn.Linear(config.embedding_dim, config.embedding_dim)
+
+    @staticmethod
+    def _attend(queries: torch.Tensor, keys: torch.Tensor, values: torch.Tensor,
+                mask: torch.Tensor | None) -> torch.Tensor:
+        """Use triangular causality for full sequences, or the populated slots for one query."""
+        return F.scaled_dot_product_attention(
+            queries.transpose(1, 2), keys.transpose(1, 2), values.transpose(1, 2),
+            attn_mask=mask, is_causal=mask is None,
+        ).transpose(1, 2)
 
     def _packed_weight(self) -> torch.Tensor:
         """Stack weights, not activations, so one projection serves all heads."""
@@ -182,9 +214,10 @@ class MultiHeadAttention(nn.Module):
             self.heads = None
 
     def forward(
-        self, vectors: torch.Tensor, *, state: _MixerState | None = None, step: _GraphDecodeStep | None = None
+        self, vectors: torch.Tensor, *, state: _MixerState | None = None, step: _GraphDecodeStep | None = None,
+        memory: _LoopMemory | None = None,
     ) -> torch.Tensor:
-        """Project once and expose [batch, time, heads, head_dim] views to attention."""
+        """Keep first-pass global keys and values available to subsequent passes."""
         inputs = _projection_input(vectors)
         weight = self.qkv_weight
         if state is not None:
@@ -197,26 +230,33 @@ class MultiHeadAttention(nn.Module):
             weight = self._packed_weight()
         qkv = F.linear(inputs, weight)
         queries, keys, values = qkv.unflatten(-1, (3, self.num_heads, self.head_dim)).unbind(dim=2)
+        # Normalize per head before rotation. The ring-buffer slot is not the token position.
+        positions = step.position if step is not None else torch.arange(vectors.shape[1], device=vectors.device)
+        queries, keys = rotary(self.q_norm(queries.float()), self.k_norm(keys.float()), positions)
+        queries, keys = queries.to(values.dtype), keys.to(values.dtype)
+
+        previous = memory.get(self) if memory is not None else None
+        window = CROSS_LOOP_WINDOW if previous is not None else self.window
+        mask = None
         if step is not None:
             assert state is not None
-            key_buffer, value_buffer, mask = state.append_attention(keys, values, step)
-            outputs = F.scaled_dot_product_attention(
-                queries.transpose(1, 2), key_buffer.transpose(1, 2),
-                value_buffer.transpose(1, 2), attn_mask=mask,
-            ).transpose(1, 2)
-        elif self.window is not None:
-            # The fork counts tokens to the left, excluding the current token.
-            outputs = flash_attn_func(
-                queries, keys, values, causal=True, window_size=(self.window - 1, 0)
-            )
+            keys, values, mask = state.append_attention(keys, values, step)
+        elif state is not None:
+            state.prefill_attention(keys, values, min(window or self.context_length, self.context_length))
+
+        # Keep the gradient path through pass one. During decoding these are references
+        # to the already updated full-length cache, not a second copy of its contents.
+        if self.cross_loop_gate is not None and memory is not None and previous is None:
+            memory[self] = (keys, values)
+        if step is None and window is not None:
+            outputs = flash_attn_func(queries, keys, values, causal=True, window_size=(window - 1, 0))
         else:
-            outputs = F.scaled_dot_product_attention(
-                queries.transpose(1, 2), keys.transpose(1, 2), values.transpose(1, 2),
-                is_causal=True,
-            ).transpose(1, 2)
-        if state is not None and step is None:
-            capacity = min(self.window, self.context_length) if self.window is not None else self.context_length
-            state.prefill_attention(keys, values, capacity)
+            outputs = self._attend(queries, keys, values, mask)
+        if previous is not None:
+            global_mask = step.attention[self.context_length][1] if step is not None else None
+            global_output = self._attend(queries, *previous, global_mask)
+            weight = self.cross_loop_gate.sigmoid().to(outputs.dtype).view(1, 1, -1, 1)
+            outputs = torch.lerp(outputs, global_output, weight)
         if self.head_gate is not None:
             outputs = outputs * torch.sigmoid(self.head_gate(inputs)).unsqueeze(-1)
         combined = outputs.flatten(2)
@@ -291,7 +331,7 @@ class TransformerBlock(nn.Module):
             case "convolution":
                 self.mixer = GatedShortConvolution(config)
             case "global":
-                self.mixer = MultiHeadAttention(config)
+                self.mixer = MultiHeadAttention(config, passes=passes)
             case ("local", int(window)) if window > 0:
                 self.mixer = MultiHeadAttention(config, window=window)
             case _:
@@ -309,14 +349,14 @@ class TransformerBlock(nn.Module):
 
     def forward(
         self, vectors: torch.Tensor, *, state: _MixerState | None = None, step: _GraphDecodeStep | None = None,
-        pass_index: int = 0,
+        pass_index: int = 0, memory: _LoopMemory | None = None,
     ) -> torch.Tensor:
         """Mix tokens, then apply the two residual updates for this pass."""
         normalized = self.attention_norm(vectors)
-        if state is None:
-            mixed = self.mixer(normalized)
-        else:
+        if isinstance(self.mixer, GatedShortConvolution):
             mixed = self.mixer(normalized, state=state, step=step)
+        else:
+            mixed = self.mixer(normalized, state=state, step=step, memory=memory)
         return self.finish_block(vectors, normalized, mixed, pass_index, decoding=step is not None)
 
     def finish_block(self, vectors: torch.Tensor, normalized: torch.Tensor, mixed: torch.Tensor,
@@ -357,12 +397,12 @@ def _build_block(config: ModelConfig, spec: BlockSpec, passes: int = 1) -> nn.Mo
 
 def _apply_block(
     block: nn.Module, vectors: torch.Tensor, states: Iterator[_MixerState] | None,
-    step: _GraphDecodeStep | None, pass_index: int = 0,
+    step: _GraphDecodeStep | None, pass_index: int = 0, memory: _LoopMemory | None = None,
 ) -> torch.Tensor:
     """Give each cached mixer application its own history; token-wise blocks need none."""
     if isinstance(block, TransformerBlock):
         state = next(states) if states is not None else None
-        return block(vectors, state=state, step=step, pass_index=pass_index)
+        return block(vectors, state=state, step=step, pass_index=pass_index, memory=memory)
     return block(vectors)
 
 
@@ -370,10 +410,10 @@ class _SharedCore(nn.ModuleList):
     """Run the shared blocks with the gates and optional cache for one pass."""
 
     def forward(self, vectors: torch.Tensor, pass_index: int, states: Iterator[_MixerState] | None,
-                step: _GraphDecodeStep | None) -> torch.Tensor:
+                step: _GraphDecodeStep | None, memory: _LoopMemory) -> torch.Tensor:
         """Keep each pass visible to the non-finite forward tracer."""
         for block in self:
-            vectors = _apply_block(block, vectors, states, step, pass_index)
+            vectors = _apply_block(block, vectors, states, step, pass_index, memory)
         return vectors
 
 
@@ -405,10 +445,11 @@ class LoopBlock(nn.Module):
         self, vectors: torch.Tensor, states: Iterator[_MixerState] | None = None, step: _GraphDecodeStep | None = None
     ) -> torch.Tensor:
         state = vectors
+        memory: _LoopMemory = {}
         for pass_index in range(self.passes):
             if pass_index:
                 state = self.reenter(vectors, state)
-            state = self.core(state, pass_index, states, step)
+            state = self.core(state, pass_index, states, step, memory)
         return state
 
 
@@ -476,7 +517,7 @@ class LanguageModel(nn.Module):
         This updates mixer buffers, not the caller's position counter.
         """
         assert cache._graph is not None
-        vectors = self.embeddings(token_ids, position=position)
+        vectors = self.embeddings(token_ids)
         return self._forward_cached_blocks(vectors, iter(cache._mixers), cache._graph.step(position))
 
     def _forward_cached_blocks(

@@ -88,6 +88,8 @@ uv run --locked python src/waltzer/release/quantize_webgpu.py \
 The 46M browser decoder cannot read this format. Before replacing the demo,
 update the decoder for 32,768 logits, leading-space tokenization and tied
 weights. The output projection reads the token embedding table plus `prediction.bias`.
+The version 2 weight format also requires QK RMSNorm, interleaved RoPE and
+cross-loop attention as described under [Block schedule](#block-schedule).
 The browser downloads the step, tokenizer and weights, not the optimizer or
 training data. Each group of 64 weights shares one FP32 absolute maximum.
 The shader rescales the signed bytes on load and computes in FP32.
@@ -245,6 +247,27 @@ timestamps use estimated durations.
 
 The 100M, 500M, 1B and 5B estimates use recent progress including validation
 and checkpoint time. They are not stop conditions.
+
+### Inspect loop behaviour
+
+At each validation, the trainer uses the first fixed batch from each source
+and averages the eight sources equally for diagnostics. The training log and
+`pretrain-metrics.sqlite3` contain the same `loop 1 …` measurements. For example:
+
+```sh
+sqlite3 trained-models/tool-calling/runs/waltzer-v1.1-54m/pretrain-metrics.sqlite3 \
+  "SELECT name, round(value, 4) FROM metrics WHERE name GLOB 'loop *'
+   AND step = (SELECT max(step) FROM metrics WHERE name GLOB 'loop *') ORDER BY name;"
+```
+
+- `pass 2 reentry gate` measures the fraction of the previous output kept
+  before re-entry normalization. `layer 4 cross-loop gate` and `layer 8
+  cross-loop gate` measure the mean weight on pass one's global attention.
+- `pass N layer M mixer gate` and `ffn gate` show average residual write
+  strengths. Layers are numbered within the core, starting at 1.
+- `pass N hidden rms` measures activation size. `cosine 1-2` averages
+  the cosine similarity between passes at matching token positions.
+  High similarity means similar directions, not necessarily redundant work.
 
 ### Slow down overnight
 
@@ -526,7 +549,17 @@ architecture from the selected base release. The default block order is:
 The model uses a 512-dimensional hidden state, eight attention heads of 64
 dimensions each, and a 1,024-dimensional SwiGLU intermediate layer.
 The 32,768 × 512 token embedding also scores next-token candidates. Each
-token has its own output bias. The model has 54,085,165 trainable parameters.
+token has its own output bias. The model has 53,676,477 trainable parameters.
+
+Every attention layer normalizes queries and keys with separate RMSNorm
+scales shared across heads, then rotates adjacent channel pairs with RoPE
+(base 10,000). There is no learned position table. Values are not rotated.
+
+At blocks 7 and 11, pass two uses the same query for two causal reads:
+pass one's global keys and values, and pass two's most recent 128 positions
+including the current one. Each head learns a blend starting at 50/50.
+Gradients flow through both reads. Decoding reuses the first pass's cache
+and stores only the local window for the second pass at these blocks.
 
 The first pass takes the input stack's output directly. A learned sigmoid gate
 blends that input with the first pass's output for each token before LayerNorm.
