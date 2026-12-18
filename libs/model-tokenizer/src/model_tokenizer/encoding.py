@@ -1,15 +1,12 @@
-"""Encode large Waltzer corpora with the Base tokenizer's exact merge order."""
+"""Encode byte chunks in learned merge order."""
 
 from collections.abc import Callable
 from functools import lru_cache
 from heapq import heapify, heappop, heappush
 
-from model_tokenizer import Tokenizer
 
-
-def chunk_encoder(tokenizer: Tokenizer) -> Callable[[bytes], tuple[int, ...]]:
+def chunk_encoder(ranks: dict[tuple[int, int], int]) -> Callable[[bytes], tuple[int, ...]]:
     """Encode repeated byte chunks without scanning every merge rule."""
-    ranks = dict(tokenizer.merges)
 
     def merge_chunk(chunk: bytes) -> tuple[int, ...]:
         if len(chunk) <= 1:

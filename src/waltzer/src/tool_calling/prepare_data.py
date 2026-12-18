@@ -9,12 +9,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from model_tokenizer import Tokenizer
-from model_tokenizer.pretokenization import split_chunks
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from shared.corpus import qa_input_files
-from shared.corpus_encoding import chunk_encoder
 
 from .data_generation import DEFAULT_SEED, SPLITS, STACK_EXCHANGE_SOURCE, write_qa_examples, write_structured_splits
 from .framing import CONTROL_TOKENS, format_record
@@ -76,13 +74,8 @@ def _encode_splits(
     directory: Path, tokenizer: Tokenizer, *, qa_files: list[Path] | None, seed: int, context_length: int,
 ) -> dict:
     """Write typed Parquet in bounded batches; retain only fitting raw QA pairs."""
-    encode_chunk = chunk_encoder(tokenizer)
-
-    def encode_text(text: str) -> list[int]:
-        return [token for chunk in split_chunks(text) for token in encode_chunk(chunk)]
-
     def encode_record(record: dict) -> dict:
-        formatted = format_record(tokenizer, record, encode_text=encode_text)
+        formatted = format_record(tokenizer, record)
         schema_id = record["execution"]["schema_id"]
         if not isinstance(schema_id, str) or not schema_id:
             raise ValueError("expected a nonempty schema ID")

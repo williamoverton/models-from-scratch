@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
-from .pairs import merge_pair
-from .pretokenization import split_chunks
+from .encoding import chunk_encoder
+from .pretokenization import PRETOKENIZATION, split_chunks, validate_pretokenization
 
 
 @dataclass(frozen=True)
@@ -20,9 +20,11 @@ class Tokenizer:
     vocabulary: Mapping[int, bytes]
     merges: Sequence[tuple[tuple[int, int], int]]
     control_token_ids: Mapping[str, int]
+    pretokenization: str = PRETOKENIZATION
 
     def __post_init__(self):
         """Validate and take immutable snapshots of the supplied state."""
+        validate_pretokenization(self.pretokenization)
         vocabulary = dict(self.vocabulary)
         merges = tuple((tuple(pair), new_id) for pair, new_id in self.merges)
         controls = dict(self.control_token_ids)
@@ -58,6 +60,7 @@ class Tokenizer:
 
         object.__setattr__(self, "vocabulary", MappingProxyType(vocabulary))
         object.__setattr__(self, "merges", merges)
+        object.__setattr__(self, "_encode_chunk", chunk_encoder(dict(merges)))
         object.__setattr__(self, "control_token_ids", MappingProxyType(controls))
         object.__setattr__(self, "_control_text", MappingProxyType(
             {token_id: text for text, token_id in controls.items()}
@@ -71,11 +74,8 @@ class Tokenizer:
     def encode(self, text: str) -> list[int]:
         """Encode ordinary text; control-token spellings have no special meaning."""
         result = []
-        for chunk in split_chunks(text):
-            tokens = list(chunk)
-            for pair, new_id in self.merges:
-                tokens = merge_pair(tokens, pair, new_id)
-            result.extend(tokens)
+        for chunk in split_chunks(text, pretokenization=self.pretokenization):
+            result.extend(self._encode_chunk(chunk))
         return result
 
     def decode(self, token_ids: Iterable[int], *, skip_control_tokens: bool = False) -> str:

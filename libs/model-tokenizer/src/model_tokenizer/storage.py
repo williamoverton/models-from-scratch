@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .pretokenization import PRETOKENIZATION
 from .tokenizer import Tokenizer
 
 FORMAT = "model-tokenizer-byte-bpe"
@@ -16,7 +15,7 @@ def save_tokenizer(tokenizer: Tokenizer, path: str | Path) -> None:
     data = {
         "format": FORMAT,
         "version": VERSION,
-        "pretokenization": PRETOKENIZATION,
+        "pretokenization": tokenizer.pretokenization,
         "vocabulary": [tokenizer.vocabulary[i].hex() for i in range(len(tokenizer.vocabulary))],
         "merges": [[left, right, new_id] for (left, right), new_id in tokenizer.merges],
         "control_token_ids": dict(tokenizer.control_token_ids),
@@ -40,9 +39,8 @@ def load_tokenizer(path: str | Path) -> Tokenizer:
     """Reject incompatible formats and inconsistent vocabulary/control IDs."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if (not isinstance(data, dict) or data.get("format") != FORMAT
-            or type(data.get("version")) is not int or data["version"] != VERSION
-            or data.get("pretokenization") != PRETOKENIZATION):
-        raise ValueError("Unsupported tokenizer format, version, or pretokenization.")
+            or type(data.get("version")) is not int or data["version"] != VERSION):
+        raise ValueError("Unsupported tokenizer format or version.")
     try:
         if (not isinstance(data["vocabulary"], list)
                 or not isinstance(data["merges"], list)
@@ -50,6 +48,6 @@ def load_tokenizer(path: str | Path) -> Tokenizer:
             raise ValueError("Invalid tokenizer artifact fields.")
         vocabulary = {i: bytes.fromhex(value) for i, value in enumerate(data["vocabulary"])}
         merges = [((left, right), new_id) for left, right, new_id in data["merges"]]
-        return Tokenizer(vocabulary, merges, data["control_token_ids"])
+        return Tokenizer(vocabulary, merges, data["control_token_ids"], data["pretokenization"])
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError("Invalid tokenizer artifact.") from error

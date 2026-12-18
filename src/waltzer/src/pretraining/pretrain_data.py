@@ -2,7 +2,7 @@
 
 from array import array
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import closing
 from hashlib import file_digest, sha256
@@ -17,12 +17,10 @@ from time import monotonic
 from typing import BinaryIO
 
 from model_tokenizer import Tokenizer
-from model_tokenizer.pretokenization import split_chunks
 import numpy as np
 import pyarrow.parquet as pq
 
 from shared.corpus import QA_SOURCE, VALIDATION_MODULUS, held_out_document, qa_input_files, qa_pairs
-from shared.corpus_encoding import chunk_encoder
 
 _MANIFEST_FORMAT = "tool-calling-pretrain-data"
 _MANIFEST_VERSION = 1
@@ -173,14 +171,14 @@ class _WindowWriter:
 
 
 type _Record = tuple[str, str] | tuple[str, str, bytes]
-_encoder: Callable[[bytes], tuple[int, ...]]
+_tokenizer: Tokenizer
 _eod: int
 
 
 def _init_worker(tokenizer_path: Path, eod: int) -> None:
     """Build a private bounded encode cache in each process."""
-    global _encoder, _eod
-    _encoder = chunk_encoder(Tokenizer.load(tokenizer_path))
+    global _tokenizer, _eod
+    _tokenizer = Tokenizer.load(tokenizer_path)
     _eod = eod
 
 
@@ -203,8 +201,7 @@ def _encode_records(source: str, records: list[_Record],
             if title:
                 text = f"{title}\n\n{text}"
         tokens = validation if held_out else train
-        for chunk in split_chunks(text):
-            tokens.extend(_encoder(chunk))
+        tokens.extend(_tokenizer.encode(text))
         tokens.append(_eod)
     if byteorder != "little":
         train.byteswap()

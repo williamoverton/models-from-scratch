@@ -1,6 +1,6 @@
 """Tool-use framing shared by preparation and generation; controls are inert."""
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from enum import StrEnum
 
 from model_tokenizer import Tokenizer
@@ -22,7 +22,6 @@ class _Control(StrEnum):
 
 
 CONTROL_TOKENS = tuple(marker.value for marker in _Control)
-_TextEncoder = Callable[[str], Sequence[int]]
 
 
 def _parts(record: dict) -> Iterator[tuple[str, bool]]:
@@ -77,10 +76,10 @@ def _ordinary_text(value: str) -> str:
     return value
 
 
-def _encode_piece(tokenizer: Tokenizer, value: str, encode_text: _TextEncoder) -> Sequence[int]:
+def _encode_piece(tokenizer: Tokenizer, value: str) -> Sequence[int]:
     if isinstance(value, _Control):
         return (tokenizer.control_token_ids[value.value],)
-    return encode_text(_ordinary_text(value))
+    return tokenizer.encode(_ordinary_text(value))
 
 
 def format_prefix(tokenizer: Tokenizer, record: dict) -> list[int]:
@@ -90,7 +89,7 @@ def format_prefix(tokenizer: Tokenizer, record: dict) -> list[int]:
         raise ValueError("Generation history must end with a user or tool message.")
     tokens = []
     for value, _ in _parts(record):
-        tokens.extend(_encode_piece(tokenizer, value, tokenizer.encode))
+        tokens.extend(_encode_piece(tokenizer, value))
     tokens.append(tokenizer.control_token_ids[_Control.ASSISTANT.value])
     return tokens
 
@@ -100,12 +99,12 @@ def format_prompt(tokenizer: Tokenizer, user_text: str, tools: list[dict]) -> li
     return format_prefix(tokenizer, {"tools": tools, "messages": [{"role": "user", "content": user_text}]})
 
 
-def format_record(tokenizer: Tokenizer, record: dict, *, encode_text: _TextEncoder) -> dict:
+def format_record(tokenizer: Tokenizer, record: dict) -> dict:
     """Return one complete sequence with True only for assistant-predicted IDs."""
     tokens = []
     loss_mask = []
     for value, generated in _parts(record):
-        ids = _encode_piece(tokenizer, value, encode_text)
+        ids = _encode_piece(tokenizer, value)
         tokens.extend(ids)
         loss_mask.extend([generated] * len(ids))
     tokens.append(tokenizer.control_token_ids[_Control.END_OF_DOCUMENT.value])
