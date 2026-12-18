@@ -76,6 +76,17 @@ CUDA checks before resuming: compared memory states and gradients against a sequ
 
 [ARLoop](https://arxiv.org/abs/2611.05234) reports that selecting among recent layers' residual outputs can beat a single residual stream, especially with deeper recurrence. It studies larger models and mixes across depth, not across token positions. If three passes fail, look at gate use and pass similarity before assuming the model needs more parameters.
 
+### 28.8M-target screen · started 23:39 UTC
+
+Loss is measured in nats per predicted token. `Δ time` means **loss difference at equal active time**, not elapsed time: use each trial's 12k time and linearly interpolate the original control between its neighbouring validation reports. Positive is worse. `Pairs` counts facts recovered in both assignments out of 32; `Repeat` counts duplicate four-grams. Compare generated text against the fresh control when available.
+
+| Model | Loss | Active s | Δ time | Real suffix loss | Prefix gain | Pairs | Repeat |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original control | 3.92839 | 2,014 | 0 | — | — | — | — |
+| Three passes | 3.92508 | 2,749 | +0.15731 | 3.49166 | 0.32922 | 6 | 2.33% |
+
+**Three passes:** 36.5% more active time for a 0.0033 loss improvement at equal targets. The model is using its third pass: its average reentry gate went from 0.014 at 3,500 updates to 0.262 at 12,000. Passes two and three had cosine similarity 0.832, not identical states. Both reptile lists wandered off category, and the towel explanation included “the sun’s neck”. No evidence yet that the third pass pays for itself. Revisit after the learning curve flattens. The snapshot and evaluation completed before the memory trial started.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
