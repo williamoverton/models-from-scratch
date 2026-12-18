@@ -1,4 +1,4 @@
-"""Render the main Waltzer-40M pretraining run's validation history as SVG."""
+"""Render the waltzer-v1-40M-base pretraining run's validation history as SVG."""
 
 import argparse
 from contextlib import closing
@@ -50,7 +50,7 @@ def _chart(points: list[tuple[int, float]]) -> str:
     lo = floor(min(loss for _, loss in detail) * 10)
     hi = ceil(max(loss for _, loss in detail) * 10)
     svg = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 498" role="img" aria-labelledby="title description">',
-           '<title id="title">Waltzer-40M-base overall validation loss</title>',
+           '<title id="title">waltzer-v1-40M-base overall validation loss</title>',
            '<desc id="description">Weighted validation loss over completed updates. A separate panel shows the first 20,000 updates. Vertical markers identify dataset additions; losses across mix changes are not directly comparable.</desc>',
            '<rect width="960" height="498" fill="#fff"/>',
            '<g font-family="system-ui, sans-serif" fill="#172334">']
@@ -60,7 +60,7 @@ def _chart(points: list[tuple[int, float]]) -> str:
         weight = ' font-weight="600"' if bold else ""
         svg.append(f'<text x="{x:.2f}" y="{y}" font-size="{size}" text-anchor="{anchor}"{weight}>{escape(label)}</text>')
 
-    text(68, 30, "Waltzer-40M-base · Overall validation loss", size=23, bold=True)
+    text(68, 30, "waltzer-v1-40M-base · Overall validation loss", size=23, bold=True)
     text(68, 53, "First 20,000 updates · Wikipedia + Stack Exchange Q&A from the start", size=13, bold=True)
 
     def panel(series, x_min, x_max, y_min, y_max, top, bottom, x_ticks, y_ticks, *, annotate=False):

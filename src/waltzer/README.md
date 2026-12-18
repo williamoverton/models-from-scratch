@@ -23,9 +23,9 @@ uv sync
 The wheel is local and not checked into Git. Build it only if you don’t
 already have a copy. It targets Python 3.14 and PyTorch 2.15 (`cu132`).
 
-## Prepare a gated Waltzer-46M release
+## Prepare waltzer-v1.1-46M-base
 
-The public release is [williamoverton/waltzer-40m-base](https://huggingface.co/williamoverton/waltzer-40m-base).
+The public release is [williamoverton/waltzer-v1-40M-base](https://huggingface.co/williamoverton/waltzer-v1-40M-base).
 It uses the final `pretrain-latest.pt` from the main run (update 1,369,797),
 exported as FP32 safetensors.
 
@@ -40,7 +40,7 @@ while training continues:
 ```sh
 uv run --locked python src/waltzer/release/prepare.py \
   --checkpoint trained-models/tool-calling/runs/waltzer-46m-gated-b4/pretrain-best.pt \
-  --output trained-models/releases/waltzer-46m-gated-prep
+  --output trained-models/releases/waltzer-v1.1-46M-base-prep
 ```
 
 Once you've selected the release checkpoint, rerun with that checkpoint,
@@ -74,8 +74,8 @@ and `onnxruntime` for export and numerical verification:
 
 ```sh
 uv run --locked --with onnx --with onnxruntime python src/waltzer/release/export_onnx.py \
-  trained-models/releases/waltzer-46m-gated \
-  trained-models/releases/waltzer-46m-gated-browser --verify
+  trained-models/releases/waltzer-v1.1-46M-base \
+  trained-models/releases/waltzer-v1.1-46M-base-browser --verify
 ```
 
 The ONNX graph stores weights in FP16 and computes in FP32. It returns only
@@ -143,7 +143,7 @@ Run from the workspace root. `PretrainConfig` in
 `primeintellect_math_dir`, and `swallow_math_dir`),
 the run directory, and launch behavior.
 `pretrain` takes no training arguments.
-The gated 46M model uses four 800-token sequences per update. It starts
+Waltzer v1.1 uses four 800-token sequences per update. It starts
 from scratch in `trained-models/tool-calling/runs/waltzer-46m-gated-b4`
 and resumes there. To resume the earlier three-sequence run instead, set
 `run_dir` back to `trained-models/tool-calling/runs/waltzer-46m-gated`,

@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 498" role="img" aria-labelledby="title description">
-<title id="title">Waltzer-40M-base overall validation loss</title>
+<title id="title">waltzer-v1-40M-base overall validation loss</title>
 <desc id="description">Weighted validation loss over completed updates. A separate panel shows the first 20,000 updates. Vertical markers identify dataset additions; losses across mix changes are not directly comparable.</desc>
 <rect width="960" height="498" fill="#fff"/>
 <g font-family="system-ui, sans-serif" fill="#172334">
-<text x="68.00" y="30" font-size="23" text-anchor="start" font-weight="600">Waltzer-40M-base · Overall validation loss</text>
+<text x="68.00" y="30" font-size="23" text-anchor="start" font-weight="600">waltzer-v1-40M-base · Overall validation loss</text>
 <text x="68.00" y="53" font-size="13" text-anchor="start" font-weight="600">First 20,000 updates · Wikipedia + Stack Exchange Q&amp;A from the start</text>
 <path d="M68 161.00H928" stroke="#dbe2ea"/>
 <text x="59.00" y="165" font-size="12" text-anchor="end">2</text>

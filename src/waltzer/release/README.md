@@ -18,13 +18,13 @@ tags:
 - looped
 ---
 
-# Waltzer-46M-gated
+# waltzer-v1.1-46M-base
 
 ![Waltzer fairground badge](../waltzer-logo.svg)
 
-Waltzer-46M-gated is a small English language model I trained from scratch on a single RTX 2080. Give it the start of a passage and it will try to continue it. It's a base model, with no instruction tuning or tool training.
+Waltzer v1.1 is a small English language model I trained from scratch on a single RTX 2080. Give it the start of a passage and it will try to continue it. It's a base model, with no instruction tuning or tool training.
 
-My [first Waltzer](https://huggingface.co/williamoverton/waltzer-40m-base) could start a convincing paragraph and lose the thread a few sentences in. I wanted to see whether giving the model more control over what it changes on its second pass would help. I kept the same eight-block core and added one block on either side.
+The original [waltzer-v1-40M-base](https://huggingface.co/williamoverton/waltzer-v1-40M-base) could start a convincing paragraph and lose the thread a few sentences in. I wanted to see whether giving the model more control over what it changes on its second pass would help. I kept the same eight-block core and added one block on either side.
 
 [Original project and browser demo (40M)](https://overton.engineering/projects/waltzer) · [Training code](https://github.com/williamoverton/models-from-scratch/tree/main/src/waltzer)
 
