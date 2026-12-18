@@ -121,6 +121,9 @@ class InputEmbeddings(nn.Module):
         self.context_length = config.context_length
         self.token_embedding = nn.Embedding(vocab_size, config.embedding_dim)
         self.position_embedding = nn.Embedding(config.context_length, config.embedding_dim)
+        # Keep the tied logits small without letting positions drown out token inputs.
+        nn.init.normal_(self.token_embedding.weight, std=0.02)
+        nn.init.normal_(self.position_embedding.weight, std=0.02)
 
     def forward(self, token_ids: torch.Tensor, *, position: torch.Tensor | None = None) -> torch.Tensor:
         if position is None:
@@ -409,6 +412,17 @@ class LoopBlock(nn.Module):
         return state
 
 
+class _TiedPrediction(nn.Module):
+    """Own only the bias; the input embedding owns the shared weight."""
+
+    def __init__(self, vocab_size: int):
+        super().__init__()
+        self.bias = nn.Parameter(torch.zeros(vocab_size))
+
+    def forward(self, vectors: torch.Tensor, token_weight: torch.Tensor) -> torch.Tensor:
+        return F.linear(vectors, token_weight, self.bias)
+
+
 class LanguageModel(nn.Module):
     """Predict next-token logits from a batch of causal token sequences."""
 
@@ -422,7 +436,11 @@ class LanguageModel(nn.Module):
             for spec in config.block_schedule
         )
         self.final_norm = nn.LayerNorm(config.embedding_dim)
-        self.prediction = nn.Linear(config.embedding_dim, vocab_size)
+        self.prediction = _TiedPrediction(vocab_size)
+
+    def logits(self, vectors: torch.Tensor) -> torch.Tensor:
+        """Project final hidden states with the current token embedding matrix."""
+        return self.prediction(self.final_norm(vectors), self.embeddings.token_embedding.weight)
 
     def fuse_qkv_for_inference(self) -> None:
         """Pack each distinct attention module once, after loading checkpoint weights."""
@@ -437,7 +455,7 @@ class LanguageModel(nn.Module):
             vectors = block(vectors)
         if last_token_only:
             vectors = vectors[:, -1, :]
-        return self.prediction(self.final_norm(vectors))
+        return self.logits(vectors)
 
     @torch.inference_mode()
     def prefill(self, token_ids: torch.Tensor, cache: DecodeCache) -> torch.Tensor:
@@ -469,4 +487,4 @@ class LanguageModel(nn.Module):
                 vectors = block._run_passes(vectors, states, step)
             else:
                 vectors = _apply_block(block, vectors, states, step)
-        return self.prediction(self.final_norm(vectors[:, -1, :]))
+        return self.logits(vectors[:, -1, :])

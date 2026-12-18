@@ -11,14 +11,14 @@ from shared.config import ModelConfig
 class PretrainConfig:
     """Launch settings for pretraining from the workspace root."""
 
-    data_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-wiki-qa-8k-ctx1024")
-    fineweb_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-fineweb-8k-ctx1024")
-    arxiv_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-arxiv-8k-ctx1024")
-    youtube_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-youtube-8k-ctx1024")
-    primeintellect_math_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-primeintellect-math-8k-ctx1024")
-    swallow_math_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-swallow-math-8k-ctx1024")
-    fineweb_edu_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-fineweb-edu-8k-ctx1024")
-    run_dir: Path = Path("trained-models/tool-calling/runs/waltzer-46m-gated-b4")
+    data_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-wiki-qa-32k-ctx1024")
+    fineweb_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-fineweb-32k-ctx1024")
+    arxiv_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-arxiv-32k-ctx1024")
+    youtube_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-youtube-32k-ctx1024")
+    primeintellect_math_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-primeintellect-math-32k-ctx1024")
+    swallow_math_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-swallow-math-32k-ctx1024")
+    fineweb_edu_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-fineweb-edu-32k-ctx1024")
+    run_dir: Path = Path("trained-models/tool-calling/runs/waltzer-v1.1-54m")
     init_from: Path | None = None
     sample_prompt: str = "Nottinghamshire is located in the center of"
     verify_shards: bool = False
@@ -31,7 +31,7 @@ class PretrainSettings:
     """Architecture, update schedule, evaluation, and sampling for the pretrainer."""
 
     model: ModelConfig = ModelConfig()
-    batch_size: int = 4
+    batch_size: int = 3
     seed: int = 42
     pretrain_peak_lr: float = 3e-4
     pretrain_final_lr: float = 3e-5
@@ -39,7 +39,7 @@ class PretrainSettings:
     pretrain_decay_end_tokens: int = 200_000_000
     report_interval: int = 100
     eval_interval: int = 500
-    eval_batches: int = 15
+    eval_batches: int = 20
     checkpoint_interval: int = 200
     sample_temperature: float = 0.9
 

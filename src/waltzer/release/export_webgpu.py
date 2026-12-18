@@ -46,7 +46,8 @@ def export_webgpu(checkpoint_path: Path, output: Path) -> None:
         raise ValueError("Checkpoint weights cannot be represented as finite FP16 values.")
 
     header = json.dumps({
-        "format": "waltzer-v1.1-46M-base/f16-1", "step": step, "offsets": offsets,
+        "format": "waltzer-v1.1-54M-base/f16-1", "step": step, "offsets": offsets,
+        "predictionWeight": "embeddings.token_embedding.weight",
         "sha256": sha256(weights).hexdigest(), "tokenizer": json.loads(_DEFAULT_TOKENIZER.read_bytes()),
         "characterClasses": _character_classes(),
     }, separators=(",", ":")).encode()

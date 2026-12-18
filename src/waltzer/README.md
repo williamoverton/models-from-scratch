@@ -23,7 +23,7 @@ uv sync
 The wheel is local and not checked into Git. Build it only if you don’t
 already have a copy. It targets Python 3.14 and PyTorch 2.15 (`cu132`).
 
-## Prepare waltzer-v1.1-46M-base
+## Prepare waltzer-v1.1-54M-base
 
 The public release is [williamoverton/waltzer-v1-40M-base](https://huggingface.co/williamoverton/waltzer-v1-40M-base).
 It uses the final `pretrain-latest.pt` from the main run (update 1,369,797),
@@ -31,7 +31,7 @@ exported as FP32 safetensors.
 
 Use that release's bundled code for its ungated weights. The current
 [model card](release/README.md), [layer diagram](release/architecture.svg)
-and frozen config target the gated run. Both the badge and diagram ship
+and frozen config target the 32K vocabulary and tied weights. Both the badge and diagram ship
 with the card so the images work without the project website.
 From the workspace root, stage a local bundle without exporting
 weights. This reads a complete, atomically saved checkpoint and can run
@@ -39,8 +39,8 @@ while training continues:
 
 ```sh
 uv run --locked python src/waltzer/release/prepare.py \
-  --checkpoint trained-models/tool-calling/runs/waltzer-46m-gated-b4/pretrain-best.pt \
-  --output trained-models/releases/waltzer-v1.1-46M-base-prep
+  --checkpoint trained-models/tool-calling/runs/waltzer-v1.1-54m/pretrain-best.pt \
+  --output trained-models/releases/waltzer-v1.1-54M-base-prep
 ```
 
 Once you've selected the release checkpoint, rerun with that checkpoint,
@@ -78,15 +78,16 @@ file for the WillThen `/projects/waltzer-v1.1` playground:
 
 ```sh
 uv run --locked python src/waltzer/release/export_webgpu.py \
-  trained-models/tool-calling/runs/waltzer-46m-gated-b4/pretrain-best.pt \
-  trained-models/releases/waltzer-v1.1-46M-base-preview.waltzer
+  trained-models/tool-calling/runs/waltzer-v1.1-54m/pretrain-best.pt \
+  trained-models/releases/waltzer-v1.1-54M-base-preview.waltzer
 uv run --locked python src/waltzer/release/quantize_webgpu.py \
-  trained-models/releases/waltzer-v1.1-46M-base-preview.waltzer \
-  trained-models/releases/waltzer-v1.1-46M-base-int8.waltzer
+  trained-models/releases/waltzer-v1.1-54M-base-preview.waltzer \
+  trained-models/releases/waltzer-v1.1-54M-base-int8.waltzer
 ```
 
-Put the INT8 file under WillThen's `public/projects/waltzer-v1.1/` and update
-the download URL and checkpoint number there. Use fresh output names.
+The 46M browser decoder cannot read this format. Before replacing the demo,
+update the decoder for 32,768 logits, leading-space tokenization and tied
+weights. The output projection reads the token embedding table plus `prediction.bias`.
 The browser downloads the step, tokenizer and weights, not the optimizer or
 training data. Each group of 64 weights shares one FP32 absolute maximum.
 The shader rescales the signed bytes on load and computes in FP32.
@@ -101,8 +102,8 @@ and `onnxruntime` for export and numerical verification:
 
 ```sh
 uv run --locked --with onnx --with onnxruntime python src/waltzer/release/export_onnx.py \
-  trained-models/releases/waltzer-v1.1-46M-base \
-  trained-models/releases/waltzer-v1.1-46M-base-browser --verify
+  trained-models/releases/waltzer-v1.1-54M-base \
+  trained-models/releases/waltzer-v1.1-54M-base-browser --verify
 ```
 
 The ONNX graph stores weights in FP16 and computes in FP32. It returns only
@@ -113,21 +114,13 @@ The browser still enforces the 800-token context.
 `--verify` checks ONNX prefill and incremental logits against full-prefix PyTorch.
 When refreshing a demo, replace `model.onnx` and `model.json` together.
 
-To reproduce the original ungated model's validation chart:
+To plot validation from a completed evaluation, set `STEP` to that update:
 
 ```sh
 python src/waltzer/release/plot_validation.py \
-  trained-models/tool-calling/runs/pretrain-wiki-qa-8k-2loops \
-  --through-step 1369700 > src/waltzer/release/validation-loss.svg
-chromium --headless --disable-gpu --no-first-run --window-size=1920,996 \
-  --user-data-dir="$(mktemp -d)" \
-  --screenshot="$PWD/src/waltzer/release/validation-loss.png" \
-  "file://$PWD/src/waltzer/release/validation-loss.svg"
+  trained-models/tool-calling/runs/waltzer-v1.1-54m \
+  --through-step "$STEP" > validation-loss.svg
 ```
-
-The chart reads the SQLite metrics and rotated training logs without changing
-the run. Its dataset markers are specific to the main run.
-The gated release does not include this historical chart.
 
 ## Pretrain on text
 
@@ -137,7 +130,9 @@ dependency. The Q&A reader accepts gzip JSONL shards from the linked
 [Stack Exchange dataset](https://huggingface.co/datasets/flax-sentence-embeddings/stackexchange_title_best_voted_answer_jsonl).
 The downloaded snapshot is revision `88957a0e825f49aeb2a7bfd828cb46b79010b286`.
 
-The default run uses seven frozen 1,024-token bundles in `/mnt/StorageBox/datasets`:
+### Train the vocabulary and repack the corpus
+
+The frozen inputs in `/mnt/StorageBox/datasets` are:
 `pretrain-wiki-qa-8k-ctx1024` for Wikipedia and Q&A,
 `pretrain-fineweb-8k-ctx1024` for [FineWeb `sample-10BT`](https://huggingface.co/datasets/HuggingFaceFW/fineweb/viewer/sample-10BT),
 `pretrain-fineweb-edu-8k-ctx1024` for
@@ -148,19 +143,45 @@ The default run uses seven frozen 1,024-token bundles in `/mnt/StorageBox/datase
 [PrimeIntellect Verifiable Math Problems](https://huggingface.co/datasets/PrimeIntellect/verifiable-math-problems/tree/2ad7c92aaa5efa5a4a8c74e43d57b432529f339b),
 and `pretrain-swallow-math-8k-ctx1024` for
 [SwallowMath](https://huggingface.co/datasets/tokyotech-llm/swallow-math/tree/014870710de3c5c70e75a61f7c4946185799f958)
-(about 6.68 billion packed target tokens; Llama 3.3 Community License and
-Common Crawl terms). All seven use the same 8K tokenizer. FineWeb and
+(Llama 3.3 Community License and Common Crawl terms). All seven inputs
+use the same 8K tokenizer. FineWeb and
 FineWeb-Edu are sampled separately and were not deduplicated against each
 other. The PrimeIntellect bundle uses the full snapshot, including its Orca
-Math examples. The command below only builds the Wikipedia/Q&A bundle.
+Math examples.
+
+Run these once from the workspace root if the 32K tokenizer and packs do
+not already exist. The second command requires `g++` with C++20 support.
+
+```sh
+uv run --locked python -m pretraining.train_tokenizer
+uv run --locked python -m pretraining.repack
+```
+
+The first command learns byte-pair merges from 8,000 four-row excerpts
+(32,768,000 source IDs). It spreads them across each training split in the
+same proportions as training updates. Only after saving the tokenizer does
+it measure compression on validation text. Words can absorb one preceding
+ASCII space. Each digit remains a separate chunk.
+
+The second command converts **all** frozen training and validation streams,
+not just the excerpts. It checks input hashes, removes row overlap and
+preserves document boundaries. Each `-32k-ctx1024` directory appears only
+after all its shards are written. Rerun to skip completed packs. The original
+`-8k-ctx1024` packs are unchanged.
+
+Alternatively, to rebuild only Wikipedia/Q&A from raw files into a new directory:
 
 ```sh
 uv run --with libzim==4.1.0 waltzer prepare-pretrain \
   --wikipedia /mnt/StorageBox/project-nomad/storage/zim/wikipedia_en_all_maxi_2026-02.zim \
   --qa /mnt/StorageBox/datasets/stackexchange-title-best-voted-answer \
-  --tokenizer trained-models/tokenizers/simple-wikipedia-comparison/8192.json \
-  --output-dir /mnt/StorageBox/datasets/pretrain-wiki-qa-8k-ctx1024
+  --tokenizer trained-models/tokenizers/waltzer-v1.1-32k.json \
+  --output-dir /mnt/StorageBox/datasets/pretrain-wiki-qa-32k-ctx1024
+```
 
+### Launch pretraining
+
+```sh
 uv run --locked waltzer pretrain
 ```
 
@@ -170,12 +191,11 @@ Run from the workspace root. `PretrainConfig` in
 `primeintellect_math_dir`, and `swallow_math_dir`),
 the run directory, and launch behavior.
 `pretrain` takes no training arguments.
-Waltzer v1.1 uses four 800-token sequences per update. It starts
-from scratch in `trained-models/tool-calling/runs/waltzer-46m-gated-b4`
-and resumes there. To resume the earlier three-sequence run instead, set
-`run_dir` back to `trained-models/tool-calling/runs/waltzer-46m-gated`,
-`batch_size` to 3 and `eval_batches` to 20. Never change the batch size
-in place: it determines which training rows come next.
+Waltzer v1.1 uses three 800-token sequences per update. It starts from
+scratch in `trained-models/tool-calling/runs/waltzer-v1.1-54m` and resumes
+there. Do not initialize from the old 46M checkpoints: their token IDs and
+output weights are incompatible. Keep the batch size fixed within a run
+because it determines which training rows come next.
 
 Pretraining enables expandable CUDA memory segments by default. Set
 `PYTORCH_ALLOC_CONF` or `PYTORCH_CUDA_ALLOC_CONF` to override the allocator.
@@ -186,10 +206,10 @@ remain outside the CUDA Graph.
 
 `PretrainSettings.model` selects the architecture for pretraining. Its
 `ModelConfig.context_length` sets the model's input limit. The default bundle
-stores 1,024-token windows (1,025 IDs for shifted inputs and targets). Set the
-model context lower to reuse the same
-bundle as complete, non-overlapping windows. A 1,024-token row supplies one
-window at 800 (the last 224 targets are unused), two at 512, or four at 256.
+stores 1,024 targets per row (1,025 IDs for shifted inputs and targets).
+The current model uses the first 800 targets and skips the remaining 224.
+A future 1,024-token model can use the whole row without repacking. Smaller
+contexts use complete, non-overlapping windows, such as two at 512 or four at 256.
 To train with a context longer than the stored windows, select or prepare a
 wider bundle.
 
@@ -219,7 +239,7 @@ same-size shard changes aren't detected at startup.
 
 Open **Training Progress** to see total tokens and training tokens/s over
 active time. The tab appears after the first token report. Counts include
-3,200 nominal targets per completed update, not unique tokens. The clock
+2,400 nominal targets per completed update, not unique tokens. The clock
 updates with each report and excludes time stopped. Older reports without
 timestamps use estimated durations.
 
@@ -268,7 +288,7 @@ warms up over 4M target tokens to `3e-4`, then decays to `3e-5` at
 `PretrainSettings.pretrain_decay_end_tokens` (200M by default) and stays there. Only
 completed updates advance the schedule. Progress reports appear every 100
 updates and checkpoints every 200. Validation runs after the first update
-and every 500 updates, using 15 batches per source (60 windows). A new best
+and every 500 updates, using 20 batches per source (60 windows). A new best
 validation score also saves a checkpoint. Stopping saves the latest completed update.
 
 Each training loss point averages the successful updates since the previous
@@ -344,7 +364,7 @@ Set up the repository environment using the [development guide](../../DEVELOMENT
 Run these commands from the workspace root:
 
 ```sh
-uv run --locked waltzer prepare-data --output-dir datasets/tool-calling-bundle-v3
+uv run --locked waltzer prepare-data --output-dir datasets/tool-calling-bundle-v3-32k
 ```
 
 Preparation uses seed 42 by default and refuses an existing output path.
@@ -392,7 +412,7 @@ on a lookup, pass the returned value rather than revealing it in the prompt.
 Keep near-duplicates out of the held-out validation split.
 
 Preparation accepts `--base-dir`; training reads `base_dir` from its launch
-config. Both default to `trained-models/releases/waltzer-v1.1-46M-base`. Use a
+config. Both default to `trained-models/releases/waltzer-v1.1-54M-base`. Use a
 bundle with FP32 weights. The base context determines the row limit: an 800-token model
 accepts up to 801 stored IDs, since the last ID is only a target. Overlength
 interactions are rejected, not truncated. Use `--seed N` to vary the corpus.
@@ -407,7 +427,7 @@ used for pretraining. This does not rebuild the tool bundle.
 ```sh
 uv run --locked waltzer prepare-qa \
   --qa /mnt/StorageBox/datasets/stackexchange-title-best-voted-answer \
-  --output-dir /mnt/StorageBox/datasets/waltzer-stack-exchange-full
+  --output-dir /mnt/StorageBox/datasets/waltzer-stack-exchange-full-32k
 ```
 
 Waltzer sees each question as a user message and the answer as an assistant
@@ -426,7 +446,7 @@ uv run --locked waltzer train
 
 Edit [`ToolConfig`](src/tool_calling/config.py) to change the launch settings.
 By default it uses the v3 tool bundle and the full Stack Exchange supplement
-and writes to `trained-models/waltzer-with-full-qa`. For a tool-only run, set
+and writes to `trained-models/waltzer-v1.1-54m-with-full-qa`. For a tool-only run, set
 `qa_dir = None` and choose a different `run_dir`. Set `headless = True` to
 start immediately without the dashboard; SIGINT or SIGTERM saves and stops.
 
@@ -505,6 +525,8 @@ architecture from the selected base release. The default block order is:
 
 The model uses a 512-dimensional hidden state, eight attention heads of 64
 dimensions each, and a 1,024-dimensional SwiGLU intermediate layer.
+The 32,768 × 512 token embedding also scores next-token candidates. Each
+token has its own output bias. The model has 54,085,165 trainable parameters.
 
 The first pass takes the input stack's output directly. A learned sigmoid gate
 blends that input with the first pass's output for each token before LayerNorm.

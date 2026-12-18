@@ -99,14 +99,14 @@ def repack(root: Path, destination: Path, converter: Converter, pool: ThreadPool
         for source, splits in manifest['sources'].items():
             for split in ('validation', 'train'):
                 blocks = segments(root, splits[split], manifest['end_of_document_id'])
-                with closing(_WindowWriter(staging, f'{source}-{split}', 801, None)) as writer:
+                with closing(_WindowWriter(staging, f'{source}-{split}', manifest['context_length'] + 1, None)) as writer:
                     for encoded in pool.map(converter, blocks, buffersize=workers * 3):
                         writer.append(encoded)
                 if not writer.total:
                     raise ValueError(f'Empty split: {source} {split}')
                 splits[split] = writer.shards
                 print(f'{source} {split}: {writer.total:,} windows', flush=True)
-        manifest.update(context_length=800, tokenizer_sha256=token_hash, end_of_document_id=eod,
+        manifest.update(tokenizer_sha256=token_hash, end_of_document_id=eod,
                         repacked_from=source_hash, window_limits={'train': None, 'validation': None})
         (staging / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
         staging.rename(destination)
@@ -123,7 +123,7 @@ def main() -> None:
     workers = max(1, (os.process_cpu_count() or 1) - 2)
     with ThreadPoolExecutor(workers) as pool:
         for root in dict.fromkeys(map(original_pack, SOURCES)):
-            destination = root.with_name(root.name.replace('8k-ctx1024', '32k-ctx800'))
+            destination = root.with_name(root.name.replace('-8k-', '-32k-'))
             repack(root, destination, converter, pool, workers, tokenizer,
                    new.control_token_ids['<END_OF_DOCUMENT>'], old_hash)
 

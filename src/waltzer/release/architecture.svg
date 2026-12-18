@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488 904" width="488" height="904" fill="none" font-family="monospace" font-size="14" text-anchor="middle" role="img" aria-labelledby="title desc">
-  <title id="title">waltzer-v1.1-46M-base: 14 blocks, 22 block applications</title>
+  <title id="title">waltzer-v1.1-54M-base: 14 blocks, 22 block applications</title>
   <desc id="desc">Blocks 1 to 3 feed the eight-block core. A per-token gate blends the saved core input with the result of pass one. LayerNorm sends this blend through blocks 4 to 11 again, with separate residual gates. Blocks 12 to 14 then lead to next-token scores.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">

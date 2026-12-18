@@ -172,7 +172,7 @@ class _CachedModel(nn.Module):
                     else:
                         mixed = mixer(normalized)
                     vectors = block.finish_block(vectors, normalized, mixed, pass_index)
-        logits = self.model.prediction(self.model.final_norm(vectors[:, -1, :]))
+        logits = self.model.logits(vectors[:, -1, :])
         return logits, *present
 
 

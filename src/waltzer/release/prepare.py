@@ -18,7 +18,7 @@ from shared.model import LanguageModel
 
 _RELEASE = Path(__file__).resolve().parent
 _ROOT = _RELEASE.parents[2]
-_DEFAULT_TOKENIZER = _ROOT / "trained-models/tokenizers/simple-wikipedia-comparison/8192.json"
+_DEFAULT_TOKENIZER = _ROOT / "trained-models/tokenizers/waltzer-v1.1-32k.json"
 _CHECKPOINT_FORMAT = "llm-from-scratch/tool-calling-pretrain"
 _MODEL_SOURCE = _RELEASE.parent / "src/shared"
 _TOKENIZER_SOURCE = _ROOT / "libs/model-tokenizer/src/model_tokenizer"
@@ -164,7 +164,7 @@ def _prepare(checkpoint_path: Path, tokenizer: Path, output: Path, *, include_we
             ("waltzer", "Waltzer model and inference settings.", _MODEL_SOURCE,
              ("model", "config", "precision", "decoding", "decode_residual")),
             ("model_tokenizer", "Waltzer's bundled byte-level BPE tokenizer.", _TOKENIZER_SOURCE,
-             ("tokenizer", "storage", "pairs", "pretokenization")),
+             ("tokenizer", "storage", "encoding", "pretokenization")),
         ):
             package = staging / directory
             package.mkdir()

@@ -16,8 +16,8 @@ def quantize_webgpu(source: Path, output: Path) -> None:
     """Pack signed bytes followed by one FP32 absolute maximum per 64 weights."""
     with source.open("rb") as stream:
         header = json.loads(stream.read(int.from_bytes(stream.read(4), "little")))
-        if header["format"] != "waltzer-v1.1-46M-base/f16-1":
-            raise ValueError("Expected a Waltzer v1.1 FP16 browser snapshot.")
+        if header["format"] != "waltzer-v1.1-54M-base/f16-1":
+            raise ValueError("Expected a Waltzer v1.1 54M FP16 browser snapshot.")
         weights = np.fromfile(stream, dtype="<f2")
     if sha256(weights).hexdigest() != header["sha256"]:
         raise ValueError("FP16 weight checksum failed.")
@@ -46,7 +46,7 @@ def quantize_webgpu(source: Path, output: Path) -> None:
 
     digest = sha256(packed)
     digest.update(scales)
-    header.update(format="waltzer-v1.1-46M-base/int8-g64-1", sha256=digest.hexdigest())
+    header.update(format="waltzer-v1.1-54M-base/int8-g64-1", sha256=digest.hexdigest())
     metadata = json.dumps(header, separators=(",", ":")).encode()
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as directory:
