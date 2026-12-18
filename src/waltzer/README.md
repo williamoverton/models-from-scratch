@@ -82,7 +82,8 @@ uv run --locked python src/waltzer/release/export_webgpu.py \
 Choose the file in the playground on localhost or HTTPS. Use a fresh
 output name for each snapshot. The export includes the checkpoint step,
 tokenizer and packed FP16 parameters, not the optimizer or training data.
-The native WebGPU decoder requires `shader-f16`. Compare warm greedy runs
+The WebGPU decoder reads FP16 directly with `shader-f16` or unpacks the
+same file using standard WebGPU operations. Compare warm greedy runs
 with the same prompt and budget. Sampling transfers logits to the browser
 for every token, so its timings are separate.
 
