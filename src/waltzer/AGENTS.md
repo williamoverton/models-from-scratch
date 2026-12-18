@@ -38,6 +38,7 @@
 - Share `GraphDecode` between previews and standalone generation. Keep attention and convolution histories per sequence and per block application. Packed projections can be shared across passes, never across training updates. Preserve per-head parameter names and optimizer order when packing QKV.
 - Apply per-head QK RMSNorm before interleaved RoPE. Use absolute positions even after a cache wraps. Keep first-pass global K/V differentiable and scoped to one loop invocation; later passes query it and their own 128-token causal history separately. Mirror this in ONNX.
 - Collect loop telemetry on fixed validation batches only. Remove hooks before returning to training or generation; never synchronize per layer or retain states across batches.
+- Keep `pretraining.trial` separate from normal training. Only explicit research stages have an update limit. Preserve original run directories, match evaluation rows across variants and record comparative evidence in `../../EXPERIMENTS_LOG.md`. Do not use the confirmation split for selection.
 - Keep the fused Triton residual limited to single-token CUDA decoding. Capture sampling with the sequence's own generator and check termination and numerical errors in token order when reading batches.
 - Keep repetition history on the GPU and scoped to the generated continuation. Exempt whitespace-only tokens and control IDs, and adjust logits before top-k selection.
 - Keep the README current with launch, preparation, and recovery commands. Follow the root policy on explicit test and smoke-run authorization.

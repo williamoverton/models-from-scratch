@@ -1,0 +1,156 @@
+"""Run one isolated Waltzer architecture trial or score a saved checkpoint on CUDA."""
+
+import argparse
+from dataclasses import asdict, replace
+import json
+import os
+from pathlib import Path
+import socket
+from threading import Event
+from time import perf_counter
+
+import torch
+
+from shared.config import Loop, ModelConfig
+from shared.headless import run_headless
+from shared.model import LanguageModel
+from shared.precision import autocast
+
+from .coherence import evaluate
+from .config import PretrainConfig, PretrainSettings
+from .context_quality import context_quality
+from .pretrain_checkpoint import LATEST
+from .pretrain_packs import inspect_bundle
+from .pretraining import run_pretraining
+
+
+ROOT = Path('trained-models/waltzer-rd-20261218')
+_BASE = ModelConfig()
+_CORE = _BASE.block_schedule[3]
+
+
+def _core(blocks, passes=2) -> ModelConfig:
+    """Change only the repeated stack, retaining both outer stacks."""
+    schedule = _BASE.block_schedule
+    return replace(_BASE, block_schedule=(*schedule[:3], Loop(blocks, passes), *schedule[4:]))
+
+
+# Preserve the two global reads while changing the ratio of local attention to convolution.
+MODELS = {
+    'control': _BASE,
+    'three': _core(_CORE.blocks, 3),
+    'more-conv': _core(('convolution', 'convolution', 'convolution', 'global') * 2),
+    'less-conv': _core((('local', 64), ('local', 64), 'convolution', 'global',
+                        ('local', 128), ('local', 128), 'convolution', 'global')),
+    'wide': replace(_BASE, embedding_dim=640, num_heads=10, feed_forward_dim=1280,
+                    block_schedule=('global', 'convolution', Loop(('convolution', 'global') * 2, 2),
+                                    'convolution', 'global')),
+}
+
+
+def _paths() -> dict:
+    """Reuse the real packs, never the production training directory."""
+    return {k: v for k, v in asdict(PretrainConfig()).items() if k.endswith('_dir') and k != 'run_dir'}
+
+
+def _notify(message: str) -> None:
+    """Feed the watchdog on completed updates, not from an independent heartbeat."""
+    address = os.getenv('NOTIFY_SOCKET')
+    if address:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
+            channel.sendto(message.encode(), address.replace('@', '\0', 1))
+
+
+def train(name: str, seed: int, batch: int, until: int) -> int:
+    """Stop cooperatively at an explicitly requested validation boundary; keep all resume state."""
+    settings = PretrainSettings(model=MODELS[name], seed=seed, batch_size=batch, eval_batches=60 // batch)
+    if until <= 0 or until % settings.eval_interval:
+        raise ValueError('Choose a positive multiple of the validation interval.')
+    directory = ROOT / f'{name}-s{seed}-b{batch}'
+    with torch.device('meta'):
+        count = sum(p.numel() for p in LanguageModel(32768, settings.model).parameters())
+    if count >= 60_000_000 or not any(isinstance(x, Loop) and x.passes >= 2 for x in settings.model.block_schedule):
+        raise ValueError('Trials must loop and use fewer than 60M parameters.')
+    path = directory / LATEST
+    if path.exists():
+        saved = torch.load(path, map_location='meta', weights_only=True, mmap=True)
+        prior = saved['metadata']['settings']
+        if any(prior[key] != value for key, value in asdict(settings.model).items()):
+            raise ValueError('Trial architecture changed; use a separate directory.')
+        if saved['progress']['validated_step'] >= until:
+            print(f'{directory} already validated through {until}', flush=True)
+            return 0
+
+    def worker(report, stop_event, *, log):
+        """Use the normal training worker and SQLite reporting, with an explicit research limit."""
+        def record(point):
+            report(point)
+            metrics = getattr(point, 'metrics', {})
+            if 'loss' in metrics:
+                _notify(f'WATCHDOG=1\nSTATUS={name} {point.step}/{until} loss={metrics["loss"]:.4f} '
+                        f'tokens/s={metrics["tokens/s"]:.0f} skips={metrics["overflow skips"]}')
+            if point.step >= until and 'validation loss' in metrics:
+                stop_event.set()
+
+        run_pretraining(record, stop_event, **_paths(), config=settings, run_dir=directory, log=log,
+                        sample_prompt=lambda: PretrainConfig().sample_prompt, step_delay=lambda: 0.0)
+
+    return run_headless(worker, directory / 'training.log', history_path=directory / 'pretrain-metrics.sqlite3')
+
+
+@torch.inference_mode()
+def score(path: Path, final: bool) -> None:
+    """Evaluate a frozen snapshot, retaining individual paired measurements and samples."""
+    start = perf_counter()
+    checkpoint = torch.load(path, map_location='cpu', weights_only=True, mmap=True)
+    meta = checkpoint['metadata']
+    config = ModelConfig.from_mapping({k: meta['settings'][k] for k in asdict(_BASE)})
+    step = checkpoint['step'] if checkpoint['kind'] == 'best' else checkpoint['progress']['step']
+    split = 'final' if final else 'periodic'
+    output = path.parent / f'{split}-{step}.json'
+    if output.exists():
+        raise FileExistsError(output)
+    stop = Event()
+    bundle = inspect_bundle(**_paths(), stop_event=stop, context_length=config.context_length)
+    if (meta['manifest_sha256'], meta['tokenizer_sha256']) != (bundle.manifest_sha256, bundle.tokenizer_sha256):
+        raise ValueError('Evaluation needs the identical datasets and tokenizer.')
+    splits = bundle.open_training(stop, verify_shards=False)
+    with torch.device('meta'):
+        model = LanguageModel(meta['vocab_size'], config)
+    model.load_state_dict(checkpoint['model'], assign=True)
+    model.cuda().eval()
+    with autocast():
+        quality = context_quality(model, splits.validation, bundle.tokenizer.control_token_ids['<END_OF_DOCUMENT>'], final=final)
+    with autocast():
+        result = evaluate(model, bundle.tokenizer, final=final)
+    result['passages'] = quality.pop('passages')
+    result['summary'].update(quality)
+    result.update(step=step, checkpoint=str(path), settings=meta['settings'], manifest=meta['manifest_sha256'],
+                  tokenizer=meta['tokenizer_sha256'], seconds=perf_counter()-start)
+    content = json.dumps(result, indent=2, allow_nan=False, ensure_ascii=False)
+    with output.open('x', encoding='utf-8') as stream:
+        stream.write(content + '\n')
+    print(output, result['summary'], f"{result['seconds']:.1f}s", flush=True)
+
+
+def main() -> None:
+    """Select an explicit research stage, independent of the open-ended CLI."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_subparsers(dest='action', required=True)
+    fit = actions.add_parser('train')
+    fit.add_argument('name', choices=MODELS)
+    fit.add_argument('--until-step', type=int, required=True)
+    fit.add_argument('--seed', type=int, choices=(42, 73), default=42)
+    fit.add_argument('--batch', type=int, choices=(2, 3), default=3)
+    test = actions.add_parser('score')
+    test.add_argument('checkpoint', type=Path)
+    test.add_argument('--final', action='store_true')
+    args = parser.parse_args()
+    if args.action == 'score':
+        score(args.checkpoint, args.final)
+    else:
+        raise SystemExit(train(args.name, args.seed, args.batch, args.until_step))
+
+
+if __name__ == '__main__':
+    main()

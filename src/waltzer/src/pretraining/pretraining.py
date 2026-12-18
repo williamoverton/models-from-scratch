@@ -356,7 +356,8 @@ def run_pretraining(report: ProgressCallback, stop_event: Event, *, data_dir: Pa
                     fineweb_edu_dir: Path, run_dir: Path, log: Logger,
                     sample_prompt: Callable[[], str], step_delay: Callable[[], float],
                     verify_shards: bool = False, init_from: Path | None = None,
-                    generation_request: Event | None = None) -> None:
+                    generation_request: Event | None = None,
+                    config: PretrainSettings = PretrainSettings()) -> None:
     """Run resumable CUDA Graph FP16/fused AdamW pretraining until stopped."""
     initial_delay = step_delay()
     if not isfinite(initial_delay) or initial_delay < 0:
@@ -370,7 +371,6 @@ def run_pretraining(report: ProgressCallback, stop_event: Event, *, data_dir: Pa
         log.info("Opening pretraining data: %s, %s, %s, %s, %s, %s and %s (full shard verification %s)",
                  data_dir, fineweb_dir, arxiv_dir, youtube_dir, primeintellect_math_dir, swallow_math_dir,
                  fineweb_edu_dir, "on" if verify_shards else "off")
-        config = PretrainSettings()
         bundle = inspect_bundle(data_dir, fineweb_dir, arxiv_dir, youtube_dir, primeintellect_math_dir,
                                 swallow_math_dir, fineweb_edu_dir, stop_event,
                                 context_length=config.model.context_length)

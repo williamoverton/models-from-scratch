@@ -1,0 +1,62 @@
+"""Measure whether the real document prefix helps predict an unseen continuation."""
+
+from statistics import fmean
+
+import numpy as np
+import torch
+from torch.nn import functional as F
+
+from .pretrain_mix import SOURCES
+
+
+def _excerpts(split, source_index: int, eod: int, final: bool) -> np.ndarray:
+    """Reserve disjoint rows for development and confirmation, outside routine validation."""
+    # Mirror the fixed 60 validation windows; reserve the replication seed too.
+    reserved = set()
+    for seed in (42, 73):
+        rng = np.random.default_rng([seed, source_index, 0, 1])
+        reserved.update(rng.choice(len(split), 60, replace=False))
+    rng = np.random.default_rng([6104, source_index])
+    excerpts = []
+    for row in rng.permutation(len(split)):
+        if row in reserved:
+            continue
+        shard = int(split.ends.searchsorted(row, side='right'))
+        start = split.ends[shard - 1] if shard else 0
+        ids = split.shards[shard][row - start, :800]
+        # Find a continuous 256-token span without crossing a document break.
+        cuts = np.r_[-1, np.flatnonzero(ids == eod), len(ids)]
+        gaps = np.diff(cuts) - 1
+        if gaps.max() >= 256:
+            index = int(gaps.argmax())
+            first = cuts[index] + 1 + rng.integers(gaps[index] - 255)
+            excerpts.append(ids[first:first + 256])
+        if len(excerpts) == 128:
+            return np.stack(excerpts[64:] if final else excerpts[:64])
+    raise ValueError(f'Insufficient held-out passages for {SOURCES[source_index]}')
+
+
+@torch.inference_mode()
+def context_quality(model, validation, eod: int, *, final: bool = False) -> dict:
+    """Score identical suffixes after real and unrelated same-source prefixes.
+
+    Preserve the 32 tokens immediately before each scored span in both conditions,
+    so a broken sentence at the splice does not count directly toward the effect.
+    """
+    device = model.embeddings.token_embedding.weight.device
+    scores = {}
+    for index, source in enumerate(SOURCES):
+        passages = _excerpts(validation[source], index, eod, final)
+        ids = torch.as_tensor(passages, device=device, dtype=torch.long)
+        swapped = torch.cat((ids[:, :160].roll(1, 0), ids[:, 160:]), dim=1)
+        rows = []
+        for batch in torch.cat((ids, swapped)).split(4):
+            logits = model(batch[:, :-1])[:, 191:].float()
+            losses = F.cross_entropy(logits.flatten(0, 1), batch[:, 192:].flatten(), reduction='none')
+            rows.append(losses.view(len(batch), 64).mean(dim=1))
+        real, foil = torch.cat(rows).view(2, -1).tolist()
+        scores[source] = {'real': real, 'shuffled': foil}
+    true = [x for values in scores.values() for x in values['real']]
+    delta = [y - x for values in scores.values() for x, y in zip(values['real'], values['shuffled'], strict=True)]
+    return {'suffix_nll': fmean(true), 'prefix_gain': fmean(delta),
+            'prefix_win_rate': fmean(d > 0 for d in delta), 'passages': scores}

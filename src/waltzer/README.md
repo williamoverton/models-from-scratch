@@ -248,6 +248,24 @@ timestamps use estimated durations.
 The 100M, 500M, 1B and 5B estimates use recent progress including validation
 and checkpoint time. They are not stop conditions.
 
+### Compare architectures
+
+The [experiment log](../../EXPERIMENTS_LOG.md) describes the hypotheses,
+controls and results. These commands use the same GPU as pretraining, so stop
+the regular trainer first. Only research trials require an explicit stopping
+point. Pick a multiple of 500; use a larger target to resume the same trial.
+
+```sh
+PYTORCH_ALLOC_CONF=expandable_segments:True uv run --locked python -m pretraining.trial train three --until-step 12000
+uv run --locked python -m pretraining.trial score trained-models/waltzer-rd-20261218/three-s42-b3/pretrain-latest.pt
+```
+
+`control`, `three`, `wide`, `more-conv` and `less-conv` start from scratch in
+separate directories. `--seed 73` selects a second run. `--batch 2` reduces
+memory and changes the data cursor. Compare like batches. `score` writes
+per-example measurements and text beside the checkpoint; reserve `--final`
+for confirmation on unused prompts and passages.
+
 ### Inspect loop behaviour
 
 At each validation, the trainer uses the first fixed batch from each source

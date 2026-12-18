@@ -31,4 +31,5 @@ uv run doggie-diffusion
 - [Training dashboard](libs/model-training/README.md): terminal training controls, loss, and previews of generated images or text.
 - [Tokenizer](libs/model-tokenizer/README.md): train a vocabulary and inspect how text maps to token IDs.
 - [Console experiments](scripts/): smaller scripts for isolating pieces of a training run.
+- [Waltzer experiment log](EXPERIMENTS_LOG.md): architecture trials, matched evaluations, and what we learned on one GPU.
 - [Design log](design-log/): decisions and tradeoffs behind the models and training runs.
