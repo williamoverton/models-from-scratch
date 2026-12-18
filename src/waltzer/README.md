@@ -77,15 +77,17 @@ file for the WillThen `/projects/waltzer-v1.1` playground:
 uv run --locked python src/waltzer/release/export_webgpu.py \
   trained-models/tool-calling/runs/waltzer-46m-gated-b4/pretrain-best.pt \
   trained-models/releases/waltzer-v1.1-46M-base-preview.waltzer
+uv run --locked python src/waltzer/release/quantize_webgpu.py \
+  trained-models/releases/waltzer-v1.1-46M-base-preview.waltzer \
+  trained-models/releases/waltzer-v1.1-46M-base-int8.waltzer
 ```
 
-The playground downloads its bundled snapshot on first use. To replace it,
-put the export under WillThen's `public/projects/waltzer-v1.1/` and update
-the download URL and checkpoint number there. Use a fresh output name
-for each snapshot. The export includes the checkpoint step,
-tokenizer and packed FP16 parameters, not the optimizer or training data.
-The WebGPU decoder reads FP16 directly with `shader-f16` or unpacks the
-same file using standard WebGPU operations. Compare warm runs with the
+Put the INT8 file under WillThen's `public/projects/waltzer-v1.1/` and update
+the download URL and checkpoint number there. Use fresh output names.
+The browser downloads the step, tokenizer and weights, not the optimizer or
+training data. Each group of 64 weights shares one FP32 absolute maximum.
+The shader rescales the signed bytes on load and computes in FP32.
+Quantization is lossy and does not change the checkpoint. Compare warm runs with the
 same prompt and budget. The GPU samples up to eight tokens per readback.
 
 ### Portable ONNX export
