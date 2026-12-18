@@ -64,9 +64,12 @@ use FP16 autocast. Sampling uses FP32 for every format.
 
 The generator and training previews process the prompt once. Each subsequent
 token reuses attention and convolution history, separate for each loop pass.
-The first incremental token warms up the CUDA stream; the next captures the
-single-token forward pass for replay. Sampling and streaming stay outside the
-graph. Reported generation speed includes warm-up and capture.
+The first token streams immediately after prompt processing. The first
+incremental step warms up the CUDA stream, then a CUDA Graph replays the
+forward pass and sampling together. The CPU reads up to eight IDs at a time
+and discards anything after a stop token. A Triton kernel combines branch
+RMSNorm, sigmoid gating and residual addition for single-token decoding.
+Reported speed includes warm-up and capture.
 
 ### Try v1.1 with WebGPU during training
 

@@ -314,19 +314,28 @@ class TransformerBlock(nn.Module):
             mixed = self.mixer(normalized)
         else:
             mixed = self.mixer(normalized, state=state, step=step)
-        return self.finish_block(vectors, normalized, mixed, pass_index)
+        return self.finish_block(vectors, normalized, mixed, pass_index, decoding=step is not None)
 
     def finish_block(self, vectors: torch.Tensor, normalized: torch.Tensor, mixed: torch.Tensor,
-                     pass_index: int) -> torch.Tensor:
+                     pass_index: int, *, decoding: bool = False) -> torch.Tensor:
         """Gate after normalization so small writes stay small, including in cached decoding."""
-        update = self.post_mixer_norm(mixed.to(vectors.dtype))
-        gate = self.mixer_gates[pass_index](normalized).to(vectors.dtype).sigmoid()
-        vectors = torch.addcmul(vectors, gate, update)
+        gate = self.mixer_gates[pass_index](normalized)
+        vectors = _residual_update(vectors, mixed, self.post_mixer_norm, gate, decoding)
         normalized = self.feed_forward_norm(vectors)
         features = self.feed_forward(normalized)
-        update = self.post_feed_forward_norm(features.to(vectors.dtype))
-        gate = self.ffn_gates[pass_index](normalized).to(vectors.dtype).sigmoid()
-        return torch.addcmul(vectors, gate, update)
+        gate = self.ffn_gates[pass_index](normalized)
+        return _residual_update(vectors, features, self.post_feed_forward_norm, gate, decoding)
+
+
+def _residual_update(vectors: torch.Tensor, branch: torch.Tensor, norm: nn.RMSNorm,
+                     gate: torch.Tensor, decoding: bool) -> torch.Tensor:
+    """Use a single kernel only for the fixed one-token inference shape."""
+    if decoding:
+        from .decode_residual import decode_residual
+
+        return decode_residual(vectors, branch, norm, gate)
+    update = norm(branch.to(vectors.dtype))
+    return torch.addcmul(vectors, gate.to(vectors.dtype).sigmoid(), update)
 
 
 class L2NormBlock(nn.Module):

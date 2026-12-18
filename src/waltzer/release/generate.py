@@ -14,7 +14,7 @@ from quantization import INT8_FORMAT, prepare_int8_model
 from safetensors import safe_open
 import torch
 from waltzer.config import ModelConfig
-from waltzer.decoding import GraphDecode, sample_next_token
+from waltzer.decoding import GraphDecode
 from waltzer.model import LanguageModel
 
 
@@ -26,16 +26,13 @@ def _sample_tokens(model: LanguageModel, prefix: list[int], budget: int, eod: in
     if budget <= 0:
         return
     ids = torch.tensor([prefix], dtype=torch.long, device=device)
-    decode = GraphDecode(model, ids, fp16=fp16)
     rng = torch.Generator(device=device)
     if seed is None:
         rng.seed()
     else:
         rng.manual_seed(seed)
-    for index in range(budget):
-        if index:
-            decode.advance()
-        token_id = sample_next_token(decode.logits, temperature, rng, out=decode.token)
+    decode = GraphDecode(model, ids, fp16=fp16, temperature=temperature, generator=rng)
+    for token_id in decode.tokens(budget, {eod}):
         if token_id == eod:
             break
         yield token_id

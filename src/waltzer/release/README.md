@@ -71,7 +71,7 @@ newlines. For example: `python generate.py --max-new-tokens 128 < prompt.txt`.
 Sampling defaults to temperature 0.8, top-k 50 and top-p 0.92. Pass `--seed 42` to repeat the same sampling sequence.
 The final stderr line reports generated tokens per second, including text streaming but excluding model loading and prompt tokenization.
 
-The generator processes the prompt once and caches attention and convolution history separately for each pass. It then uses CUDA Graph replay to decode one token at a time. Generation timing includes graph setup.
+The generator processes the prompt once and caches attention and convolution history separately for each pass. It streams the first token immediately, then returns up to eight tokens at a time. CUDA Graph replay includes sampling. Single-token residual updates use Triton, installed with Linux CUDA PyTorch. Generation timing includes graph setup.
 
 ## Pretraining
 

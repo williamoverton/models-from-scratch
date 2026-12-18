@@ -162,7 +162,7 @@ def _prepare(checkpoint_path: Path, tokenizer: Path, output: Path, *, include_we
         _validate_checkpoint(checkpoint, release)
         for directory, description, source, modules in (
             ("waltzer", "Waltzer model and inference settings.", _MODEL_SOURCE,
-             ("model", "config", "precision", "decoding")),
+             ("model", "config", "precision", "decoding", "decode_residual")),
             ("model_tokenizer", "Waltzer's bundled byte-level BPE tokenizer.", _TOKENIZER_SOURCE,
              ("tokenizer", "storage", "pairs", "pretokenization")),
         ):

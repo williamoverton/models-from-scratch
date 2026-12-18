@@ -5,7 +5,7 @@ from threading import Event
 import torch
 
 from .config import ModelConfig
-from .decoding import GraphDecode, sample_next_token
+from .decoding import GraphDecode
 
 SAMPLE_INTERVAL = 500
 _SAMPLE_SEED = 42
@@ -24,25 +24,16 @@ def sample_tokens(model, prefix: list[int], terminators: set[int], config: Model
     if stop_event.is_set():
         return None
     ids = torch.tensor([prefix], dtype=torch.long, device=device)
-    decode = GraphDecode(model, ids, fp16=False)
     generator = torch.Generator(device=device)
     if fresh:
         generator.seed()
     else:
         generator.manual_seed(_SAMPLE_SEED)
+    decode = GraphDecode(model, ids, fp16=False, temperature=temperature, generator=generator,
+                         forbidden_token=forbidden_token)
     generated = []
-    for index in range(budget):
+    for token_id in decode.tokens(budget, terminators):
         if stop_event.is_set():
             return None
-        if index:
-            decode.advance()
-        logits = decode.logits
-        if not torch.isfinite(logits).all().item():
-            raise FloatingPointError("Non-finite logits while generating the fixed examples.")
-        if forbidden_token is not None:
-            logits[..., forbidden_token] = -torch.inf
-        token_id = sample_next_token(logits, temperature, generator, out=decode.token)
         generated.append(token_id)
-        if token_id in terminators:
-            break
     return generated
