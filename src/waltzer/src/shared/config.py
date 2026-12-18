@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, Self
 
 
-type BlockSpec = Literal["convolution", "global", "l2-norm"] | tuple[Literal["local"], int]
+type BlockSpec = Literal["convolution", "global", "l2-norm", "slots"] | tuple[Literal["local"], int]
 
 
 @dataclass(frozen=True)

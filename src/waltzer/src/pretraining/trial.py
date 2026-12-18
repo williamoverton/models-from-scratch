@@ -13,12 +13,12 @@ import torch
 
 from shared.config import Loop, ModelConfig
 from shared.headless import run_headless
-from shared.model import LanguageModel
 from shared.precision import autocast
 
 from .coherence import evaluate
 from .config import PretrainConfig, PretrainSettings
 from .context_quality import context_quality
+from .draft import DraftConfig, build_model
 from .pretrain_checkpoint import LATEST
 from .pretrain_packs import inspect_bundle
 from .pretraining import run_pretraining
@@ -39,6 +39,8 @@ def _core(blocks, passes=2) -> ModelConfig:
 MODELS = {
     'control': _BASE,
     'three': _core(_CORE.blocks, 3),
+    'memory': _core((*_CORE.blocks[:4], 'slots', *_CORE.blocks[4:])),
+    'mtp': DraftConfig(),
     'more-conv': _core(('convolution', 'convolution', 'convolution', 'global') * 2),
     'less-conv': _core((('local', 64), ('local', 64), 'convolution', 'global',
                         ('local', 128), ('local', 128), 'convolution', 'global')),
@@ -68,7 +70,7 @@ def train(name: str, seed: int, batch: int, until: int) -> int:
         raise ValueError('Choose a positive multiple of the validation interval.')
     directory = ROOT / f'{name}-s{seed}-b{batch}'
     with torch.device('meta'):
-        count = sum(p.numel() for p in LanguageModel(32768, settings.model).parameters())
+        count = sum(p.numel() for p in build_model(32768, settings.model).parameters())
     if count >= 60_000_000 or not any(isinstance(x, Loop) and x.passes >= 2 for x in settings.model.block_schedule):
         raise ValueError('Trials must loop and use fewer than 60M parameters.')
     path = directory / LATEST
@@ -77,7 +79,9 @@ def train(name: str, seed: int, batch: int, until: int) -> int:
         prior = saved['metadata']['settings']
         if any(prior[key] != value for key, value in asdict(settings.model).items()):
             raise ValueError('Trial architecture changed; use a separate directory.')
-        if saved['progress']['validated_step'] >= until:
+        if saved['progress']['step'] > until:
+            raise ValueError('Already past this boundary. Score its saved snapshot instead.')
+        if saved['progress']['validated_step'] == until:
             print(f'{directory} already validated through {until}', flush=True)
             return 0
 
@@ -104,7 +108,8 @@ def score(path: Path, final: bool) -> None:
     start = perf_counter()
     checkpoint = torch.load(path, map_location='cpu', weights_only=True, mmap=True)
     meta = checkpoint['metadata']
-    config = ModelConfig.from_mapping({k: meta['settings'][k] for k in asdict(_BASE)})
+    template = DraftConfig() if 'draft_weight' in meta['settings'] else _BASE
+    config = type(template).from_mapping({k: meta['settings'][k] for k in asdict(template)})
     step = checkpoint['step'] if checkpoint['kind'] == 'best' else checkpoint['progress']['step']
     split = 'final' if final else 'periodic'
     output = path.parent / f'{split}-{step}.json'
@@ -115,10 +120,8 @@ def score(path: Path, final: bool) -> None:
     if (meta['manifest_sha256'], meta['tokenizer_sha256']) != (bundle.manifest_sha256, bundle.tokenizer_sha256):
         raise ValueError('Evaluation needs the identical datasets and tokenizer.')
     splits = bundle.open_training(stop, verify_shards=False)
-    with torch.device('meta'):
-        model = LanguageModel(meta['vocab_size'], config)
-    model.load_state_dict(checkpoint['model'], assign=True)
-    model.cuda().eval()
+    model = build_model(meta['vocab_size'], config).cuda().eval()
+    model.load_state_dict(checkpoint['model'])
     with autocast():
         quality = context_quality(model, splits.validation, bundle.tokenizer.control_token_ids['<END_OF_DOCUMENT>'], final=final)
     with autocast():
@@ -128,8 +131,12 @@ def score(path: Path, final: bool) -> None:
     result.update(step=step, checkpoint=str(path), settings=meta['settings'], manifest=meta['manifest_sha256'],
                   tokenizer=meta['tokenizer_sha256'], seconds=perf_counter()-start)
     content = json.dumps(result, indent=2, allow_nan=False, ensure_ascii=False)
-    with output.open('x', encoding='utf-8') as stream:
-        stream.write(content + '\n')
+    temporary = output.with_suffix(f'.{os.getpid()}.tmp')
+    temporary.write_text(content + '\n', encoding='utf-8')
+    try:
+        os.link(temporary, output)
+    finally:
+        temporary.unlink()
     print(output, result['summary'], f"{result['seconds']:.1f}s", flush=True)
 
 

@@ -49,6 +49,33 @@ Evidence: `baseline/periodic-76000.json` under the local research directory. The
 
 `three-s42-b3`: 53,684,685 parameters, 30 block applications instead of 22. Same eight-block core and 512 width. The third pass has separate write gates and, like pass two, queries the first pass's global history alongside its own local history. Train from scratch. First evaluation boundaries: 12k, 42k and 76k steps. Record active-time comparisons from `token_timing`, not just equal step counts. The extra 8,208 parameters are the third pass's residual gates. The first step validated, saved both checkpoints and fit with about 815 MiB free after preview.
 
+### Memory, MTP and validation workspace · 18 December
+
+- `memory` inserts a working-memory block between the two halves of the repeated core. Inspired by [Gated Slot Attention](https://proceedings.neurips.cc/paper_files/paper/2024/file/d3f39e51f5f634fb16cc3e658f8512b9-Paper-Conference.pdf), but deliberately simpler than [GSA-2](https://arxiv.org/abs/2610.02816): each token proposes a vector and eight write strengths. Each slot keeps `(1 − write) × old + write × proposal`. A query reads a weighted sum, then a gate chooses how much to add. Initial retention times run from 4 to 256 positions. The initial vectors are trainable; no extra vocabulary IDs or forced memory tokens. Two 2 KiB states per sequence, one per pass. State resets with a new sequence, not at each packed document boundary. Training computes the same recurrence in 32-token chunks, with FP32 accumulation.
+- `mtp` keeps the regular next-token head. Following the [DeepSeek-V3 conditional approach](https://arxiv.org/abs/2412.19437), a small MLP sees the current hidden state plus the true next token and predicts the token after that. Unlike DeepSeek there is no extra attention layer. Reuse the embedding and vocabulary projection. Sample one position in eight to control memory. Optimize next-token loss plus 0.2 times auxiliary loss. Next-token validation and ordinary generation never get the teacher. Measure top-one agreement over the real suffixes as a screening statistic, not a speed claim.
+- At update 500 of `three` the CUDA allocator retried a mapping at validation with only 155 MiB free. No update failed. Changed validation to project the same hidden states one row at a time, reducing peak FP32 vocabulary workspace. The scoring pass now projects just the scored suffix. Timings spanning this change include the earlier schedule. Same batch and examples, possible last-digit reduction differences.
+- Periodic and confirmation passages are row-disjoint, not necessarily document-disjoint. Two packed rows may contain parts of a longer document. Keep that limitation in mind. Before confirmation, record the selected comparison and checkpoints.
+
+### Screen order and checks · 22:57 UTC
+
+Round robin on one GPU: each model gets 12,000 updates, then 42,000, then 76,000 total if still worth testing. Evaluate each boundary before moving to the next model. Same seed (42), batch (3), 800-token windows and 200M-target learning-rate schedule. Counts include the tied embedding once.
+
+| Run | Parameters | Change from control |
+| --- | ---: | --- |
+| `three` | 53,684,685 | Three passes through the same eight blocks |
+| `memory` | 53,780,942 | Eight learned memory slots after block four of each pass |
+| `wide` | 53,897,005 | Width 640, ten heads, FFN 1,280, four outer and four shared blocks. No local attention blocks |
+| `more-conv` | 53,679,293 | Both local attention blocks become short convolutions, six convolutions per pass |
+| `less-conv` | 53,673,661 | Replace the first and fifth core convolutions with 64- and 128-token local attention, two convolutions per pass |
+| `mtp` | 54,464,957 | One auxiliary predictor, same trunk |
+| `control` | 53,676,477 | Repeat original run to recover matched early generations and check reproducibility |
+
+The first 1,000 updates gave validation 6.1157 for three passes vs 6.1152 for two. Much too early to call. Paused at 1,202, verified the new code and resumed at 1,203. The user service `waltzer-rd` reports live step, loss, rate and overflows. A watchdog responds to stalled updates. Each stage keeps an immutable checkpoint link and per-example JSON under `<run>-s42-b3/`. This is a queue, not a claim that every stage has run.
+
+CUDA checks before resuming: compared memory states and gradients against a sequential recurrence at lengths 1, 31, 32, 33 and 800 (largest state error 0.0000024). Cached logits agreed with full causal evaluation through the final position within 0.0021 on initial weights. Tested saturated writes, MTP alignment and ignored labels, including all-masked pairs. Both experimental variants completed a captured forward, backward and optimizer step. Row-wise validation matched full loss, and the suffix-only calculation reproduced all three original prefix metrics.
+
+[ARLoop](https://arxiv.org/abs/2611.05234) reports that selecting among recent layers' residual outputs can beat a single residual stream, especially with deeper recurrence. It studies larger models and mixes across depth, not across token positions. If three passes fail, look at gate use and pass similarity before assuming the model needs more parameters.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

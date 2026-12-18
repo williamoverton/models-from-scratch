@@ -6,11 +6,14 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
+from .draft import DraftModel
 from .pretrain_mix import SOURCES
 
 
 def _excerpts(split, source_index: int, eod: int, final: bool) -> np.ndarray:
     """Reserve disjoint rows for development and confirmation, outside routine validation."""
+    if split.windows_per_row != 1 or split.context_length != 800:
+        raise ValueError("These probes require one 800-token window per packed row.")
     # Mirror the fixed 60 validation windows; reserve the replication seed too.
     reserved = set()
     for seed in (42, 73):
@@ -45,18 +48,28 @@ def context_quality(model, validation, eod: int, *, final: bool = False) -> dict
     """
     device = model.embeddings.token_embedding.weight.device
     scores = {}
+    agreement = []
     for index, source in enumerate(SOURCES):
         passages = _excerpts(validation[source], index, eod, final)
         ids = torch.as_tensor(passages, device=device, dtype=torch.long)
         swapped = torch.cat((ids[:, :160].roll(1, 0), ids[:, 160:]), dim=1)
         rows = []
         for batch in torch.cat((ids, swapped)).split(4):
-            logits = model(batch[:, :-1])[:, 191:].float()
+            hidden = model.hidden(batch[:, :-1])
+            logits = model.logits(hidden[:, 191:]).float()
+            if isinstance(model, DraftModel) and len(rows) * len(batch) < len(ids):
+                # Same teacher prefixes, NOT measured acceptance on generated text.
+                teacher = model.embeddings.token_embedding(batch[:, 191:-1])
+                draft = model.draft(hidden[:, 190:-1], teacher)
+                agreement.append((model.logits(draft).argmax(-1) == logits.argmax(-1)).float().mean())
             losses = F.cross_entropy(logits.flatten(0, 1), batch[:, 192:].flatten(), reduction='none')
             rows.append(losses.view(len(batch), 64).mean(dim=1))
         real, foil = torch.cat(rows).view(2, -1).tolist()
         scores[source] = {'real': real, 'shuffled': foil}
     true = [x for values in scores.values() for x in values['real']]
     delta = [y - x for values in scores.values() for x, y in zip(values['real'], values['shuffled'], strict=True)]
-    return {'suffix_nll': fmean(true), 'prefix_gain': fmean(delta),
-            'prefix_win_rate': fmean(d > 0 for d in delta), 'passages': scores}
+    result = {'suffix_nll': fmean(true), 'prefix_gain': fmean(delta),
+              'prefix_win_rate': fmean(d > 0 for d in delta), 'passages': scores}
+    if agreement:
+        result['teacher_top1_agreement'] = torch.stack(agreement).mean().item()
+    return result

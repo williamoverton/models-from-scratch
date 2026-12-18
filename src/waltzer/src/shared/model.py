@@ -9,6 +9,7 @@ from torch.nn import functional as F
 from flash_attn import flash_attn_func
 
 from .config import BlockSpec, Loop, ModelConfig
+from .slot_memory import SlotMemory
 
 
 CROSS_LOOP_WINDOW = 128
@@ -392,6 +393,8 @@ def _build_block(config: ModelConfig, spec: BlockSpec, passes: int = 1) -> nn.Mo
     """Build a non-loop block for either the outer stack or a shared core."""
     if spec == "l2-norm":
         return L2NormBlock()
+    if spec == "slots":
+        return SlotMemory(config.embedding_dim)
     return TransformerBlock(config, spec, passes)
 
 
@@ -403,6 +406,8 @@ def _apply_block(
     if isinstance(block, TransformerBlock):
         state = next(states) if states is not None else None
         return block(vectors, state=state, step=step, pass_index=pass_index, memory=memory)
+    if isinstance(block, SlotMemory):
+        return block(vectors, state=next(states) if states is not None else None, step=step)
     return block(vectors)
 
 
@@ -489,11 +494,16 @@ class LanguageModel(nn.Module):
             if isinstance(module, MultiHeadAttention):
                 module._fuse_qkv()
 
-    def forward(self, token_ids: torch.Tensor, *, last_token_only: bool = False) -> torch.Tensor:
-        """Return [batch, time, vocab] logits, or [batch, vocab] for the last position."""
+    def hidden(self, token_ids: torch.Tensor) -> torch.Tensor:
+        """Return causal [batch, time, width] states before the tied prediction head."""
         vectors = self.embeddings(token_ids)
         for block in self.blocks:
             vectors = block(vectors)
+        return vectors
+
+    def forward(self, token_ids: torch.Tensor, *, last_token_only: bool = False) -> torch.Tensor:
+        """Return [batch, time, vocab] logits, or [batch, vocab] for the last position."""
+        vectors = self.hidden(token_ids)
         if last_token_only:
             vectors = vectors[:, -1, :]
         return self.logits(vectors)

@@ -21,6 +21,7 @@ from shared.precision import autocast
 from shared.sampling import SAMPLE_INTERVAL
 
 from .config import PretrainSettings
+from .draft import DraftModel, auxiliary_loss, build_model
 from .generation import create_pretraining_preview
 from .loop_telemetry import observe_loops
 from .pretrain_citations import WikipediaCitationFilter
@@ -50,8 +51,13 @@ def _loss(model: LanguageModel, batch: tuple[torch.Tensor, torch.Tensor],
           reduction: str) -> torch.Tensor:
     """Score shifted targets, excluding padding after removed citations."""
     inputs, targets = batch
-    logits = model(inputs)
-    return F.cross_entropy(logits.flatten(0, 1), targets.flatten(),
+    if reduction == "sum":
+        # Validation needs no gradient. Bound the FP32 softmax workspace to one
+        # row while the training graph and its gradient buffers are still live.
+        hidden = model.hidden(inputs)
+        return sum(F.cross_entropy(model.logits(row), labels, ignore_index=IGNORE_TARGET, reduction="sum")
+                   for row, labels in zip(hidden, targets, strict=True))
+    return F.cross_entropy(model(inputs).flatten(0, 1), targets.flatten(),
                            ignore_index=IGNORE_TARGET, reduction=reduction)
 
 
@@ -65,9 +71,16 @@ class _TrainingGraph:
 
         def forward_backward() -> tuple[torch.Tensor, tuple[torch.Tensor, ...]]:
             with autocast():
-                loss = _loss(model, self.batch, "mean")
-            # GradScaler updates the same device scale tensor between replays.
-            return loss, torch.autograd.grad(scaler.scale(loss), parameters)
+                if isinstance(model, DraftModel):
+                    inputs, targets = self.batch
+                    hidden = model.hidden(inputs)
+                    loss = F.cross_entropy(model.logits(hidden).flatten(0, 1), targets.flatten(),
+                                           ignore_index=IGNORE_TARGET)
+                    objective = loss + model.draft_weight * auxiliary_loss(model, hidden, targets)
+                else:
+                    objective = loss = _loss(model, self.batch, "mean")
+            # Report plain next-token loss even when optimizing a joint objective.
+            return loss, torch.autograd.grad(scaler.scale(objective), parameters)
 
         device = batch[0].device
         current = torch.cuda.current_stream(device)
@@ -380,7 +393,7 @@ def run_pretraining(report: ProgressCallback, stop_event: Event, *, data_dir: Pa
         if splits is None or stop_event.is_set():
             return
         torch.manual_seed(config.seed)
-        model = LanguageModel(bundle.tokenizer.vocab_size, config.model).to(device)
+        model = build_model(bundle.tokenizer.vocab_size, config.model).to(device)
         optimizer = torch.optim.AdamW(model.parameters(), lr=config.pretrain_peak_lr, fused=True)
         scaler = torch.amp.GradScaler("cuda")
         log.info("%s, CUDA Graph FP16 autocast, fused AdamW, %s parameters, context %s, batch size %s",
