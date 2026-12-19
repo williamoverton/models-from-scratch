@@ -539,6 +539,7 @@ Do our tiny hand-written probes miss real knowledge? Use [BabyLM 2026 public eva
 | Read-conv 12k | 49.12% | 47.85% | 46.68% | 55.08% | 49.81% | 11.31% |
 | Factor 32K 12k | 46.97% | 48.63% | 48.24% | 50.88% | 45.17% | 10.59% |
 | Factor 64K 12k | 51.07% | 51.07% | 46.58% | 55.18% | 50.19% | 10.83% |
+| Memory 12k | 46.00% | 46.68% | 48.44% | 51.46% | 48.65% | 11.43% |
 | Original 76k (later reference) | 49.22% | 53.91% | 45.02% | 54.20% | 34.36% | 15.28% |
 
 1,024 comparisons in each concept column (chance 50%), 259 static and 831 changed box questions (chance 20%). Bootstrap by property or scene, **not** by individual question. The 64K minus read-conv property difference spans −2.73 to +6.74 percentage points at 95%; no convincing vocabulary win. All three 12k models can often find text already in the prompt but are **below chance** once the state changes. A stale answer matching a literal substring can beat the correct updated state. The original 76k model still struggles. Do not equate improved next-token loss with working memory. Recheck on longer runs.
@@ -552,6 +553,10 @@ Per Will's speed cutoff, drop mixed widths, the selective mixed-read follow-up a
 ### 19 December 20:40 UTC · Integrated 8×64 preview headroom
 
 Validation at 500 passed, but the subsequent generated preview needed an allocator retry. It recovered without losing the update. Resumed at 605 using 2+1 rows, same data cursor, optimizer, batch and schedule. Three uneven-target tests gave relative gradient error below 0.41% versus unsplit FP16. The retained training graph, AdamW update, validation and two successive previews passed with 1,587 MiB free. This means the integrated and ordinary 8×64 runs use different memory schedules after 605. Do not attribute all their wall-clock difference to architecture.
+
+### 19 December 20:59 UTC · Do slots help update box contents?
+
+Tested the saved memory checkpoint on the independent tasks above. After changes it scored 11.43% vs read-conv's 11.31% (paired 95% interval on the difference −2.20 to +2.46 percentage points). These are different trunks, not a clean slot ablation. The model uses the slots, but no evidence of useful state updating yet. The 104,465 extra parameters (+0.195%) and 4 KiB of FP32 state per sequence are small; active time increased 6.8% relative to the original. Keep the longer comparison.
 
 ## Research notes and hypotheses
 
