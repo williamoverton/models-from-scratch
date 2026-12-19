@@ -219,6 +219,12 @@ First matched capability readings, `direction correct / both answers correct`, e
 
 Agreement is learned early. None convincingly handles reversing comparisons or distinguishing first from final choices. A consistent “copy the most recent object” strategy can solve one of each story's two questions, so even eight strict relation successes out of 24 are weak evidence without an improvement in direction.
 
+### 19 December 03:29 UTC · Keep the existing gates, drop extra conditioning
+
+At 100.8M targets `control-timed` ended at **3.39529** vs **3.39388** original. Mean of the last five validations 3.40360 vs 3.40299, with only one point favouring conditioning. Active time 7,126 vs 7,002 seconds. No detectable improvement. This is a decision not to add complexity, not evidence of a meaningful disadvantage.
+
+The pass signal mattered more *inside* the trained model: removing it cost 0.00241 suffix loss and reversing it cost 0.01059. Real suffix loss was 2.98240, prefix benefit 0.35244, repeat rate 1.26%. Fact swaps remained at 6/32. It passed both alternatives in 24/24 agreement, 4/24 category, 2/24 comparison and 2/24 changed-plan pairs. Neither comparisons nor changed plans had a single underlying story correct in both question directions. One swimming list turned into camping after “A sleeping bag”. No matched original 42k text is available. Resume the remaining queue with ordinary learned residual gates only, starting with Pyramid-64. Reconsider an explicit progress signal if loop counts become variable.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
