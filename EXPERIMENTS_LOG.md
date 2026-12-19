@@ -228,7 +228,7 @@ The pass signal mattered more *inside* the trained model: removing it cost 0.002
 
 ### 19 December 03:59 UTC · A wider centre did not win
 
-Both pyramids took 1,774 active seconds to 12k. The 64-wide version trailed the 16-wide one at all five recent validations, with a mean loss gap of 0.0495. It also scored worse on real suffixes across all eight sources (paired difference +0.0487, 95% interval +0.0383 to +0.0589) and gained 0.0110 less from the true distant prefix. Bypassing the middle block cost 0.00222 vs 0.00072 at width 16. A model relying more on its middle block need not be a better model. The pyramids also differ in depth, so this isn't a pure width effect.
+Both pyramids took 1,774 active seconds to 12k. The 64-wide version trailed the 16-wide one at all five recent validations, with a mean loss gap of 0.0495. It also scored worse on real suffixes across all eight sources (paired difference +0.0487, 95% interval +0.0383 to +0.0589) and gained 0.0110 less from the true distant prefix. Bypassing the middle block cost 0.00222 vs 0.00072 at width 16. A model relying more on its middle block need not be a better model. Both have 11 blocks per pass. The central three widths change together from 32–16–32 to 64–64–64, so this is not an isolated change to the centre block.
 
 Pyramid-64 got 20/24 agreement pairs, 1/24 categories, 2/24 comparisons and 4/24 changed plans. Repetition was low, yet the swimming list followed “A towel” with “Bonds” and then wandered into teeth. Prefer Pyramid-16 so far. Deep-64 tests whether *several* narrow transformations buy more capability.
 
