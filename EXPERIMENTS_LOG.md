@@ -85,10 +85,13 @@ Loss is measured in nats per predicted token. `Δ time` means **loss difference 
 | Original control | 3.92839 | 2,014 | 0 | — | — | — | — |
 | Three passes | 3.92508 | 2,749 | +0.15731 | 3.49166 | 0.32922 | 6 | 2.33% |
 | Memory | 3.92033 | 2,151 | +0.02733 | 3.48716 | 0.33653 | 11 | 3.14% |
+| Hourglass | 3.96074 | 2,254 | +0.09312 | 3.52687 | 0.32803 | 3 | 1.63% |
 
 **Three passes:** 36.5% more active time for a 0.0033 loss improvement at equal targets. The model is using its third pass: its average reentry gate went from 0.014 at 3,500 updates to 0.262 at 12,000. Passes two and three had cosine similarity 0.832, not identical states. Both reptile lists wandered off category, and the towel explanation included “the sun’s neck”. No evidence yet that the third pass pays for itself. Revisit after the learning curve flattens. The snapshot and evaluation completed before the memory trial started.
 
 **Memory:** The small equal-target gain did not pay for the extra training time at 12k. It got both assignments right more often than three passes but the same total choices (32/64), and one reptile list collapsed into repeated “1” entries. Keep testing rather than interpreting the ablation as a quality win.
+
+**Hourglass:** lower repetition did not mean better recall. It passed 3/32 swapped pairs, both lists were off topic and one sample ended early. Suffix loss was higher than memory in all eight sources. Mean paired difference +0.0397 nats/token, 95% interval +0.0300 to +0.0499 from 3,000 within-source passage resamples. This describes uncertainty across these passages, not training seeds. The repeat gate recovered to 0.301. No clear instability, but the narrower, deeper stack trails the original control on loss and time.
 
 ### 19 December · U-shaped channel widths
 
