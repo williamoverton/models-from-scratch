@@ -45,6 +45,12 @@ MODELS = {
                   passes=2, bridge_dim=448, core_dim=384),
         *_BASE.block_schedule[4:],
     )),
+    'wide-edges': replace(_BASE, embedding_dim=640, num_heads=10, feed_forward_dim=1280,
+                          block_schedule=(
+                              'global', 'global',
+                              Hourglass(_CORE.blocks, passes=2, bridge_dim=512, core_dim=384),
+                              'global', 'convolution',
+                          )),
     'memory': _core((*_CORE.blocks[:4], 'slots', *_CORE.blocks[4:])),
     'mtp': DraftConfig(),
     'more-conv': _core(('convolution', 'convolution', 'convolution', 'global') * 2),

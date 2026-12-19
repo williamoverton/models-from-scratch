@@ -107,6 +107,12 @@ Paused the memory trial at 8,598 updates for an inference-only ablation on the s
 
 Resetting the state hurt more than skipping the block. The model relies on previous writes, but **this is not a comparison against training without slots**. Removing a trained path also changes the distribution of activations. The unmodified model did not show more distant-prefix gain than bypass here. Look for independent evidence in the matched control.
 
+### 19 December · Spend the same budget at the edges
+
+Will's alternative: widen the input and output instead of lengthening the loop. `wide-edges` has 54,581,049 parameters versus 54,441,555 for the deeper hourglass (0.26% apart). Keep the same 384-wide bottleneck and two passes, but use the original **eight** shared blocks. The input embedding and tied output projection go from 512 to 640 channels, costing 4,194,304 extra parameters counted once. Each side has two 640-wide blocks and a 512-wide convolution bridge. The two narrowing steps each bypass 128 channels. This restores the control's 22 block applications versus 32 for `hourglass`.
+
+This is a comparison of two ways of spending a fixed budget, not a pure embedding ablation. The input side now uses two global blocks before the convolution bridge, rather than alternating global, convolution, global. Compare both against uniform `wide`, which has only four shared blocks and no width bottleneck.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
