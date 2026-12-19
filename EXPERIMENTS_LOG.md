@@ -419,6 +419,7 @@ If this persists, test the expansion itself. In the current branch design an uni
 | `read-16` | 3.93065 | 3.97714 | 1,787 | 3.50218 | 0.34026 | 7 | 1.19% | −0.00100 |
 | `read-conv` | 3.88098 | 3.92664 | 2,113 | 3.45222 | 0.34098 | 8 | 5.91% | +0.28465 |
 | `read-wide` | 3.94074 | 3.99110 | 1,816 | 3.50255 | 0.34335 | 6 | 2.24% | +0.13857 |
+| `read-base-carry` | 3.92247 | 3.97986 | 2,298 | 3.48939 | 0.33013 | 7 | 1.62% | +0.37909 |
 
 `read-base` beat the original on **all eight sources** over the latest five validations (mean difference −0.03356). It beat even more convolution on the separate real suffixes by 0.01274 [0.00370, 0.02156], but trailed the original by 0.00905 at equal time. Removing learned depth preferences hurt suffix prediction substantially. The 4.35% repetition deserves scrutiny: three list continuations contributed 81 of 97 duplicate four-grams. It turned a camping list into repeated “A cockpit”. Strict pairs 18/24 agreement, 3 categories, 7 relations, 4 changed plans, with no fully consistent relation or plan reversals.
 
@@ -504,6 +505,10 @@ Of 18,257,811 resulting IDs on the fitting sample, just 718,682 (3.94%) use the 
 CUDA checks: both projections and the shared table received finite nonzero gradients, including training with the maximum ID. Graph training, optimizer and cached decoding through position 799 worked. Largest measured incremental logit difference from full-prefix inference was below 0.0015. A full unchunked reference loss calculation triggered an allocator retry at 64K; it completed and agreed with the ordinary chunked validation path within 0.000004 nats per token. Monitor the live 64K job separately. The original 76k suffix results reproduced, and all 34 configurations round-tripped. Both tokenizers preserved the same continuation boundaries across all 512 passages (112,491 scored bytes). Read-conv at 12k: **1.44642 bits/byte**.
 
 [Lotz et al.](https://aclanthology.org/2025.acl-long.1546/) found limited English task differences across their tokenizer choices. [Huang et al.](https://proceedings.mlr.press/v267/huang25bb.html) instead expanded **input** vocabulary with multi-grams, without making the model predict every extra symbol. Neither predicts a guaranteed improvement from doubling a tied output vocabulary. This is why the narrowed 32K model matters as a separate control.
+
+### 19 December 18:16 UTC · First-pass depth history at full width
+
+Letting the second pass look up first-pass groups **hurt** relative to within-pass reads on all eight sources: suffix +0.02874 [0.01950, 0.03827], 119 more active seconds, no clear improvement in prefix gain. The two paths gave similar fact-pair results (five lost, six gained). Subject–verb agreement 20/24, category pairs 3/24, relations 4/24, changed plans 0/24. Less list repetition (4.9% vs 22.6%) but one list stopped early and another switched from camping gear to cooking. High sensitivity to flattening read weights (+0.37909 nats) means the model used its depth preferences, not that history made it better. Don't advance this over `read-base`.
 
 ## Research notes and hypotheses
 
