@@ -5,7 +5,8 @@ from torch import nn
 from torch.nn import functional as F
 
 from .branch_layer import BranchLayer
-from .config import ModelConfig, Parallel
+from .config import Integrated, ModelConfig, Parallel
+from .model import TransformerBlock, _apply_block
 
 
 class ParallelCore(nn.Module):
@@ -24,6 +25,8 @@ class ParallelCore(nn.Module):
             for block in spec.blocks for count, width in self.groups
         )
         self.expand = nn.Linear(full, config.embedding_dim, bias=False)
+        self.integrate = (TransformerBlock(config, spec.expansion, spec.passes)
+                          if isinstance(spec, Integrated) else None)
         # Matched initial conditions: neither intervention changes the untrained trunk.
         self.exchanges = nn.ParameterDict({str(end): nn.Parameter(torch.zeros(full, full))
                                            for end in spec.mix_after})
@@ -70,4 +73,7 @@ class ParallelCore(nn.Module):
                 groups = self._split(joined + update.to(joined.dtype))
         if self.queries is not None:
             joined = joined + self._read(history)
-        return vectors + self.expand(F.rms_norm(joined, (joined.size(-1),), eps=1e-5)).to(vectors.dtype)
+        result = vectors + self.expand(F.rms_norm(joined, (joined.size(-1),), eps=1e-5)).to(vectors.dtype)
+        if self.integrate is not None:
+            result = _apply_block(self.integrate, result, states, step, pass_index, memory)
+        return result

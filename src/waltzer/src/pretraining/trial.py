@@ -11,7 +11,7 @@ from time import perf_counter
 
 import torch
 
-from shared.config import BlockReads, Hourglass, Loop, ModelConfig, Parallel, Pyramid
+from shared.config import BlockReads, Hourglass, Integrated, Loop, ModelConfig, Parallel, Pyramid
 from shared.headless import run_headless
 from shared.model import PyramidCore, TransformerBlock
 from shared.parallel_core import ParallelCore
@@ -66,6 +66,13 @@ def _branches(count: int | tuple[int, ...], mix_after: tuple[int, ...], *, read:
                    block_schedule=(*_BASE.block_schedule[:3], core, *_BASE.block_schedule[4:]))
 
 
+def _integrated(count: int) -> ModelConfig:
+    """Move the first output block inside the loop instead of adding weights."""
+    model = _branches(count, (count,))
+    *prelude, core, first, second, last = model.block_schedule
+    return replace(model, block_schedule=(*prelude, Integrated(**asdict(core), expansion=first), second, last))
+
+
 _MORE_CONV = _core(('convolution', 'convolution', 'convolution', 'global') * 2)
 _WIDE = replace(_BASE, embedding_dim=640, num_heads=10, feed_forward_dim=1280,
                 block_schedule=('global', 'convolution', Loop(('convolution', 'global') * 2, 2),
@@ -93,6 +100,8 @@ MODELS = {
     'branch-frequent': _branches(8, (4, 8, 12)),
     'branch-read': _branches(8, (8,), read=True),
     'branch-4': _branches(4, (4,)),
+    'branch-integrated': _integrated(8),
+    'branch-4-integrated': _integrated(4),
     'branch-12': _branches(12, (8,)),
     'branch-mixed': _branches((2, 4, 8), (8,)),
     'branch-mixed-read': _branches((2, 4, 8), (8,), read=True),

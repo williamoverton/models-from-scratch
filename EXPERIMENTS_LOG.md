@@ -413,6 +413,10 @@ Promote `read-base` to 42k. Try `read-base-carry` to separate cross-pass access 
 
 **16-channel reads:** zeroing learned read preferences or bypassing the centre marginally improved suffix loss (−0.00100 and −0.00052). Against `pyramid-16`, average validation +0.00850, suffix +0.00846 [−0.00003, +0.01623] and no clear prefix-gain difference. The camping prompt turned into a recipe. Keep the original pyramid for the longer run. Full-width reads are the only clear early win among these four and only on prediction per target.
 
+### 19 December · Moving the first output block into the loop
+
+Even with no midpoint exchange, `branch-independent`'s mean direct gate was just 0.00441 at 2k, with cosine 0.9861 between outputs. Rather than adding a new block, `branch-integrated` and `branch-4-integrated` move the **existing** first output convolution and its MLP inside the loop after expansion. Both passes will process all 640 channels together before the next stage. The only extra parameters are second-pass write gates. Compare against `branch-8` and `branch-4` respectively, including the route knockouts. A larger gate on its own is not a win.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

@@ -82,6 +82,13 @@ class Parallel(Loop):
 
 
 @dataclass(frozen=True)
+class Integrated(Parallel):
+    """Process the joined paths at full width before the next loop pass."""
+
+    expansion: BlockSpec
+
+
+@dataclass(frozen=True)
 class ModelConfig:
     """Architecture settings needed to construct model weights and run inference."""
 
@@ -121,9 +128,11 @@ class ModelConfig:
                 return block(spec)
             fields = dict(spec, blocks=tuple(block(item) for item in spec["blocks"]))
             if "branches" in fields:
-                return Parallel(**dict(fields, branches=block(fields["branches"]),
-                                       branch_width=block(fields["branch_width"]),
-                                       mix_after=tuple(fields["mix_after"])))
+                fields.update(branches=block(fields["branches"]), branch_width=block(fields["branch_width"]),
+                              mix_after=tuple(fields["mix_after"]))
+                if "expansion" in fields:
+                    return Integrated(**dict(fields, expansion=block(fields["expansion"])))
+                return Parallel(**fields)
             if "bridge_dim" in fields:
                 return Hourglass(**fields)
             if "read_after" in fields:

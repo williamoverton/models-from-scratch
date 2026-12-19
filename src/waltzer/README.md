@@ -311,6 +311,10 @@ a residual exchange at layer 8. Compare `branch-independent` (no exchange),
 a selective read of all branches every four layers at exit), and `branch-4`
 (four 128-channel paths, eight layers, one midpoint exchange). Every pass
 projects from 640 channels and expands all branch results back to 640.
+`branch-integrated` and `branch-4-integrated` move the first 640-wide
+output block inside the loop. It now receives all branch outputs on
+**each** pass before the model decides what to send into the next one.
+
 `branch-12` and `branch-mixed` both run 16 layers with a layer-8 exchange
 across 768 channels. The first has twelve 64-wide branches, the second
 combines two 128s, four 64s and eight 32s. `branch-mixed-read` also reads
