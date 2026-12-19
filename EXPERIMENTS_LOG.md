@@ -549,6 +549,10 @@ Stopped `branch-mixed` at update 9,869 (23,685,600 nominal targets), preserving 
 
 Per Will's speed cutoff, drop mixed widths, the selective mixed-read follow-up and the 12×64 control intended to isolate width at 768 channels. No 12k quality result for these three. Preserve the implementation and checkpoint for reproducibility. The separate 512-channel integrated trials still test whether a full-width block inside each pass restores use of the first pass.
 
+### 19 December 20:40 UTC · Integrated 8×64 preview headroom
+
+Validation at 500 passed, but the subsequent generated preview needed an allocator retry. It recovered without losing the update. Resumed at 605 using 2+1 rows, same data cursor, optimizer, batch and schedule. Three uneven-target tests gave relative gradient error below 0.41% versus unsplit FP16. The retained training graph, AdamW update, validation and two successive previews passed with 1,587 MiB free. This means the integrated and ordinary 8×64 runs use different memory schedules after 605. Do not attribute all their wall-clock difference to architecture.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

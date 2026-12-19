@@ -162,10 +162,14 @@ def train(name: str, seed: int, batch: int, until: int) -> int:
     variant = name.removesuffix('-timed')
     vocab_size = 65536 if variant == 'factor-64k' else 32768
     # Bound branch activation memory without changing targets per update.
-    split = variant in {'branch-12', 'branch-mixed', 'branch-mixed-read'}
+    microbatch_rows = None
+    if variant in {'branch-12', 'branch-mixed', 'branch-mixed-read'}:
+        microbatch_rows = 1
+    elif variant == 'branch-integrated':
+        microbatch_rows = 2
     settings = PretrainSettings(model=MODELS[variant], seed=seed, batch_size=batch,
                                 eval_batches=60 // batch, pass_conditioning=variant != name,
-                                microbatch_rows=1 if split else None)
+                                microbatch_rows=microbatch_rows)
     if until <= 0 or until % settings.eval_interval:
         raise ValueError('Choose a positive multiple of the validation interval.')
     directory = ROOT / f'{name}-s{seed}-b{batch}'
