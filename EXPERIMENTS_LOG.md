@@ -87,6 +87,26 @@ Loss is measured in nats per predicted token. `Δ time` means **loss difference 
 
 **Three passes:** 36.5% more active time for a 0.0033 loss improvement at equal targets. The model is using its third pass: its average reentry gate went from 0.014 at 3,500 updates to 0.262 at 12,000. Passes two and three had cosine similarity 0.832, not identical states. Both reptile lists wandered off category, and the towel explanation included “the sun’s neck”. No evidence yet that the third pass pays for itself. Revisit after the learning curve flattens. The snapshot and evaluation completed before the memory trial started.
 
+### 19 December · U-shaped channel widths
+
+Will suggested a U-Net-like bottleneck to spend more layers on a smaller representation. [Variable-Width Transformers](https://arxiv.org/abs/2606.18246) tested exactly this width pattern at 200M–2B dense parameters. Their reported roughly 3% relative perplexity gain was at matched depth and parameter count, not on a looping 54M model. [Autoregressive U-Nets](https://proceedings.neurips.cc/paper_files/paper/2025/file/871d547a8922ca600eea526a1bd40b2c-Paper-Conference.pdf) instead change the number of positions. Keeping all 800 positions avoids having to delay pooled tokens to preserve causality.
+
+`hourglass`: keep the original three outer blocks on either side. Run one 448-wide convolution block, twelve 384-wide blocks twice, then a different 448-wide convolution block. At each narrowing, set 64 channels aside. Restore them at the matching expansion by concatenation, without learned projections. This permits details to bypass the bottleneck; it does not force the inner layers to learn abstractions. Head dimension stays 64. This tests depth plus width allocation together. Extra serial layers may cost more wall time even with similar parameter counts.
+
+The hourglass has **54,441,555 parameters** and 32 block applications. All eight configs round-tripped through JSON. Its CUDA Graph backward and optimizer update passed, row-wise validation matched, and causal cached decode differed from full logits by at most 0.00293 at the tested boundaries through position 799. Inserted it after memory in the queue. Scheduled the same comparisons with seed 73 as replication, subject to evidence at the screen boundaries. Within each seed, all models see the same training rows and routine validation rows. The extra passage probe stays fixed across seeds.
+
+### 19 December · Does the model actually use the slots?
+
+Paused the memory trial at 8,598 updates for an inference-only ablation on the same 512 passages. Resumed the intact model at 8,599. No training with the altered states.
+
+| Treatment | Suffix loss | Prefix gain |
+| --- | ---: | ---: |
+| Unmodified | 3.70620 | 0.29911 |
+| Start each token from the learned initial slots, keeping its own write | 3.82951 | 0.24444 |
+| Bypass the whole slot block | 3.75012 | 0.30398 |
+
+Resetting the state hurt more than skipping the block. The model relies on previous writes, but **this is not a comparison against training without slots**. Removing a trained path also changes the distribution of activations. The unmodified model did not show more distant-prefix gain than bypass here. Look for independent evidence in the matched control.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

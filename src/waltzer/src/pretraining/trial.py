@@ -11,7 +11,7 @@ from time import perf_counter
 
 import torch
 
-from shared.config import Loop, ModelConfig
+from shared.config import Hourglass, Loop, ModelConfig
 from shared.headless import run_headless
 from shared.precision import autocast
 
@@ -39,6 +39,12 @@ def _core(blocks, passes=2) -> ModelConfig:
 MODELS = {
     'control': _BASE,
     'three': _core(_CORE.blocks, 3),
+    'hourglass': replace(_BASE, block_schedule=(
+        *_BASE.block_schedule[:3],
+        Hourglass((*_CORE.blocks, 'convolution', ('local', 128), 'convolution', 'global'),
+                  passes=2, bridge_dim=448, core_dim=384),
+        *_BASE.block_schedule[4:],
+    )),
     'memory': _core((*_CORE.blocks[:4], 'slots', *_CORE.blocks[4:])),
     'mtp': DraftConfig(),
     'more-conv': _core(('convolution', 'convolution', 'convolution', 'global') * 2),

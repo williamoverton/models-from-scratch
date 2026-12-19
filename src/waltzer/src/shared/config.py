@@ -22,6 +22,14 @@ class Loop:
 
 
 @dataclass(frozen=True)
+class Hourglass(Loop):
+    """Surround a narrower shared core with two single-use transition blocks."""
+
+    bridge_dim: int
+    core_dim: int
+
+
+@dataclass(frozen=True)
 class ModelConfig:
     """Architecture settings needed to construct model weights and run inference."""
 
@@ -56,9 +64,11 @@ class ModelConfig:
         def block(spec):
             return tuple(spec) if isinstance(spec, list) else spec
 
-        schedule = tuple(
-            Loop(tuple(block(item) for item in spec["blocks"]), spec["passes"])
-            if isinstance(spec, Mapping) else block(spec)
-            for spec in settings["block_schedule"]
-        )
+        def layer(spec):
+            if not isinstance(spec, Mapping):
+                return block(spec)
+            loop_type = Hourglass if "bridge_dim" in spec else Loop
+            return loop_type(**dict(spec, blocks=tuple(block(item) for item in spec["blocks"])))
+
+        schedule = tuple(layer(spec) for spec in settings["block_schedule"])
         return cls(**dict(settings, block_schedule=schedule))

@@ -1,14 +1,14 @@
 """Causal convolution and attention blocks for next-token prediction."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import torch
 from torch import nn
 from torch.nn import functional as F
 from flash_attn import flash_attn_func
 
-from .config import BlockSpec, Loop, ModelConfig
+from .config import BlockSpec, Hourglass, Loop, ModelConfig
 from .slot_memory import SlotMemory
 
 
@@ -458,6 +458,46 @@ class LoopBlock(nn.Module):
         return state
 
 
+class _HourglassBlock(LoopBlock):
+    """Process the leading channels at reduced width, bypassing the others unchanged."""
+
+    def __init__(self, config: ModelConfig, spec: Hourglass):
+        head_dim = config.embedding_dim // config.num_heads
+        if not 0 < spec.core_dim < spec.bridge_dim < config.embedding_dim:
+            raise ValueError("Hourglass widths must decrease toward the core.")
+        if spec.bridge_dim % head_dim or spec.core_dim % head_dim:
+            raise ValueError("Each width must contain a whole number of heads.")
+
+        def narrower(width: int) -> ModelConfig:
+            """Keep head size and the feed-forward expansion ratio fixed."""
+            return replace(config, embedding_dim=width, num_heads=width // head_dim,
+                           feed_forward_dim=width * config.feed_forward_dim // config.embedding_dim)
+
+        super().__init__(narrower(spec.core_dim), spec)
+        self.bridge_dim = spec.bridge_dim
+        self.core_dim = spec.core_dim
+        bridge = narrower(spec.bridge_dim)
+        self.down = TransformerBlock(bridge, "convolution")
+        self.up = TransformerBlock(bridge, "convolution")
+
+    def _run_passes(self, vectors, states=None, step=None):
+        """Keep both skips local to this invocation and aligned at the same token."""
+        bridge = _apply_block(self.down, vectors[..., :self.bridge_dim], states, step)
+        core = super()._run_passes(bridge[..., :self.core_dim], states, step)
+        expanded = torch.cat((core, bridge[..., self.core_dim:]), dim=-1)
+        output = _apply_block(self.up, expanded, states, step)
+        return torch.cat((output, vectors[..., self.bridge_dim:]), dim=-1)
+
+
+def _build_layer(config: ModelConfig, spec: BlockSpec | Loop) -> nn.Module:
+    """Choose the outer layer while keeping the repeated stack flat."""
+    if isinstance(spec, Hourglass):
+        return _HourglassBlock(config, spec)
+    if isinstance(spec, Loop):
+        return LoopBlock(config, spec)
+    return _build_block(config, spec)
+
+
 class _TiedPrediction(nn.Module):
     """Own only the bias; the input embedding owns the shared weight."""
 
@@ -477,10 +517,7 @@ class LanguageModel(nn.Module):
         if not config.num_heads or config.embedding_dim % config.num_heads != 0:
             raise ValueError("Embedding width must be divisible by the head count.")
         self.embeddings = InputEmbeddings(vocab_size, config)
-        self.blocks = nn.ModuleList(
-            LoopBlock(config, spec) if isinstance(spec, Loop) else _build_block(config, spec)
-            for spec in config.block_schedule
-        )
+        self.blocks = nn.ModuleList(_build_layer(config, spec) for spec in config.block_schedule)
         self.final_norm = nn.LayerNorm(config.embedding_dim)
         self.prediction = _TiedPrediction(vocab_size)
 

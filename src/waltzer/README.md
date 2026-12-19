@@ -260,7 +260,7 @@ PYTORCH_ALLOC_CONF=expandable_segments:True uv run --locked python -m pretrainin
 uv run --locked python -m pretraining.trial score trained-models/waltzer-rd-20261218/three-s42-b3/pretrain-latest.pt
 ```
 
-`control`, `three`, `wide`, `memory`, `mtp`, `more-conv` and `less-conv` start from scratch in
+`control`, `three`, `wide`, `hourglass`, `memory`, `mtp`, `more-conv` and `less-conv` start from scratch in
 separate directories. `--seed 73` selects a second run. `--batch 2` reduces
 memory and changes the data cursor. Compare like batches. `score` writes
 per-example measurements and text beside the checkpoint; reserve `--final`
@@ -271,6 +271,9 @@ to write, how long to retain it, and how to mix the traces back into the
 residual stream. `mtp` learns a second-token prediction at every eighth
 position. Its training and validation charts still show plain next-token loss.
 Teacher-forced draft agreement in the score file is not decoding throughput.
+`hourglass` keeps every token, bypassing 64 channels at each narrowing
+step (512 → 448 → 384) and restoring them in reverse order around two
+passes through twelve 384-wide blocks.
 These research checkpoints are not browser releases.
 
 ### Inspect loop behaviour
