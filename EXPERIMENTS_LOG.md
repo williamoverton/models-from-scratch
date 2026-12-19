@@ -597,6 +597,18 @@ Queue `read-relu` after the local screen. Instead of three 512 × 1,024 matrices
 
 The wider FFN saved 105 seconds but lost on real continuations from all eight sources (+0.02716 [0.01683, 0.03820]). It managed “A sleeping bag” before drifting to “A swimming table” and “A flying shirt”. The deeper version turned reptiles into equations. Neither consistently reversed a relation or a plan in both question directions. The deeper layout essentially tied `more-conv` on time and validation but trailed `read-conv` by 0.02879 [0.01874, 0.03868] on suffix loss. Neither beats Wide for learning per hour. Do not extend either. This tests allocation between depth and FFN, not width alone.
 
+### 19 December 23:11 UTC · Are the larger vocabulary's entries undertrained?
+
+Will's question is about learned representations, not compression. Replayed the first 12,000 successful updates' row indices with seed 42, original source schedule and citation cleaning, counting next-token targets (not retries, masked padding, or negative softmax gradients). Each pack samples its own rows. Exclude 12 control IDs per vocabulary from the distributions.
+
+| IDs | Median positive targets per ID | Under 10 | Under 50 | Never a target |
+|---|---:|---:|---:|---:|
+| 32K ordinary | 141 | 584 | 3,352 | 173 |
+| 64K ordinary | 50 | 5,805 | 32,572 | 1,317 |
+| 64K newly added merges only | 29 | 4,518 | 26,663 | 993 |
+
+The 32,768 extra merges accounted for 1,047,094 of 28,731,890 valid targets (3.64%). Sparse exposure is plausible, not a demonstrated explanation: the 64K model already beats 32K at 256 channels, and may still be constrained by that output width. Continue both factorised models to 100.8M alongside full-width 32K. Compare change in bits per byte on identical passages and property knowledge. Deprioritize hourglass and pyramid-64 extensions to make room: both lost on matched-target and suffix quality, with stronger narrow alternatives retained.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
