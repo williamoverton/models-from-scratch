@@ -374,8 +374,11 @@ Same microbenchmark as above. Three width groups cost 17% more training time tha
 | Paths | Loss | Active s | Suffix loss | Prefix gain | Fact pairs /32 | Repeat | Loss change without exchange |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 8 × 64, midpoint | 3.97921 | 2,732 | 3.54774 | 0.32791 | 5 | 2.82% | +0.00047 |
+| 8 × 64, independent | 3.97810 | 2,729 | 3.54650 | 0.33236 | 4 | 4.58% | — |
 
 Midpoint exchange removal barely changed suffix prediction. `branch-8` was 0.0508 worse than the original per target and 0.2084 worse at matched time. The second-pass reentry gate fell to 0.00034 by 8k. This limits the direct message, not the separate earlier-pass attention route. Lists still drifted away from their categories and neither comparisons nor plans survived both question directions. Wait for the no-exchange and shallower controls before attributing this to communication or depth.
+
+**Independent paths:** the last five validations averaged 4.02957 with no exchange versus 4.02973 with one. Suffix difference −0.00123 [−0.00917, +0.00663]. Mean reentry gate 0.00012, pass cosine 0.97855. The camping list repeated “a die” and a reptile list switched to a URL. Midpoint exchange alone did not materially affect early prediction or prevent the gate closing.
 
 ### 19 December 10:09 UTC · Is the first pass actually doing useful work?
 
