@@ -287,6 +287,11 @@ pass. Only the central global block is bypassed for the diagnostic, not
 the whole narrow stack.
 `no-conv` replaces all short convolutions with 64- or 128-position local
 attention. Global layers and cross-loop history are unchanged.
+Append `-timed` to a trial name (for example `control-timed`) to scale
+the normalized input channels using the current loop pass. The first
+pass receives −1 and the last +1. Ordinary periodic scores also measure
+the loss change with this signal reversed or disabled. Timed runs have
+separate checkpoints and never change an existing run in place.
 These research checkpoints are not browser releases.
 
 ### Inspect loop behaviour

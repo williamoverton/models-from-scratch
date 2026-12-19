@@ -12,8 +12,8 @@ from time import perf_counter
 import torch
 
 from shared.config import Hourglass, Loop, ModelConfig, Pyramid
-from shared.model import PyramidCore
 from shared.headless import run_headless
+from shared.model import PyramidCore, TransformerBlock
 from shared.precision import autocast
 
 from .coherence import evaluate
@@ -96,19 +96,23 @@ def _notify(message: str) -> None:
 
 def train(name: str, seed: int, batch: int, until: int) -> int:
     """Stop cooperatively at an explicitly requested validation boundary; keep all resume state."""
-    settings = PretrainSettings(model=MODELS[name], seed=seed, batch_size=batch, eval_batches=60 // batch)
+    variant = name.removesuffix('-timed')
+    settings = PretrainSettings(model=MODELS[variant], seed=seed, batch_size=batch,
+                                eval_batches=60 // batch, pass_conditioning=variant != name)
     if until <= 0 or until % settings.eval_interval:
         raise ValueError('Choose a positive multiple of the validation interval.')
     directory = ROOT / f'{name}-s{seed}-b{batch}'
     with torch.device('meta'):
-        count = sum(p.numel() for p in build_model(32768, settings.model).parameters())
+        shape = build_model(32768, settings.model, pass_conditioning=settings.pass_conditioning)
+        count = sum(p.numel() for p in shape.parameters())
     if count >= 60_000_000 or not any(isinstance(x, Loop) and x.passes >= 2 for x in settings.model.block_schedule):
         raise ValueError('Trials must loop and use fewer than 60M parameters.')
     path = directory / LATEST
     if path.exists():
         saved = torch.load(path, map_location='meta', weights_only=True, mmap=True)
         prior = saved['metadata']['settings']
-        if any(prior[key] != value for key, value in asdict(settings.model).items()):
+        if (saved['metadata'].get('pass_conditioning', False) != settings.pass_conditioning
+                or any(prior[key] != value for key, value in asdict(settings.model).items())):
             raise ValueError('Trial architecture changed; use a separate directory.')
         if saved['progress']['step'] > until:
             raise ValueError('Already past this boundary. Score its saved snapshot instead.')
@@ -151,7 +155,8 @@ def score(path: Path, final: bool) -> None:
     if (meta['manifest_sha256'], meta['tokenizer_sha256']) != (bundle.manifest_sha256, bundle.tokenizer_sha256):
         raise ValueError('Evaluation needs the identical datasets and tokenizer.')
     splits = bundle.open_training(stop, verify_shards=False)
-    model = build_model(meta['vocab_size'], config).cuda().eval()
+    timed = meta.get('pass_conditioning', False)
+    model = build_model(meta['vocab_size'], config, pass_conditioning=timed).cuda().eval()
     model.load_state_dict(checkpoint['model'])
     eod = bundle.tokenizer.control_token_ids['<END_OF_DOCUMENT>']
     with autocast():
@@ -165,6 +170,17 @@ def score(path: Path, final: bool) -> None:
                 quality['centre_bypass_delta'] = bypass['suffix_nll'] - quality['suffix_nll']
     with autocast():
         result = evaluate(model, bundle.tokenizer, final=final)
+    result['pass_conditioning'] = timed
+    if timed and not final:
+        # This evaluator owns its model. Intervene only after all normal samples.
+        scales = [block.pass_scale for block in model.modules()
+                  if isinstance(block, TransformerBlock) and block.pass_scale is not None]
+        for label, factor in [('reversed', -1), ('disabled', 0)]:
+            for scale in scales:
+                scale.mul_(factor)
+            with autocast():
+                altered = context_quality(model, splits.validation, eod)
+            quality[f'progress_{label}_delta'] = altered['suffix_nll'] - quality['suffix_nll']
     result['passages'] = quality.pop('passages')
     result['summary'].update(quality)
     result.update(step=step, checkpoint=str(path), settings=meta['settings'], manifest=meta['manifest_sha256'],
@@ -184,7 +200,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest='action', required=True)
     fit = actions.add_parser('train')
-    fit.add_argument('name', choices=MODELS)
+    fit.add_argument('name', choices=[*MODELS, *(name + '-timed' for name in MODELS)])
     fit.add_argument('--until-step', type=int, required=True)
     fit.add_argument('--seed', type=int, choices=(42, 73), default=42)
     fit.add_argument('--batch', type=int, choices=(2, 3), default=3)

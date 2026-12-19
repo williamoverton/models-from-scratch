@@ -393,7 +393,8 @@ def run_pretraining(report: ProgressCallback, stop_event: Event, *, data_dir: Pa
         if splits is None or stop_event.is_set():
             return
         torch.manual_seed(config.seed)
-        model = build_model(bundle.tokenizer.vocab_size, config.model).to(device)
+        model = build_model(bundle.tokenizer.vocab_size, config.model,
+                            pass_conditioning=config.pass_conditioning).to(device)
         optimizer = torch.optim.AdamW(model.parameters(), lr=config.pretrain_peak_lr, fused=True)
         scaler = torch.amp.GradScaler("cuda")
         log.info("%s, CUDA Graph FP16 autocast, fused AdamW, %s parameters, context %s, batch size %s",

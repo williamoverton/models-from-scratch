@@ -326,6 +326,7 @@ class TransformerBlock(nn.Module):
         # Each application controls its own writes while sharing the expensive projections.
         self.mixer_gates = nn.ModuleList(nn.Linear(config.embedding_dim, 1) for _ in range(passes))
         self.ffn_gates = nn.ModuleList(nn.Linear(config.embedding_dim, 1) for _ in range(passes))
+        self.register_parameter("pass_scale", None)
         self.attention_norm = nn.RMSNorm(config.embedding_dim, eps=1e-5)
         self.post_mixer_norm = nn.RMSNorm(config.embedding_dim, eps=1e-5)
         match spec:
@@ -353,19 +354,27 @@ class TransformerBlock(nn.Module):
         pass_index: int = 0, memory: _LoopMemory | None = None,
     ) -> torch.Tensor:
         """Mix tokens, then apply the two residual updates for this pass."""
-        normalized = self.attention_norm(vectors)
+        normalized = self._normalize(vectors, self.attention_norm, pass_index, 0)
         if isinstance(self.mixer, GatedShortConvolution):
             mixed = self.mixer(normalized, state=state, step=step)
         else:
             mixed = self.mixer(normalized, state=state, step=step, memory=memory)
         return self.finish_block(vectors, normalized, mixed, pass_index, decoding=step is not None)
 
+    def _normalize(self, vectors: torch.Tensor, norm: nn.RMSNorm, pass_index: int, branch: int) -> torch.Tensor:
+        """Fold signed progress into the RMSNorm weights, not a per-token tensor."""
+        if self.pass_scale is None:
+            return norm(vectors)
+        progress = 2 * pass_index / (len(self.mixer_gates) - 1) - 1
+        weight = norm.weight * (1 + progress * self.pass_scale[branch])
+        return F.rms_norm(vectors, norm.normalized_shape, weight, norm.eps)
+
     def finish_block(self, vectors: torch.Tensor, normalized: torch.Tensor, mixed: torch.Tensor,
                      pass_index: int, *, decoding: bool = False) -> torch.Tensor:
         """Gate after normalization so small writes stay small, including in cached decoding."""
         gate = self.mixer_gates[pass_index](normalized)
         vectors = _residual_update(vectors, mixed, self.post_mixer_norm, gate, decoding)
-        normalized = self.feed_forward_norm(vectors)
+        normalized = self._normalize(vectors, self.feed_forward_norm, pass_index, 1)
         features = self.feed_forward(normalized)
         gate = self.ffn_gates[pass_index](normalized)
         return _residual_update(vectors, features, self.post_feed_forward_norm, gate, decoding)

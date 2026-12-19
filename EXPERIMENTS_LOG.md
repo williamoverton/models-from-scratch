@@ -180,6 +180,12 @@ Waltzer already selects a different pair of token-dependent residual gates for e
 
 Candidate test: give each shared block a learned, zero-initialized vector for its mixer input and another for its feed-forward input. Multiply normalized channels by `1 + s × vector`, where code supplies `s = −1` on pass one and `+1` on pass two. This costs 8 × 2 × 512 = 8,192 parameters, no input tokens and no additional KV cache. Keep existing write gates. Compare against the control and evaluate with the new signal zeroed or swapped. This tests pass-specific feature selection, not whether a model can be told automatically which facts will matter.
 
+### 19 December · Pass conditioning decision rule
+
+Run `control-timed` immediately after `pyramid-16`. Use the same eight shared blocks as the original control, in the same order and with identical initial trunk weights. Fold the two zero-initialized scaling vectors per block into the RMSNorm weights; no new token positions or dense projections. Only repeated blocks receive the signal. Two passes use −1 and +1, with intermediate passes evenly spaced if present.
+
+Before seeing the result: compare mean validation loss over steps 10k, 10.5k, 11k, 11.5k and 12k (original control 3.97814), the 12k endpoint and active-time cost. Check sampled text and whether disabling or reversing the progress signal hurts suffix prediction. If the gain is consistent rather than one noisy checkpoint and quality doesn't regress, start the remaining new variants with `-timed` and compare them with the timed control. If marginal, extend the comparison before changing the baseline. No new parameters will be grafted into checkpoints already in progress.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

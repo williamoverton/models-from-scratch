@@ -7,7 +7,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from shared.config import ModelConfig
-from shared.model import LanguageModel
+from shared.model import LanguageModel, TransformerBlock
 
 from .pretrain_packs import IGNORE_TARGET
 
@@ -47,11 +47,15 @@ class DraftModel(LanguageModel):
         self.draft_weight = config.draft_weight
 
 
-def build_model(vocab_size: int, config: ModelConfig) -> LanguageModel:
-    """Select the extra head only for an explicitly configured draft trial."""
-    if isinstance(config, DraftConfig):
-        return DraftModel(vocab_size, config)
-    return LanguageModel(vocab_size, config)
+def build_model(vocab_size: int, config: ModelConfig, *, pass_conditioning: bool = False) -> LanguageModel:
+    """Construct the trunk before adding trial parameters so the initial weights match."""
+    model = DraftModel(vocab_size, config) if isinstance(config, DraftConfig) else LanguageModel(vocab_size, config)
+    if pass_conditioning:
+        for block in model.modules():
+            if isinstance(block, TransformerBlock) and len(block.mixer_gates) > 1:
+                width = block.attention_norm.normalized_shape[0]
+                block.pass_scale = nn.Parameter(torch.zeros(2, width))
+    return model
 
 
 def auxiliary_loss(model: DraftModel, hidden: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
