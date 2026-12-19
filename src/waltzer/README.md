@@ -343,7 +343,7 @@ output block inside the loop. It now receives all branch outputs on
 across 768 channels. The first has twelve 64-wide branches, the second
 combines two 128s, four 64s and eight 32s. `branch-mixed-read` also reads
 32-channel tiles from all groups at the exit. These trials split a
-three-row training batch into two rows then one, summing gradients for
+three-row training batch into individual rows, summing gradients for
 one update. Only the non-branch trials support signed pass conditioning.
 
 Append `-timed` to a non-branch trial name (for example `control-timed`) to scale

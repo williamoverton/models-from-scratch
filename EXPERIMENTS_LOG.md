@@ -510,6 +510,24 @@ CUDA checks: both projections and the shared table received finite nonzero gradi
 
 Letting the second pass look up first-pass groups **hurt** relative to within-pass reads on all eight sources: suffix +0.02874 [0.01950, 0.03827], 119 more active seconds, no clear improvement in prefix gain. The two paths gave similar fact-pair results (five lost, six gained). Subject–verb agreement 20/24, category pairs 3/24, relations 4/24, changed plans 0/24. Less list repetition (4.9% vs 22.6%) but one list stopped early and another switched from camping gear to cooking. High sensitivity to flattening read weights (+0.37909 nats) means the model used its depth preferences, not that history made it better. Don't advance this over `read-base`.
 
+### 19 December 19:30 UTC · Does 64K repay the bottleneck?
+
+Same read-conv core and 28.8M targets. Lower bits per byte is better. Scores are paired on 512 periodic passages; time includes validation and checkpoint writes. Four-gram rates refer to each tokenizer's own tokens, not identical spans.
+
+| Vocabulary × token width | Bits/byte | Active s | Fact pairs /32 | Agreement /24 | Categories /24 | Relations /24 | Plans /24 | List repeat | Other repeat |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 32K × 512 | 1.44642 | 2,113 | 8 | 13 | 2 | 4 | 3 | 31.72% | 0.75% |
+| 32K × 256 | 1.49046 | 2,042 | 8 | 20 | 1 | 4 | 4 | 11.02% | 1.29% |
+| 64K × 256 | 1.47673 | 2,291 | 8 | 21 | 2 | 2 | 1 | 28.23% | 0.73% |
+
+At fixed width, increasing the vocabulary recovered **0.01372 bits/byte** [0.00733, 0.02032], helping six of eight sources, not either math source. It did not recover the full cost of narrowing. Compared with the full-width 32K table, 64K lost 0.03031 bits/byte [0.02395, 0.03661] and took 8.4% longer. Worse on all eight sources. Intervals use 3,000 paired within-source resamples, not additional training seeds. Subject–verb agreement improved in both narrow variants, but no gain on swapped facts, and both reptile samples still degenerated into numbers. One 64K sample stopped before 16 tokens. Keep 32K × 512 for now. This doesn't settle larger vocabularies with long training or a different head. [RecursiveGPT](https://arxiv.org/html/2608.26973v1) used **untied** factorized input and output tables, unlike our shared table.
+
+An additional intervention on `read-base-carry`: removing only prior depth history hurts suffix loss by 0.11797, versus 0.00640 for only the direct message or 0.03468 for only previous-pass KV. Keeping only depth history costs 0.04815; removing all three routes costs 0.25666 [0.23673, 0.27762]. Restoring reproduced the original score. Depth history became the main pathway rather than a free extra benefit.
+
+### 19 December 19:31 UTC · Mixed branch memory recovery
+
+The 64K run finished. The next trial (`branch-mixed`) ran out of memory on its **first validation** with the graph and optimizer resident, before a checkpoint. The 2+1 configuration had passed isolated training but left too little space on this shared desktop. Switch all three 768-channel variants to 1+1+1 rows, still one AdamW update for 2,400 nominal targets. No other GPU processes were interrupted. Checked three different target masks including a fully ignored row: relative gradient differences below 0.48% against unsplit FP16. Optimizer and validation with graph retained passed for mixed, mixed-read and 12×64, peaking at 2,487, 2,546 and 2,457 MiB allocated respectively. At least 1,825 MiB free in those checks. Earlier timing estimates used 2+1; use actual training times for selection.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

@@ -165,7 +165,7 @@ def train(name: str, seed: int, batch: int, until: int) -> int:
     split = variant in {'branch-12', 'branch-mixed', 'branch-mixed-read'}
     settings = PretrainSettings(model=MODELS[variant], seed=seed, batch_size=batch,
                                 eval_batches=60 // batch, pass_conditioning=variant != name,
-                                microbatch_rows=2 if split else None)
+                                microbatch_rows=1 if split else None)
     if until <= 0 or until % settings.eval_interval:
         raise ValueError('Choose a positive multiple of the validation interval.')
     directory = ROOT / f'{name}-s{seed}-b{batch}'
