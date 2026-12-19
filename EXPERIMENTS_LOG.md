@@ -90,6 +90,7 @@ Loss is measured in nats per predicted token. `Δ time` means **loss difference 
 | Hourglass | 3.96074 | 2,254 | +0.09312 | 3.52687 | 0.32803 | 3 | 1.63% |
 | Pyramid-16 | 3.92092 | 1,774 | −0.07559 | 3.49372 | 0.33566 | 5 | 3.35% |
 | Pass conditioning | 3.92855 | 2,034 | +0.00341 | 3.49799 | 0.32173 | 6 | 1.91% |
+| Pyramid-64 | 3.96723 | 1,774 | −0.02929 | 3.54242 | 0.32467 | 4 | 0.32% |
 
 **Three passes:** 36.5% more active time for a 0.0033 loss improvement at equal targets. The model is using its third pass: its average reentry gate went from 0.014 at 3,500 updates to 0.262 at 12,000. Passes two and three had cosine similarity 0.832, not identical states. Both reptile lists wandered off category, and the towel explanation included “the sun’s neck”. No evidence yet that the third pass pays for itself. Revisit after the learning curve flattens. The snapshot and evaluation completed before the memory trial started.
 
@@ -224,6 +225,12 @@ Agreement is learned early. None convincingly handles reversing comparisons or d
 At 100.8M targets `control-timed` ended at **3.39529** vs **3.39388** original. Mean of the last five validations 3.40360 vs 3.40299, with only one point favouring conditioning. Active time 7,126 vs 7,002 seconds. No detectable improvement. This is a decision not to add complexity, not evidence of a meaningful disadvantage.
 
 The pass signal mattered more *inside* the trained model: removing it cost 0.00241 suffix loss and reversing it cost 0.01059. Real suffix loss was 2.98240, prefix benefit 0.35244, repeat rate 1.26%. Fact swaps remained at 6/32. It passed both alternatives in 24/24 agreement, 4/24 category, 2/24 comparison and 2/24 changed-plan pairs. Neither comparisons nor changed plans had a single underlying story correct in both question directions. One swimming list turned into camping after “A sleeping bag”. No matched original 42k text is available. Resume the remaining queue with ordinary learned residual gates only, starting with Pyramid-64. Reconsider an explicit progress signal if loop counts become variable.
+
+### 19 December 03:59 UTC · A wider centre did not win
+
+Both pyramids took 1,774 active seconds to 12k. The 64-wide version trailed the 16-wide one at all five recent validations, with a mean loss gap of 0.0495. It also scored worse on real suffixes across all eight sources (paired difference +0.0487, 95% interval +0.0383 to +0.0589) and gained 0.0110 less from the true distant prefix. Bypassing the middle block cost 0.00222 vs 0.00072 at width 16. A model relying more on its middle block need not be a better model. The pyramids also differ in depth, so this isn't a pure width effect.
+
+Pyramid-64 got 20/24 agreement pairs, 1/24 categories, 2/24 comparisons and 4/24 changed plans. Repetition was low, yet the swimming list followed “A towel” with “Bonds” and then wandered into teeth. Prefer Pyramid-16 so far. Deep-64 tests whether *several* narrow transformations buy more capability.
 
 ## Research notes and hypotheses
 
