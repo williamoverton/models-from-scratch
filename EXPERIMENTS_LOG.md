@@ -609,6 +609,15 @@ Will's question is about learned representations, not compression. Replayed the 
 
 The 32,768 extra merges accounted for 1,047,094 of 28,731,890 valid targets (3.64%). Sparse exposure is plausible, not a demonstrated explanation: the 64K model already beats 32K at 256 channels, and may still be constrained by that output width. Continue both factorised models to 100.8M alongside full-width 32K. Compare change in bits per byte on identical passages and property knowledge. Deprioritize hourglass and pyramid-64 extensions to make room: both lost on matched-target and suffix quality, with stronger narrow alternatives retained.
 
+### 19 December 23:45 UTC · Slots on the convolution and depth-read trunk
+
+| 28.8M targets | Active s | Validation | Suffix | Prefix gain | Facts /32 | Static box | Changed box | Property | Via invented name |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Read-conv | 2,113 | 3.88098 | 3.45221 | 0.34098 | 8 | 49.81% | 11.31% | 49.12% | 47.85% |
+| + slots | 2,167 | 3.89354 | 3.46894 | 0.33898 | 6 | 40.93% | 9.99% | 47.85% | 50.00% |
+
+Adding slots cost 2.6% more time. Bypassing them after training hurt suffix loss (+0.04781), yet training with them also hurt versus the matched control (+0.01673 [0.00717, 0.02607]). Box recall fell 8.88 points [−14.82, −2.36] when nothing moved. Tracking changes was inconclusive (−1.32 points [−4.03, +1.53]). No comparisons or changed plans survived both question directions. Repeated four-grams fell in lists (31.72% to 17.47%) but rose elsewhere (0.75% to 2.85%). The camping list cycled through types of “bag”. Do not add slots to the leader. The original-trunk memory extension remains an independent check for later gains.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
