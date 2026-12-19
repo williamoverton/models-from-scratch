@@ -65,6 +65,10 @@ def _branches(count: int | tuple[int, ...], mix_after: tuple[int, ...], *, read:
                    block_schedule=(*_BASE.block_schedule[:3], core, *_BASE.block_schedule[4:]))
 
 
+_MIDDLE = Loop(('convolution', 'convolution', 'global') * 2, 2)
+_MIDDLE_MODEL = replace(_BASE, embedding_dim=576, num_heads=9, feed_forward_dim=960,
+                        block_schedule=(*_BASE.block_schedule[:3], _MIDDLE, *_BASE.block_schedule[4:]))
+
 # Preserve the two global reads while changing the ratio of local attention to convolution.
 MODELS = {
     'control': _BASE,
@@ -99,6 +103,9 @@ MODELS = {
     'memory': _core((*_CORE.blocks[:4], 'slots', *_CORE.blocks[4:])),
     'mtp': DraftConfig(),
     'more-conv': _core(('convolution', 'convolution', 'convolution', 'global') * 2),
+    'middle-depth': _MIDDLE_MODEL,
+    'middle-mlp': replace(_MIDDLE_MODEL, feed_forward_dim=1280,
+                          block_schedule=('global', 'convolution', _MIDDLE, 'convolution', 'global')),
     'no-conv': replace(_BASE, block_schedule=(
         'global', ('local', 64), 'global',
         Loop((('local', 64),) * 3 + ('global',) + (('local', 128),) * 3 + ('global',), 2),

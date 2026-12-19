@@ -340,8 +340,20 @@ Seven warmed updates at 3 × 800, median preview speed over three warm samples a
 | Original | 3.39388 | 3.40299 | 7,002 | — | — | — | — |
 | Pass conditioning | 3.39529 | 3.40360 | 7,126 | 2.98240 | 0.35244 | 6 | 1.26% |
 | More convolution | 3.39101 | 3.39921 | 6,886 | 2.97650 | 0.35568 | 13 | 1.53% |
+| Wide | 3.40345 | 3.41241 | 5,683 | 2.98835 | 0.36305 | 7 | 2.91% |
 
 **More convolution:** still ahead of the original on each of the five latest validations, but the endpoint advantage shrank from 0.01982 to 0.00287. The 13 successful fact pairs came from only 32 correct decisions out of 64. Strict agreement 22/24, categories 7/24, comparisons 4/24, changed plans 1/24. Neither relation nor plan reversals survived both question directions on a single story. A reptile list drifted to dogs, faucets and meat. No clear reasoning breakthrough.
+
+**Wide:** at 42k the mean of the last five validations trails the original on all eight sources. Nevertheless, Wide reached loss below 3.5 in 4,404 active seconds versus 5,161 for more convolution and 5,340 for the original (first of two consecutive readings below the threshold). At 5,683 seconds it beat the interpolated original by 0.07025. Versus more convolution on identical passages: suffix loss +0.01184 [0.00308, 0.02034], prefix gain +0.00737 [0.00081, 0.01390]. Greater sensitivity to swapped context did not make predictions better on unmodified text. Strict pairs: agreement 23/24, categories 7/24, comparisons 1/24, changed plans 1/24. The reptile list became a sequence of numbers. Keep Wide as the learning-per-hour reference, not the quality winner.
+
+Wide already uses convolution and global attention only. A useful midpoint between Wide's four 640-wide recurrent layers and the convolution leader's eight 512-wide layers is six 576-wide layers with nine 64-wide heads. At about 54M parameters we can either use four outer layers and a 1,280-wide MLP, or six outer layers and a 960-wide MLP. This compares two ways of distributing the same budget, not an isolated MLP-width test.
+
+Queued both after the parallel screens. CUDA graph optimizer replay, summed validation parity and full versus cached logits through position 799 passed for both (maximum absolute logit gap 0.00293). Same warm timing protocol as above:
+
+| 576-wide layout | Parameters | Update ms | Peak allocated MiB | Warm preview tok/s |
+|---|---:|---:|---:|---:|
+| `middle-depth`, 3 + 6×2 + 3 | 54,898,615 | 138.94 | 2,861 | 271.2 |
+| `middle-mlp`, 2 + 6×2 + 2 | 54,437,939 | 129.79 | 2,801 | 286.6 |
 
 ### 19 December · Mixed-width paths
 

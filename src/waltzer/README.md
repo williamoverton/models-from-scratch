@@ -296,6 +296,11 @@ pass two. These are centred corrections to ordinary residuals, not a
 replacement for the learned gates. `uniform_read_delta` measures the
 increase in suffix loss with all depth preferences zeroed.
 
+`middle-depth` and `middle-mlp` run six 576-wide layers twice, alternating
+two convolutions with global attention. The former spends its parameter
+budget on three outer layers per side and a 960-wide feed-forward layer.
+The latter uses two per side and a 1,280-wide feed-forward layer.
+
 `branch-8` runs eight independent 64-channel paths for 16 layers with
 a residual exchange at layer 8. Compare `branch-independent` (no exchange),
 `branch-frequent` (every four layers), `branch-read` (midpoint exchange plus
