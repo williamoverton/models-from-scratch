@@ -146,6 +146,23 @@ This comparison asks if extra depth can usefully transform a narrow representati
 
 **First speed check:** after a warm-up, median of seven synchronized CUDA Graph forward/backward replays on a fixed 3 × 800 batch was 121.10 ms for `pyramid-64` vs 132.51 ms for `deep-64` (+9.4% time, not +0.62%). Excludes data loading, optimizer, previews, validation and checkpoint writes. The deeper model passed a real CUDA Graph optimizer step, validation parity, the centre intervention and full/cached comparison through position 799. Queued immediately after `pyramid-64`. Hourglass resumed from update 3,959. The longer queue makes it especially important to drop weak candidates before full replication and leave time for confirmation.
 
+### 19 December · What are the short convolutions buying us?
+
+[Liquid's LFM3 write-up](https://www.liquid.ai/blog/lfm3) reports 13 short convolutions, five 256-token local attention and six global attention blocks in 24 layers. Their search actually replaced some convolutions with local attention to improve quality per unit time. Their long-context device speeds aren't our 800-token RTX 2080 case. [Zoology](https://arxiv.org/abs/2312.04927) found that associative recall accounted for 82% of the average perplexity gap in its attention-free comparisons starting at 70M. Not a direct estimate for our hybrids, which all retain global attention. [Convolution for Large Language Models](https://arxiv.org/abs/2607.18413) found gains putting short *residual* filters on Q/K/V. That complements attention rather than replacing it as we do.
+
+Measured all four 512-wide models with fresh weights and identical shapes on the RTX 2080. Repeated in reverse order. Counts below are **applications**, not distinct modules: the loop runs twice. Keep the same global layers. `no-conv` substitutes 64- and 128-token local attention even outside the core. The four models differ by less than 13k parameters.
+
+| Model | Conv / local applications | Update ms | Sampled tokens/s | Peak allocated MiB | Mixer history KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `no-conv` | 0 / 15 | 159.02 | 204.77 | 3152 | 11456 |
+| `less-conv` | 7 / 8 | 149.73 | 221.99 | 3130 | 10132 |
+| `control` | 11 / 4 | 144.62 | 236.39 | 3116 | 9412 |
+| `more-conv` | 15 / 0 | 140.39 | 249.76 | 3102 | 8692 |
+
+Reverse-order run: median of seven warm CUDA Graph updates (3 × 800, autocast, scaler and fused AdamW, no I/O), then median of three warm sampled decodes (512-token prompt, warm-up, 128 cache advances including sampling and host readout, no prefill). First order gave 158.28 / 149.92 / 145.16 / 139.82 ms and 204.32 / 222.46 / 233.46 / 250.95 tokens/s in table order. Measured peak allocated through capture and optimizer initialization, not just replay, since graph workspaces are already allocated during replay. History counts K/V and convolution state, not weights or graph buffers. The preview caches six FP32 values per channel (12 KiB per convolution) versus two FP16 vectors per position (128 or 256 KiB per local attention).
+
+**Finding:** real speed savings, small absolute memory savings. Compared with zero convolutions the control cut update time by 9%, raised sampled throughput by 15% and saved 36 MiB peak training allocation. Switching the last four local applications saved only another 4 ms/update. Keep the zero-convolution trial for matched quality and recall. Random weights cannot tell us which distribution of mixers produces better text. Resumed hourglass at 5,447.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

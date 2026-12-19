@@ -261,7 +261,7 @@ uv run --locked python -m pretraining.trial score trained-models/waltzer-rd-2026
 ```
 
 `control`, `three`, `wide`, `hourglass`, `wide-edges`, `memory`, `mtp`,
-`pyramid-16`, `pyramid-64`, `deep-64`, `more-conv` and `less-conv` start from scratch in
+`pyramid-16`, `pyramid-64`, `deep-64`, `more-conv`, `less-conv` and `no-conv` start from scratch in
 separate directories. `--seed 73` selects a second run. `--batch 2` reduces
 memory and changes the data cursor. Compare like batches. `score` writes
 per-example measurements and text beside the checkpoint; reserve `--final`
@@ -285,6 +285,8 @@ both passes. Positive means the trained model did better with the centre intact.
 `deep-64` extends `pyramid-64` from five to thirteen 64-wide blocks per
 pass. Only the central global block is bypassed for the diagnostic, not
 the whole narrow stack.
+`no-conv` replaces all short convolutions with 64- or 128-position local
+attention. Global layers and cross-loop history are unchanged.
 These research checkpoints are not browser releases.
 
 ### Inspect loop behaviour

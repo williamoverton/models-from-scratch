@@ -68,6 +68,11 @@ MODELS = {
     'memory': _core((*_CORE.blocks[:4], 'slots', *_CORE.blocks[4:])),
     'mtp': DraftConfig(),
     'more-conv': _core(('convolution', 'convolution', 'convolution', 'global') * 2),
+    'no-conv': replace(_BASE, block_schedule=(
+        'global', ('local', 64), 'global',
+        Loop((('local', 64),) * 3 + ('global',) + (('local', 128),) * 3 + ('global',), 2),
+        ('local', 128), 'global', ('local', 128),
+    )),
     'less-conv': _core((('local', 64), ('local', 64), 'convolution', 'global',
                         ('local', 128), ('local', 128), 'convolution', 'global')),
     'wide': replace(_BASE, embedding_dim=640, num_heads=10, feed_forward_dim=1280,
