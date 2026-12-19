@@ -495,6 +495,16 @@ Keep the same read-conv core. Use a shared token table for input lookup and voca
 
 Single-GPU microbench, random weights, three rows of 800, seven timed updates, three warm decodes after 512 input tokens. Use the unsplit batch: ample headroom and faster. The 4.7% increase in time per update for 64K roughly cancels the measured compression benefit. Quality will decide. The volume of vocabulary logits grows even when the weight matrix stays the same size.
 
+### 19 December 17:46 UTC · Pack and projection checks
+
+All seven new manifests match the original source hashes. Checked every shard's SHA-256, ID bounds and row overlap, including between shards. **53,723,574 training and 4,685 validation windows** at 1,024 targets each, 800 used by the trial. `verified-64k.json` records source counts and manifest identity.
+
+Of 18,257,811 resulting IDs on the fitting sample, just 718,682 (3.94%) use the extra merges. A typical new entry appeared 20 times versus 77 for an older merge. 210 added entries never surfaced as final tokens because later merges can absorb them. On held-out excerpts the added entries cover 3.90% of tokens (mix weighted). “ photosynthesis” and “ mitochondria” each go from three tokens to one, but “ Lizards” and “ Geckos” are unchanged. Don't assume a larger table solves that particular prompt. See `token-frequency-64k.json`.
+
+CUDA checks: both projections and the shared table received finite nonzero gradients, including training with the maximum ID. Graph training, optimizer and cached decoding through position 799 worked. Largest measured incremental logit difference from full-prefix inference was below 0.0015. A full unchunked reference loss calculation triggered an allocator retry at 64K; it completed and agreed with the ordinary chunked validation path within 0.000004 nats per token. Monitor the live 64K job separately. The original 76k suffix results reproduced, and all 34 configurations round-tripped. Both tokenizers preserved the same continuation boundaries across all 512 passages (112,491 scored bytes). Read-conv at 12k: **1.44642 bits/byte**.
+
+[Lotz et al.](https://aclanthology.org/2025.acl-long.1546/) found limited English task differences across their tokenizer choices. [Huang et al.](https://proceedings.mlr.press/v267/huang25bb.html) instead expanded **input** vocabulary with multi-grams, without making the model predict every extra symbol. Neither predicts a guaranteed improvement from doubling a tied output vocabulary. This is why the narrowed 32K model matters as a separate control.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
