@@ -94,6 +94,7 @@ Loss is measured in nats per predicted token. `Δ time` means **loss difference 
 | Deep-64 | 3.96004 | 1,980 | +0.02094 | 3.52470 | 0.33743 | 6 | 1.18% |
 | Wide edges | 3.91842 | 1,797 | −0.07302 | 3.48405 | 0.35546 | 3 | 1.88% |
 | Wide | 3.91408 | 1,626 | −0.13860 | 3.48337 | 0.34139 | 6 | 2.18% |
+| More convolution | 3.90858 | 1,959 | −0.03690 | 3.47339 | 0.33997 | 7 | 0.79% |
 
 **Three passes:** 36.5% more active time for a 0.0033 loss improvement at equal targets. The model is using its third pass: its average reentry gate went from 0.014 at 3,500 updates to 0.262 at 12,000. Passes two and three had cosine similarity 0.832, not identical states. Both reptile lists wandered off category, and the towel explanation included “the sun’s neck”. No evidence yet that the third pass pays for itself. Revisit after the learning curve flattens. The snapshot and evaluation completed before the memory trial started.
 
@@ -258,6 +259,12 @@ It identified both assignments in only 3/32 fact swaps. Agreement 19/24, categor
 Wide beat the original on the last five validation readings (mean 3.96002 vs 3.97814) using 19% less training time at 12k. It also beat Wide edges by 171 seconds. Real suffix loss was practically tied across the two wide models (difference −0.00068, paired 95% interval −0.01134 to +0.01008). The shallower model got **less** benefit from the correct distant prefix (−0.01407, interval −0.02332 to −0.00475). Short-term likelihood and long-context use need not move together.
 
 Strict pairs: agreement 19/24, categories 1/24, comparisons 5/24, changed plans 0/24. It put “Cats” in the reptile list, and switched from a swimming bag to units of time. Prefer both wide variants for further training rather than picking one based only on this small loss difference. A useful next combination is Wide plus the trace memory, testing whether cheap recurrent state can improve its context use.
+
+### 19 December 06:04 UTC · Six convolutions and two global reads per pass
+
+Replacing the two local attention blocks in the core with convolutions improved the last five validation readings against the original (mean 3.95890 vs 3.97814), saving 55 seconds by step 12k. Real suffix loss beat Wide by 0.00998 (paired interval 0.00019 to 0.01945 better), but the estimated difference in benefit from distant context was only −0.00142 (−0.00915 to +0.00625). Wide still learns more quickly per hour.
+
+Category odds shifted correctly 20/24 times but only 2/24 pairs actually flipped correctly. Strict agreement 18/24, comparisons 1/24, changed plans 4/24. One sample put a mouse under reptiles and the swimming list offered “A painting sheet”. Low repetition and good likelihood don't solve the category errors. Advance this one and check whether the opposite change shows a consistent trend.
 
 ## Research notes and hypotheses
 
