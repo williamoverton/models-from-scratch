@@ -340,6 +340,11 @@ pass two. These are centred corrections to ordinary residuals, not a
 replacement for the learned gates. `uniform_read_delta` measures the
 increase in suffix loss with all depth preferences zeroed.
 
+`read-local` keeps the 128-token local attention at block six but uses
+a convolution at block two. Compare it with `read-base` (64- and
+128-token local layers) and `read-conv` (neither). All three still mix
+128-token current-pass attention with global first-pass history on pass two.
+
 `read-base-carry` lets the second pass read the first pass's completed
 updates on the 512-wide model. `read-conv` and `read-wide` add four
 within-pass reads to `more-conv` and `wide` respectively.
