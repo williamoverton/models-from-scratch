@@ -171,6 +171,18 @@ preserves document boundaries. Each `-32k-ctx1024` directory appears only
 after all its shards are written. Rerun to skip completed packs. The original
 `-8k-ctx1024` packs are unchanged.
 
+For the 64K vocabulary experiment, use the same excerpts and original
+streams, with separate outputs. This uses every unsigned 16-bit ID:
+the end-of-document marker is 65,535. Neither the tokenizer nor the
+resulting packs can be substituted into an existing 32K checkpoint.
+
+```sh
+uv run --locked python -m pretraining.train_tokenizer --vocab-size 65536
+uv run --locked python -m pretraining.repack \
+  --tokenizer trained-models/tokenizers/waltzer-v1.1-64k.json \
+  --output-root trained-models/pretrain-packs
+```
+
 Alternatively, to rebuild only Wikipedia/Q&A from raw files into a new directory:
 
 ```sh

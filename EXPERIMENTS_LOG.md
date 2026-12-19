@@ -415,6 +415,7 @@ If this persists, test the expansion itself. In the current branch design an uni
 | `read-carry` | 3.94670 | 3.99429 | 2,043 | 3.51686 | 0.32980 | 5 | 1.77% | +0.01847 |
 | `read-16` | 3.93065 | 3.97714 | 1,787 | 3.50218 | 0.34026 | 7 | 1.19% | −0.00100 |
 | `read-conv` | 3.88098 | 3.92664 | 2,113 | 3.45222 | 0.34098 | 8 | 5.91% | +0.28465 |
+| `read-wide` | 3.94074 | 3.99110 | 1,816 | 3.50255 | 0.34335 | 6 | 2.24% | +0.13857 |
 
 `read-base` beat the original on **all eight sources** over the latest five validations (mean difference −0.03356). It beat even more convolution on the separate real suffixes by 0.01274 [0.00370, 0.02156], but trailed the original by 0.00905 at equal time. Removing learned depth preferences hurt suffix prediction substantially. The 4.35% repetition deserves scrutiny: three list continuations contributed 81 of 97 duplicate four-grams. It turned a camping list into repeated “A cockpit”. Strict pairs 18/24 agreement, 3 categories, 7 relations, 4 changed plans, with no fully consistent relation or plan reversals.
 
@@ -454,6 +455,29 @@ Paired six prompts (reptiles, camping, flowers, tools, colours, kitchen) ending 
 | Original 76k | 0.01% | 52.63% | 3.14% | 3.96% |
 
 The effect on digit probability is clear. The effect on repetition varies, and removing the space still did not yield good reptile lists. One no-space read-conv continuation ended early. For manual tests end the prompt at `-`, not `- `. Keep the original stress prompt and sampler unchanged so the comparison remains paired. Do not count this as an architecture improvement.
+
+### 19 December 17:33 UTC · Wide does not benefit from residual reads
+
+`read-wide` takes 190 more seconds than Wide, loses 0.02666 validation nats per target and is worse on identical suffixes by 0.01919 [0.01043, 0.02855]. There is no clear improvement in context gain (+0.00196 [−0.00572, +0.00967]). The depth queries are used, but introducing them after every block of a four-block core performs worse than leaving that core alone. Keep plain Wide for longer comparisons.
+
+### 19 December 17:36 UTC · Matched 64K tokenizer
+
+Could spending half as many dimensions on each of twice as many entries help? Keep the 32K tokenizer and packs intact. Retrain from the same 8,000 four-row excerpts (32,768,000 original IDs, training only) to isolate vocabulary size. One random excerpt per stratum, with strata allocated according to source update share, not raw file size. This represents the training mix, not necessarily rare words or the world. All 32,500 original BPE merges are an exact prefix of the new 65,268. Twelve control IDs still follow the merges. SHA-256: `3676220da2006c883cf09caa0490f0e1bd367a4f5d36dbed9894d3ea767fc7dc`.
+
+| Validation source | Update share | 32K IDs | 64K IDs | Saving |
+|---|---:|---:|---:|---:|
+| Wikipedia | 15.0% | 44,587 | 42,414 | 4.87% |
+| Q&A | 3.6% | 36,435 | 34,977 | 4.00% |
+| FineWeb | 28.7% | 36,245 | 34,682 | 4.31% |
+| arXiv | 16.5% | 38,134 | 37,178 | 2.51% |
+| YouTube | 14.6% | 34,278 | 32,822 | 4.25% |
+| PrimeIntellect Math | 0.5% | 41,253 | 40,625 | 1.52% |
+| Swallow Math | 6.1% | 40,694 | 39,995 | 1.72% |
+| FineWeb-Edu | 15.0% | 36,002 | 34,305 | 4.71% |
+
+Sixteen held-out excerpts per source. Ratio of mix-weighted counts: **3.96% fewer tokens**, not the much larger improvement reported against 8K by the training script. This tells us nothing yet about prediction quality or speed.
+
+The native pack converter used to consume the start of the next character after a stray leading UTF-8 continuation byte. It now preserves split-edge fragments as bytes and rejects malformed interior sequences. Python/native checks passed for both vocabularies on 54 sampled documents/fragments plus Unicode, long runs, literal control text, EOD (including ID 65,535), truncated edges and invalid inputs. Python Unicode database 16.0.0. Full 1,024-target repack launched separately under `trained-models/pretrain-packs` using the original 8K streams.
 
 ## Research notes and hypotheses
 

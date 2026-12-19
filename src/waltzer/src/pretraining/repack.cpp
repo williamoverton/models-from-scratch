@@ -84,23 +84,38 @@ void append(std::string_view text, Tokens& out) {
 // retain its bytes rather than inserting replacement characters.
 void document(std::string_view text, Tokens& out) {
     size_t start = 0;
+    // A split may also start inside a character. Never consume the first
+    // complete character as part of a stray continuation byte.
+    while (start < text.size() && (uint8_t(text[start]) & 0xc0) == 0x80)
+        out.push_back(uint8_t(text[start++]));
     int previous = -1;
-    for (size_t i = 0; i < text.size();) {
+    for (size_t i = start; i < text.size();) {
         size_t pos = i;
         uint32_t cp = uint8_t(text[i++]);
         if (cp >= 128) {
+            if (cp < 0xc2 || cp > 0xf4) throw std::runtime_error("Invalid UTF-8 lead byte");
             int extra = cp < 224 ? 1 : cp < 240 ? 2 : 3;
+            uint32_t minimum = extra == 1 ? 0x80 : extra == 2 ? 0x800 : 0x10000;
             cp &= 0x7f >> (extra + 1);
             if (i + extra > text.size()) {
                 append(text.substr(start, pos - start), out);
-                for (; pos < text.size(); ++pos) out.push_back(uint8_t(text[pos]));
+                out.push_back(uint8_t(text[pos]));
+                for (; i < text.size(); ++i) {
+                    if ((uint8_t(text[i]) & 0xc0) != 0x80) throw std::runtime_error("Invalid UTF-8 suffix");
+                    out.push_back(uint8_t(text[i]));
+                }
                 return;
             }
-            while (extra--) cp = (cp << 6) | (text[i++] & 63);
-            if (cp >= classes.size()) throw std::runtime_error("Invalid Unicode scalar");
+            while (extra--) {
+                uint8_t byte = text[i++];
+                if ((byte & 0xc0) != 0x80) throw std::runtime_error("Invalid UTF-8 continuation");
+                cp = (cp << 6) | (byte & 63);
+            }
+            if (cp < minimum || (cp >= 0xd800 && cp <= 0xdfff) || cp >= classes.size())
+                throw std::runtime_error("Invalid Unicode scalar");
         }
         int kind = classes[cp];
-        if (pos && (kind != previous || kind == 0)) {
+        if (previous != -1 && (kind != previous || kind == 0)) {
             size_t boundary = pos - (kind == 1 && text[pos - 1] == ' ');
             append(text.substr(start, boundary - start), out);
             start = boundary;
