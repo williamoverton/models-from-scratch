@@ -172,6 +172,14 @@ Will chose to spend the remaining time on distinct experiments, not training-see
 
 The existing control supplies validation and time curves at all boundaries, but a full paired generation evaluation only at 76k. Don't infer early control sample scores from later weights. Treat small differences as provisional, compare curve trends and reserve the separate confirmation prompts for finalists. This supersedes the replication plan above.
 
+### 19 December · Tell the shared blocks where they are
+
+Will suggested code-supplied pass number, layer number and progress. [Universal Transformers](https://arxiv.org/abs/1807.03819) add separate fixed sinusoidal signals for token position and recurrent step. [LoopFormer](https://arxiv.org/abs/2602.11451) conditions on elapsed fraction and step size so inference can use different numbers of passes. [LoopMoE](https://arxiv.org/abs/2606.04438) combines the token state with the iteration to modulate normalization. [What Makes Recurrence Effective?](https://arxiv.org/abs/2609.36636) found that even scalar branch gates can compete with channel-wise modulation, with gains dependent on layout and inference depth. Those results don't establish a win for two fixed passes at 54M.
+
+Waltzer already selects a different pair of token-dependent residual gates for every shared block and pass. At step 76k, block eight's mean mixer gate changed from 0.411 to 0.661, and its feed-forward gate from 0.782 to 0.271. These are write strengths, not semantic importance scores. The shared feature projections still have no explicit pass input. Each block has distinct weights from the other blocks, and at fixed depth the pass and block already determine percent complete.
+
+Candidate test: give each shared block a learned, zero-initialized vector for its mixer input and another for its feed-forward input. Multiply normalized channels by `1 + s × vector`, where code supplies `s = −1` on pass one and `+1` on pass two. This costs 8 × 2 × 512 = 8,192 parameters, no input tokens and no additional KV cache. Keep existing write gates. Compare against the control and evaluate with the new signal zeroed or swapped. This tests pass-specific feature selection, not whether a model can be told automatically which facts will matter.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
