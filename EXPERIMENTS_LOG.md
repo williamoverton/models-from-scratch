@@ -84,8 +84,11 @@ Loss is measured in nats per predicted token. `Δ time` means **loss difference 
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Original control | 3.92839 | 2,014 | 0 | — | — | — | — |
 | Three passes | 3.92508 | 2,749 | +0.15731 | 3.49166 | 0.32922 | 6 | 2.33% |
+| Memory | 3.92033 | 2,151 | +0.02733 | 3.48716 | 0.33653 | 11 | 3.14% |
 
 **Three passes:** 36.5% more active time for a 0.0033 loss improvement at equal targets. The model is using its third pass: its average reentry gate went from 0.014 at 3,500 updates to 0.262 at 12,000. Passes two and three had cosine similarity 0.832, not identical states. Both reptile lists wandered off category, and the towel explanation included “the sun’s neck”. No evidence yet that the third pass pays for itself. Revisit after the learning curve flattens. The snapshot and evaluation completed before the memory trial started.
+
+**Memory:** The small equal-target gain did not pay for the extra training time at 12k. It got both assignments right more often than three passes but the same total choices (32/64), and one reptile list collapsed into repeated “1” entries. Keep testing rather than interpreting the ablation as a quality win.
 
 ### 19 December · U-shaped channel widths
 
@@ -112,6 +115,17 @@ Resetting the state hurt more than skipping the block. The model relies on previ
 Will's alternative: widen the input and output instead of lengthening the loop. `wide-edges` has 54,581,049 parameters versus 54,441,555 for the deeper hourglass (0.26% apart). Keep the same 384-wide bottleneck and two passes, but use the original **eight** shared blocks. The input embedding and tied output projection go from 512 to 640 channels, costing 4,194,304 extra parameters counted once. Each side has two 640-wide blocks and a 512-wide convolution bridge. The two narrowing steps each bypass 128 channels. This restores the control's 22 block applications versus 32 for `hourglass`.
 
 This is a comparison of two ways of spending a fixed budget, not a pure embedding ablation. The input side now uses two global blocks before the convolution bridge, rather than alternating global, convolution, global. Compare both against uniform `wide`, which has only four shared blocks and no width bottleneck.
+
+### 19 December · Put the U inside every pass
+
+Will proposed progressively halving the shared stack itself. Both new models have eleven blocks per pass and restore the full 512 channels before reentry. They use the same outer layers, gates, and mixer order. The middle block uses one global attention head and can read first-pass history on pass two. The skip stack starts empty on each pass. Each expansion puts back exactly the channels saved by the matching contraction at the same token.
+
+- `pyramid-16`: 512 → 256 → 128 → 64 → 32 → 16 → 32 → 64 → 128 → 256 → 512.
+- `pyramid-64`: 512 → 256 → 128 → 64 → 64 → 64 → 64 → 64 → 128 → 256 → 512.
+
+At 16 dimensions only 3.125% of the original channels reach the centre directly. The surrounding layers can still mix information into or out of them. To see if the model actually uses that central block, score the same held-out suffixes with its output replaced by its input in both passes. Positive bypass-minus-normal loss indicates reliance, not necessarily superiority to a different trained architecture. These are smaller models, so compare the two floors directly before comparing them with the larger control.
+
+Exact counts: **39,639,450** for the 16 floor and **39,741,706** for the 64 floor. Both completed a CUDA Graph optimizer update, matched the full validation calculation and decoded through position 799 with maximum tested logit differences below 0.0027. Verified the centre intervention fired twice at the intended width and that removing the hook restored the original logits. No trained quality result follows from these checks. They are queued after the outer hourglass, whose training resumed at update 338.
 
 ## Research notes and hypotheses
 

@@ -40,6 +40,7 @@
 - Collect loop telemetry on fixed validation batches only. Remove hooks before returning to training or generation; never synchronize per layer or retain states across batches.
 - Keep `pretraining.trial` separate from normal training. Only explicit research stages have an update limit. Preserve original run directories, match evaluation rows across variants and record comparative evidence in `../../EXPERIMENTS_LOG.md`. Do not use the confirmation split for selection.
 - `slots` has its own FP32 history per pass and sequence. Compare chunked training with token-by-token decoding when changing it. Keep MTP teachers out of the causal trunk and held-out loss. Neither experiment is a release format.
+- `Hourglass` bypasses channels around the whole loop. `Pyramid` saves and restores channels independently inside each pass. Never move the skips across positions. Verify full-forward/cached parity and checkpoint reconstruction when changing their schedules.
 - Keep the fused Triton residual limited to single-token CUDA decoding. Capture sampling with the sequence's own generator and check termination and numerical errors in token order when reading batches.
 - Keep repetition history on the GPU and scoped to the generated continuation. Exempt whitespace-only tokens and control IDs, and adjust logits before top-k selection.
 - Keep the README current with launch, preparation, and recovery commands. Follow the root policy on explicit test and smoke-run authorization.

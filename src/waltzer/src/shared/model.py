@@ -8,7 +8,7 @@ from torch import nn
 from torch.nn import functional as F
 from flash_attn import flash_attn_func
 
-from .config import BlockSpec, Hourglass, Loop, ModelConfig
+from .config import BlockSpec, Hourglass, Loop, ModelConfig, Pyramid
 from .slot_memory import SlotMemory
 
 
@@ -422,12 +422,49 @@ class _SharedCore(nn.ModuleList):
         return vectors
 
 
+def _narrower(config: ModelConfig, width: int) -> ModelConfig:
+    """Preserve the FFN ratio and use one smaller head below the original head width."""
+    head_dim = min(width, config.embedding_dim // config.num_heads)
+    if width <= 0 or width % head_dim or head_dim % 2:
+        raise ValueError("A stage needs whole attention heads with even channel counts.")
+    return replace(config, embedding_dim=width, num_heads=width // head_dim,
+                   feed_forward_dim=width * config.feed_forward_dim // config.embedding_dim)
+
+
+class PyramidCore(_SharedCore):
+    """Execute the mirrored width changes within a pass, never across tokens or passes."""
+
+    def __init__(self, config: ModelConfig, spec: Pyramid):
+        n = len(spec.blocks)
+        if n % 2 == 0 or not 0 < spec.minimum_width <= config.embedding_dim:
+            raise ValueError("A pyramid needs a single centre and a valid minimum width.")
+        self.widths = tuple(max(spec.minimum_width, config.embedding_dim >> min(i, n - 1 - i))
+                            for i in range(n))
+        super().__init__(_build_block(_narrower(config, width), block, spec.passes)
+                         for width, block in zip(self.widths, spec.blocks, strict=True))
+
+    def forward(self, vectors, pass_index, states, step, memory):
+        """Save only channels leaving the active stream; restore them in reverse order."""
+        skips = []
+        for width, block in zip(self.widths, self, strict=True):
+            if width < vectors.size(-1):
+                skips.append(vectors[..., width:])
+                vectors = vectors[..., :width]
+            elif width > vectors.size(-1):
+                vectors = torch.cat((vectors, skips.pop()), dim=-1)
+            vectors = _apply_block(block, vectors, states, step, pass_index, memory)
+        return vectors
+
+
 class LoopBlock(nn.Module):
     """Refine a fixed input with repeated passes through one learned core."""
 
     def __init__(self, config: ModelConfig, spec: Loop):
         super().__init__()
-        self.core = _SharedCore(_build_block(config, block, spec.passes) for block in spec.blocks)
+        if isinstance(spec, Pyramid):
+            self.core = PyramidCore(config, spec)
+        else:
+            self.core = _SharedCore(_build_block(config, block, spec.passes) for block in spec.blocks)
         self.passes = spec.passes
         if self.passes > 1:
             self.reentry_norm = nn.LayerNorm(config.embedding_dim)
@@ -462,21 +499,12 @@ class _HourglassBlock(LoopBlock):
     """Process the leading channels at reduced width, bypassing the others unchanged."""
 
     def __init__(self, config: ModelConfig, spec: Hourglass):
-        head_dim = config.embedding_dim // config.num_heads
         if not 0 < spec.core_dim < spec.bridge_dim < config.embedding_dim:
             raise ValueError("Hourglass widths must decrease toward the core.")
-        if spec.bridge_dim % head_dim or spec.core_dim % head_dim:
-            raise ValueError("Each width must contain a whole number of heads.")
-
-        def narrower(width: int) -> ModelConfig:
-            """Keep head size and the feed-forward expansion ratio fixed."""
-            return replace(config, embedding_dim=width, num_heads=width // head_dim,
-                           feed_forward_dim=width * config.feed_forward_dim // config.embedding_dim)
-
-        super().__init__(narrower(spec.core_dim), spec)
+        super().__init__(_narrower(config, spec.core_dim), spec)
         self.bridge_dim = spec.bridge_dim
         self.core_dim = spec.core_dim
-        bridge = narrower(spec.bridge_dim)
+        bridge = _narrower(config, spec.bridge_dim)
         self.down = TransformerBlock(bridge, "convolution")
         self.up = TransformerBlock(bridge, "convolution")
 

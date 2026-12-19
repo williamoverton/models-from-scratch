@@ -30,6 +30,13 @@ class Hourglass(Loop):
 
 
 @dataclass(frozen=True)
+class Pyramid(Loop):
+    """Halve the active channels toward the middle of every pass, then restore them."""
+
+    minimum_width: int
+
+
+@dataclass(frozen=True)
 class ModelConfig:
     """Architecture settings needed to construct model weights and run inference."""
 
@@ -67,8 +74,12 @@ class ModelConfig:
         def layer(spec):
             if not isinstance(spec, Mapping):
                 return block(spec)
-            loop_type = Hourglass if "bridge_dim" in spec else Loop
-            return loop_type(**dict(spec, blocks=tuple(block(item) for item in spec["blocks"])))
+            fields = dict(spec, blocks=tuple(block(item) for item in spec["blocks"]))
+            if "bridge_dim" in fields:
+                return Hourglass(**fields)
+            if "minimum_width" in fields:
+                return Pyramid(**fields)
+            return Loop(**fields)
 
         schedule = tuple(layer(spec) for spec in settings["block_schedule"])
         return cls(**dict(settings, block_schedule=schedule))

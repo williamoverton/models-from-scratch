@@ -11,7 +11,8 @@ from time import perf_counter
 
 import torch
 
-from shared.config import Hourglass, Loop, ModelConfig
+from shared.config import Hourglass, Loop, ModelConfig, Pyramid
+from shared.model import PyramidCore
 from shared.headless import run_headless
 from shared.precision import autocast
 
@@ -35,10 +36,19 @@ def _core(blocks, passes=2) -> ModelConfig:
     return replace(_BASE, block_schedule=(*schedule[:3], Loop(blocks, passes), *schedule[4:]))
 
 
+def _pyramid(minimum: int) -> ModelConfig:
+    """Keep identical mixers at all eleven depths for the two bottleneck tests."""
+    wing = ('global', 'convolution', ('local', 64), 'convolution', 'convolution')
+    loop = Pyramid((*wing, 'global', *reversed(wing)), passes=2, minimum_width=minimum)
+    return replace(_BASE, block_schedule=(*_BASE.block_schedule[:3], loop, *_BASE.block_schedule[4:]))
+
+
 # Preserve the two global reads while changing the ratio of local attention to convolution.
 MODELS = {
     'control': _BASE,
     'three': _core(_CORE.blocks, 3),
+    'pyramid-16': _pyramid(16),
+    'pyramid-64': _pyramid(64),
     'hourglass': replace(_BASE, block_schedule=(
         *_BASE.block_schedule[:3],
         Hourglass((*_CORE.blocks, 'convolution', ('local', 128), 'convolution', 'global'),
@@ -134,8 +144,16 @@ def score(path: Path, final: bool) -> None:
     splits = bundle.open_training(stop, verify_shards=False)
     model = build_model(meta['vocab_size'], config).cuda().eval()
     model.load_state_dict(checkpoint['model'])
+    eod = bundle.tokenizer.control_token_ids['<END_OF_DOCUMENT>']
     with autocast():
-        quality = context_quality(model, splits.validation, bundle.tokenizer.control_token_ids['<END_OF_DOCUMENT>'], final=final)
+        quality = context_quality(model, splits.validation, eod, final=final)
+        for core in model.modules():
+            if isinstance(core, PyramidCore):
+                # Erase the centre's contribution in both passes, keeping the skip paths intact.
+                centre = core[len(core) // 2]
+                with centre.register_forward_hook(lambda module, args, output: args[0]):
+                    bypass = context_quality(model, splits.validation, eod, final=final)
+                quality['centre_bypass_delta'] = bypass['suffix_nll'] - quality['suffix_nll']
     with autocast():
         result = evaluate(model, bundle.tokenizer, final=final)
     result['passages'] = quality.pop('passages')
