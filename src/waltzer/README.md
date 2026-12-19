@@ -261,7 +261,7 @@ uv run --locked python -m pretraining.trial score trained-models/waltzer-rd-2026
 ```
 
 `control`, `three`, `wide`, `hourglass`, `wide-edges`, `memory`, `mtp`,
-`pyramid-16`, `pyramid-64`, `more-conv` and `less-conv` start from scratch in
+`pyramid-16`, `pyramid-64`, `deep-64`, `more-conv` and `less-conv` start from scratch in
 separate directories. `--seed 73` selects a second run. `--batch 2` reduces
 memory and changes the data cursor. Compare like batches. `score` writes
 per-example measurements and text beside the checkpoint; reserve `--final`
@@ -282,6 +282,9 @@ Their eleven blocks narrow from 640 through 320, 128 and 64 to a floor
 of 16 or 64 and then reverse the process. `centre_bypass_delta` is the change
 in suffix loss when the centre block's output is replaced by its input on
 both passes. Positive means the trained model did better with the centre intact.
+`deep-64` extends `pyramid-64` from five to thirteen 64-wide blocks per
+pass. Only the central global block is bypassed for the diagnostic, not
+the whole narrow stack.
 These research checkpoints are not browser releases.
 
 ### Inspect loop behaviour

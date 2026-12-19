@@ -138,6 +138,14 @@ The new 16-channel centre sees 2.5% of the outer channels at once. No learned sk
 
 Measured **54,284,062** parameters for `pyramid-16` and **54,386,318** for `pyramid-64`. All eleven configurations survived a JSON round trip. Both scaled pyramids passed CUDA Graph training, validation, centre bypass and restoration, and cached decode through the final position (maximum tested logit difference 0.00293). Rechecked both other variable-width variants for training and validation. Hourglass resumed at update 1,034 after the checks.
 
+### 19 December · More processing at the narrowest width
+
+Will proposed spending the savings on extra layers at the bottom. `deep-64` keeps `pyramid-64`'s outer layers, skips and middle global attention block. Add four short convolutions and four local attention blocks with a 64-token window, split evenly around the middle. The number of consecutive 64-wide blocks grows from five to thirteen. The model now applies 19 blocks per pass, 44 total including the six outer blocks. Only **338,464 extra parameters** (54,724,782 total, +0.62%). The middle-block bypass probe still measures one block, not the whole stack.
+
+This comparison asks if extra depth can usefully transform a narrow representation. Wide projections scale quadratically in width, but attention over positions, kernel launches, normalization and serial latency do not. Compare measured loss per active hour and actual samples before deciding whether the extra depth is cheap in practice.
+
+**First speed check:** after a warm-up, median of seven synchronized CUDA Graph forward/backward replays on a fixed 3 × 800 batch was 121.10 ms for `pyramid-64` vs 132.51 ms for `deep-64` (+9.4% time, not +0.62%). Excludes data loading, optimizer, previews, validation and checkpoint writes. The deeper model passed a real CUDA Graph optimizer step, validation parity, the centre intervention and full/cached comparison through position 799. Queued immediately after `pyramid-64`. Hourglass resumed from update 3,959. The longer queue makes it especially important to drop weak candidates before full replication and leave time for confirmation.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

@@ -36,10 +36,11 @@ def _core(blocks, passes=2) -> ModelConfig:
     return replace(_BASE, block_schedule=(*schedule[:3], Loop(blocks, passes), *schedule[4:]))
 
 
-def _pyramid(minimum: int) -> ModelConfig:
-    """Keep identical mixers at all eleven depths for the two bottleneck tests."""
+def _pyramid(minimum: int, *, extra_pairs: int = 0) -> ModelConfig:
+    """Keep the wings fixed and optionally extend the narrow stage on both sides."""
     wing = ('global', 'convolution', ('local', 64), 'convolution', 'convolution')
-    down = (640, 320, 128, 64, max(minimum, 32))
+    wing += ('convolution', ('local', 64)) * extra_pairs
+    down = (640, 320, 128, 64, max(minimum, 32)) + (minimum,) * (2 * extra_pairs)
     loop = Pyramid((*wing, 'global', *reversed(wing)), passes=2, widths=(*down, minimum, *reversed(down)))
     return replace(_BASE, embedding_dim=640, num_heads=10, feed_forward_dim=1152,
                    block_schedule=(*_BASE.block_schedule[:3], loop, *_BASE.block_schedule[4:]))
@@ -51,6 +52,7 @@ MODELS = {
     'three': _core(_CORE.blocks, 3),
     'pyramid-16': _pyramid(16),
     'pyramid-64': _pyramid(64),
+    'deep-64': _pyramid(64, extra_pairs=2),
     'hourglass': replace(_BASE, block_schedule=(
         *_BASE.block_schedule[:3],
         Hourglass((*_CORE.blocks, 'convolution', ('local', 128), 'convolution', 'global'),
