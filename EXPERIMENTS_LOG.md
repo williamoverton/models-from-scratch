@@ -14,6 +14,8 @@ Loss has been falling, but at 168M targets the sample about Nottinghamshire drif
 
 ## How to read the trials
 
+**Selection priority (19 December, Will):** prefer better language capability and faster learning over raw generation speed. Judge useful continuations, consistency when facts change, and prediction on unseen text together. Check how quickly each run reaches the same quality in targets **and** in active training time. Do not promote a fast model that loses the thread more often, or rule out a stronger model just because it decodes more slowly. Use inference speed to break close quality ties, especially when its gain costs little or nothing. No single validation number, repetition rate or synthetic question set measures intelligence.
+
 - Keep the tokenizer, 800-token context, data order, seed, batch, learning-rate schedule, and validation rows fixed for matched runs. Compare both **same number of targets** and **same active training time**. Time includes validation and checkpointing. Extra loops cost real time even when they barely change the parameter count.
 - Check per-source and weighted validation cross-entropy, fixed-prompt generations, repetition, premature endings and paired context choices. A model cannot win by ending every continuation early. Read the samples: fewer repeated phrases do not establish coherence.
 - Keep fresh prompts for confirmation. Use one training seed (42) per architecture, per Will's 19 December decision. A single-seed screen can reject large regressions but cannot settle a close contest. Keep the strongest recoverable checkpoints, not just the last checkpoint.
@@ -86,12 +88,15 @@ Loss is measured in nats per predicted token. `Δ time` means **loss difference 
 | Three passes | 3.92508 | 2,749 | +0.15731 | 3.49166 | 0.32922 | 6 | 2.33% |
 | Memory | 3.92033 | 2,151 | +0.02733 | 3.48716 | 0.33653 | 11 | 3.14% |
 | Hourglass | 3.96074 | 2,254 | +0.09312 | 3.52687 | 0.32803 | 3 | 1.63% |
+| Pyramid-16 | 3.92092 | 1,774 | −0.07559 | 3.49372 | 0.33566 | 5 | 3.35% |
 
 **Three passes:** 36.5% more active time for a 0.0033 loss improvement at equal targets. The model is using its third pass: its average reentry gate went from 0.014 at 3,500 updates to 0.262 at 12,000. Passes two and three had cosine similarity 0.832, not identical states. Both reptile lists wandered off category, and the towel explanation included “the sun’s neck”. No evidence yet that the third pass pays for itself. Revisit after the learning curve flattens. The snapshot and evaluation completed before the memory trial started.
 
 **Memory:** The small equal-target gain did not pay for the extra training time at 12k. It got both assignments right more often than three passes but the same total choices (32/64), and one reptile list collapsed into repeated “1” entries. Keep testing rather than interpreting the ablation as a quality win.
 
 **Hourglass:** lower repetition did not mean better recall. It passed 3/32 swapped pairs, both lists were off topic and one sample ended early. Suffix loss was higher than memory in all eight sources. Mean paired difference +0.0397 nats/token, 95% interval +0.0300 to +0.0499 from 3,000 within-source passage resamples. This describes uncertainty across these passages, not training seeds. The repeat gate recovered to 0.301. No clear instability, but the narrower, deeper stack trails the original control on loss and time.
+
+**Pyramid-16:** first model to beat the original on both time and validation loss at 12k. It saved four minutes, but the 16-wide centre itself contributed little: bypassing only that block in both passes increased suffix loss by **0.00072**. Real suffix loss relative to memory was +0.0066 (paired 95% interval −0.0037 to +0.0169). Neither reptile list worked and one repeated invented names. The speed result is stronger than the coherence result. Advance for a longer comparison and test whether the 64-wide centre contributes more.
 
 ### 19 December · U-shaped channel widths
 
@@ -185,6 +190,10 @@ Candidate test: give each shared block a learned, zero-initialized vector for it
 Run `control-timed` immediately after `pyramid-16`. Use the same eight shared blocks as the original control, in the same order and with identical initial trunk weights. Fold the two zero-initialized scaling vectors per block into the RMSNorm weights; no new token positions or dense projections. Only repeated blocks receive the signal. Two passes use −1 and +1, with intermediate passes evenly spaced if present.
 
 Before seeing the result: compare mean validation loss over steps 10k, 10.5k, 11k, 11.5k and 12k (original control 3.97814), the 12k endpoint and active-time cost. Check sampled text and whether disabling or reversing the progress signal hurts suffix prediction. If the gain is consistent rather than one noisy checkpoint and quality doesn't regress, start the remaining new variants with `-timed` and compare them with the timed control. If marginal, extend the comparison before changing the baseline. No new parameters will be grafted into checkpoints already in progress.
+
+### 19 December · Quality before decode speed
+
+This priority applies to pass conditioning and the later architecture decisions. Training speed matters through **quality reached per hour**, not raw tokens processed. Retain a candidate that clearly improves coherence or recall at the same exposure even if it processes fewer tokens per second, then test the cost to reach that quality. Where loss, recall and actual text disagree, inspect more matched examples before deciding. The Pyramid-16 speed lead and convolution benchmarks alone do not settle promotion.
 
 ## Research notes and hypotheses
 
