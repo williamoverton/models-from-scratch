@@ -543,6 +543,12 @@ Do our tiny hand-written probes miss real knowledge? Use [BabyLM 2026 public eva
 
 1,024 comparisons in each concept column (chance 50%), 259 static and 831 changed box questions (chance 20%). Bootstrap by property or scene, **not** by individual question. The 64K minus read-conv property difference spans −2.73 to +6.74 percentage points at 95%; no convincing vocabulary win. All three 12k models can often find text already in the prompt but are **below chance** once the state changes. A stale answer matching a literal substring can beat the correct updated state. The original 76k model still struggles. Do not equate improved next-token loss with working memory. Recheck on longer runs.
 
+### 19 December 20:37 UTC · Retire mixed-width branches
+
+Stopped `branch-mixed` at update 9,869 (23,685,600 nominal targets), preserving the latest model and optimizer. At the last common validation, update 9,500, it needed **3,719 s vs 1,598 s** for the original (2.33×) and **1,677 s** for read-conv. Loss was worse too: 4.12982 vs 4.06444 and 3.99887 respectively. Even 8×64 was faster (2,166 s) at similar loss (4.12087). This measures the cost on our GPU, including the one-row memory workaround.
+
+Per Will's speed cutoff, drop mixed widths, the selective mixed-read follow-up and the 12×64 control intended to isolate width at 768 channels. No 12k quality result for these three. Preserve the implementation and checkpoint for reproducibility. The separate 512-channel integrated trials still test whether a full-width block inside each pass restores use of the first pass.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
