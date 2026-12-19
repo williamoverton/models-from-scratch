@@ -414,6 +414,7 @@ If this persists, test the expansion itself. In the current branch design an uni
 | `read-deep` | 3.96812 | 4.01395 | 2,026 | 3.53935 | 0.33607 | 7 | 1.20% | +0.01600 |
 | `read-carry` | 3.94670 | 3.99429 | 2,043 | 3.51686 | 0.32980 | 5 | 1.77% | +0.01847 |
 | `read-16` | 3.93065 | 3.97714 | 1,787 | 3.50218 | 0.34026 | 7 | 1.19% | −0.00100 |
+| `read-conv` | 3.88098 | 3.92664 | 2,113 | 3.45222 | 0.34098 | 8 | 5.91% | +0.28465 |
 
 `read-base` beat the original on **all eight sources** over the latest five validations (mean difference −0.03356). It beat even more convolution on the separate real suffixes by 0.01274 [0.00370, 0.02156], but trailed the original by 0.00905 at equal time. Removing learned depth preferences hurt suffix prediction substantially. The 4.35% repetition deserves scrutiny: three list continuations contributed 81 of 97 duplicate four-grams. It turned a camping list into repeated “A cockpit”. Strict pairs 18/24 agreement, 3 categories, 7 relations, 4 changed plans, with no fully consistent relation or plan reversals.
 
@@ -432,6 +433,12 @@ Even with no midpoint exchange, `branch-independent`'s mean direct gate was just
 ### 19 December 14:22 UTC · Validation memory pressure
 
 `branch-read` completed validation and sampling at 500 but the CUDA allocator twice retried a 20 MiB mapping with about 170 MiB free. Reduced validation vocabulary projection from one 800-token row at a time to chunks of at most 400 positions **after** the complete causal forward. No change to the attention context or training loss. On 3 × 800 the isolated validation peak went from 481 to 381 MiB for this variant and 550 to 496 MiB for mixed reads. Summed cross-entropy matched the old and unchunked calculations on control, MTP and both read layouts, including ignored labels and non-divisible chunks. Resumed at 650; validation and preview at 1,000 succeeded without allocator warnings. Subsequent active timings include the extra projection calls.
+
+### 19 December 17:02 UTC · More convolution plus depth reads
+
+`read-conv` improved the last-five mean on every source versus each parent, though the Q&A difference from `read-base` is tiny. At matched time it beat the original by 0.02742. Suffix loss versus `more-conv` changed by −0.02117 [−0.03038, −0.01164] and versus `read-base` by −0.00843 [−0.01776, +0.00081]. Promising enough to continue to 42k, not enough to choose a winner.
+
+Where did the repetition come from? Count duplicate four-grams separately across the four list continuations and the other 20 completions. At 12k, `read-conv` repeated 118/372 list four-grams (31.72%) versus 14/1,860 elsewhere (0.75%). `read-base` was 22.58% vs 0.70%, and `more-conv` 3.49% vs 0.23%. The two reptile continuations alone account for 104/132 repeats in `read-conv`. Strict agreement only 13/24, category pairs 2/24, comparisons 4/24, changed plans 3/24. We need to distinguish a list-format failure from general repetition without excusing either.
 
 ## Research notes and hypotheses
 
