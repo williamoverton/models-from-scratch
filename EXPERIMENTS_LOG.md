@@ -93,6 +93,7 @@ Loss is measured in nats per predicted token. `Δ time` means **loss difference 
 | Pyramid-64 | 3.96723 | 1,774 | −0.02929 | 3.54242 | 0.32467 | 4 | 0.32% |
 | Deep-64 | 3.96004 | 1,980 | +0.02094 | 3.52470 | 0.33743 | 6 | 1.18% |
 | Wide edges | 3.91842 | 1,797 | −0.07302 | 3.48405 | 0.35546 | 3 | 1.88% |
+| Wide | 3.91408 | 1,626 | −0.13860 | 3.48337 | 0.34139 | 6 | 2.18% |
 
 **Three passes:** 36.5% more active time for a 0.0033 loss improvement at equal targets. The model is using its third pass: its average reentry gate went from 0.014 at 3,500 updates to 0.262 at 12,000. Passes two and three had cosine similarity 0.832, not identical states. Both reptile lists wandered off category, and the towel explanation included “the sun’s neck”. No evidence yet that the third pass pays for itself. Revisit after the learning curve flattens. The snapshot and evaluation completed before the memory trial started.
 
@@ -251,6 +252,12 @@ No source needs even 1% of its shuffled row indices at 76k updates (three 800-to
 Two blocks on each side of a 384-wide, eight-block recurrent core with a 512 bridge and 640-wide embeddings. At 12k this has the best validation loss so far and takes 217 fewer seconds than the original. Relative to Pyramid-16, the difference in real suffix loss isn't decisive (−0.00967, paired interval −0.02126 to +0.00086), but the benefit of a correct distant prefix is larger by 0.01980 (interval +0.01108 to +0.02895).
 
 It identified both assignments in only 3/32 fact swaps. Agreement 19/24, categories 3/24, relations 3/24, changed plans 4/24. A swimming list started with a swimming bag then switched to baking. Keep this candidate for longer comparisons: evidence for using topic information, not yet precise recall. The next trial keeps width 640 throughout but halves the number of shared blocks.
+
+### 19 December 05:31 UTC · A shallower, uniformly wide trunk
+
+Wide beat the original on the last five validation readings (mean 3.96002 vs 3.97814) using 19% less training time at 12k. It also beat Wide edges by 171 seconds. Real suffix loss was practically tied across the two wide models (difference −0.00068, paired 95% interval −0.01134 to +0.01008). The shallower model got **less** benefit from the correct distant prefix (−0.01407, interval −0.02332 to −0.00475). Short-term likelihood and long-context use need not move together.
+
+Strict pairs: agreement 19/24, categories 1/24, comparisons 5/24, changed plans 0/24. It put “Cats” in the reptile list, and switched from a swimming bag to units of time. Prefer both wide variants for further training rather than picking one based only on this small loss difference. A useful next combination is Wide plus the trace memory, testing whether cheap recurrent state can improve its context use.
 
 ## Research notes and hypotheses
 
