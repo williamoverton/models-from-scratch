@@ -239,6 +239,12 @@ Deep-64 extends Pyramid-64 from 11 to 19 blocks per pass. It cost 11.6% more tra
 
 Both reptile completions turned into arithmetic. Strict pairs: agreement 14, categories 2, relations 3 and changed plans 0, each out of 24. Narrow depth can help predict the suffix, but this screen doesn't justify preferring it to the smaller-centre pyramid.
 
+### 19 December 04:46 UTC · Is training looping through the same data?
+
+No source needs even 1% of its shuffled row indices at 76k updates (three 800-token windows per update). That rules out cycling through the packs as a source of repetition, not duplicates in their content. I sampled roughly 512 training windows per source across shards (NumPy seed 619). At least one end-of-document marker appeared in 92% of Q&A windows, 63% of FineWeb, 55% of FineWeb-Edu, 26% of Wikipedia, 13% of YouTube and 4% of arXiv. The two math sources were 94% and 78%. A marker can be at the edge, so these are not exact rates of unrelated text mixing.
+
+[Sequence composition research](https://aclanthology.org/2024.acl-long.427/) found that cross-document context can distract the model. [SkyLadder](https://arxiv.org/html/2503.15450v2) also found benefits from shorter early training windows. A possible follow-on is to test whether unrelated text *before* a document boundary changes our predictions after it. Don't assume the cause from marker counts or change the comparison data mid-screen. Boundary isolation would need to address convolutions as well as attention.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
