@@ -340,6 +340,10 @@ pass two. These are centred corrections to ordinary residuals, not a
 replacement for the learned gates. `uniform_read_delta` measures the
 increase in suffix loss with all depth preferences zeroed.
 
+`read-relu` replaces `read-conv`'s three 1,024-channel SwiGLU projections
+with two 1,536-channel ReLU projections. The matrix parameter count stays
+fixed. Residual gates, depth reads and both loop passes stay in place.
+
 `read-local` keeps the 128-token local attention at block six but uses
 a convolution at block two. Compare it with `read-base` (64- and
 128-token local layers) and `read-conv` (neither). All three still mix

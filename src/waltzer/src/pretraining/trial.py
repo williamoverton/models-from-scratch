@@ -94,6 +94,7 @@ MODELS = {
     'read-base': _reads(_BASE, (2, 4, 6, 8)),
     'read-base-carry': _reads(_BASE, (2, 4, 6, 8), carry=True),
     'read-conv': _READ_CONV,
+    'read-relu': replace(_READ_CONV, feed_forward_type='relu', feed_forward_dim=1536),
     'read-local': _reads(_core((*_CONV_HALF, *_CORE.blocks[4:])), (2, 4, 6, 8)),
     'read-conv-memory': _reads(_core((*_CONV_HALF, 'slots', *_CONV_HALF)), (2, 4, 7, 9)),
     'factor-32k': _FACTORIZED,
