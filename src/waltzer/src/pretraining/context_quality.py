@@ -59,7 +59,7 @@ def context_quality(model, validation, eod: int, *, final: bool = False) -> dict
             logits = model.logits(hidden[:, 191:]).float()
             if isinstance(model, DraftModel) and len(rows) * len(batch) < len(ids):
                 # Same teacher prefixes, NOT measured acceptance on generated text.
-                teacher = model.embeddings.token_embedding(batch[:, 191:-1])
+                teacher = model.embeddings(batch[:, 191:-1])
                 draft = model.draft(hidden[:, 190:-1], teacher)
                 agreement.append((model.logits(draft).argmax(-1) == logits.argmax(-1)).float().mean())
             losses = F.cross_entropy(logits.flatten(0, 1), batch[:, 192:].flatten(), reduction='none')

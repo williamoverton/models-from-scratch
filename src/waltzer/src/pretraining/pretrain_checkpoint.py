@@ -1,6 +1,6 @@
 """Read and publish pretraining v1 checkpoints without changing their on-disk fields."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from logging import Logger
 from math import isfinite
 from pathlib import Path
@@ -39,7 +39,7 @@ class Progress:
 def make_metadata(config: PretrainSettings, bundle: PackedBundle) -> dict:
     """Bind model, data, and cursor settings to the current run."""
     settings = {
-        **asdict(config.model),
+        **config.model.to_mapping(),
         "batch_size": config.batch_size,
         "seed": config.seed,
         "learning_rate": _V1_LEARNING_RATE,

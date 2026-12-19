@@ -63,7 +63,7 @@ def auxiliary_loss(model: DraftModel, hidden: torch.Tensor, targets: torch.Tenso
     teacher = targets[:, :-1:_STRIDE]
     missing = teacher == IGNORE_TARGET
     labels = targets[:, 1::_STRIDE].masked_fill(missing, IGNORE_TARGET)
-    embedding = model.embeddings.token_embedding(teacher.masked_fill(missing, 0))
+    embedding = model.embeddings(teacher.masked_fill(missing, 0))
     draft = model.draft(hidden[:, :-1:_STRIDE], embedding)
     logits = model.logits(draft)
     total = F.cross_entropy(logits.flatten(0, 1), labels.flatten(),

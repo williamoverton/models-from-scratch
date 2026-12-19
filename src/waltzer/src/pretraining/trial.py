@@ -1,7 +1,7 @@
 """Run one isolated Waltzer architecture trial or score a saved checkpoint on CUDA."""
 
 import argparse
-from dataclasses import asdict, replace
+from dataclasses import asdict, fields, replace
 import json
 import os
 from pathlib import Path
@@ -74,6 +74,8 @@ def _integrated(count: int) -> ModelConfig:
 
 
 _MORE_CONV = _core(('convolution', 'convolution', 'convolution', 'global') * 2)
+_READ_CONV = _reads(_MORE_CONV, (2, 4, 6, 8))
+_FACTORIZED = replace(_READ_CONV, token_embedding_dim=256)
 _WIDE = replace(_BASE, embedding_dim=640, num_heads=10, feed_forward_dim=1280,
                 block_schedule=('global', 'convolution', Loop(('convolution', 'global') * 2, 2),
                                 'convolution', 'global'))
@@ -90,7 +92,9 @@ MODELS = {
     'deep-64': _pyramid(64, extra_pairs=2),
     'read-base': _reads(_BASE, (2, 4, 6, 8)),
     'read-base-carry': _reads(_BASE, (2, 4, 6, 8), carry=True),
-    'read-conv': _reads(_MORE_CONV, (2, 4, 6, 8)),
+    'read-conv': _READ_CONV,
+    'factor-32k': _FACTORIZED,
+    'factor-64k': _FACTORIZED,
     'read-wide': _reads(_WIDE, (1, 2, 3, 4)),
     'read-16': _reads(_pyramid(16), (3, 6, 8, 11)),
     'read-deep': _reads(_pyramid(64, extra_pairs=2), (5, 8, 11, 14, 19)),
@@ -134,9 +138,15 @@ MODELS = {
 }
 
 
-def _paths() -> dict:
-    """Reuse the real packs, never the production training directory."""
-    return {k: v for k, v in asdict(PretrainConfig()).items() if k.endswith('_dir') and k != 'run_dir'}
+def _paths(vocab_size: int = 32768) -> dict:
+    """Use isolated 64K packs without changing the production data paths."""
+    paths = {k: v for k, v in asdict(PretrainConfig()).items() if k.endswith('_dir') and k != 'run_dir'}
+    if vocab_size == 65536:
+        root = Path('trained-models/pretrain-packs')
+        return {k: root / v.name.replace('-32k-', '-64k-') for k, v in paths.items()}
+    if vocab_size != 32768:
+        raise ValueError('Expected 32K or 64K Waltzer packs.')
+    return paths
 
 
 def _notify(message: str) -> None:
@@ -150,7 +160,8 @@ def _notify(message: str) -> None:
 def train(name: str, seed: int, batch: int, until: int) -> int:
     """Stop cooperatively at an explicitly requested validation boundary; keep all resume state."""
     variant = name.removesuffix('-timed')
-    # The 768-channel paths retain more activations. Keep three rows per Adam update.
+    vocab_size = 65536 if variant == 'factor-64k' else 32768
+    # Bound branch activation memory without changing targets per update.
     split = variant in {'branch-12', 'branch-mixed', 'branch-mixed-read'}
     settings = PretrainSettings(model=MODELS[variant], seed=seed, batch_size=batch,
                                 eval_batches=60 // batch, pass_conditioning=variant != name,
@@ -159,7 +170,7 @@ def train(name: str, seed: int, batch: int, until: int) -> int:
         raise ValueError('Choose a positive multiple of the validation interval.')
     directory = ROOT / f'{name}-s{seed}-b{batch}'
     with torch.device('meta'):
-        shape = build_model(32768, settings.model, pass_conditioning=settings.pass_conditioning)
+        shape = build_model(vocab_size, settings.model, pass_conditioning=settings.pass_conditioning)
         count = sum(p.numel() for p in shape.parameters())
     if count >= 60_000_000 or not any(isinstance(x, Loop) and x.passes >= 2 for x in settings.model.block_schedule):
         raise ValueError('Trials must loop and use fewer than 60M parameters.')
@@ -168,7 +179,8 @@ def train(name: str, seed: int, batch: int, until: int) -> int:
         saved = torch.load(path, map_location='meta', weights_only=True, mmap=True)
         prior = saved['metadata']['settings']
         if (saved['metadata'].get('pass_conditioning', False) != settings.pass_conditioning
-                or any(prior[key] != value for key, value in asdict(settings.model).items())):
+                or saved['metadata']['vocab_size'] != vocab_size
+                or any(prior.get(key) != value for key, value in asdict(settings.model).items())):
             raise ValueError('Trial architecture changed; use a separate directory.')
         if saved['progress']['step'] > until:
             raise ValueError('Already past this boundary. Score its saved snapshot instead.')
@@ -187,10 +199,16 @@ def train(name: str, seed: int, batch: int, until: int) -> int:
             if point.step >= until and 'validation loss' in metrics:
                 stop_event.set()
 
-        run_pretraining(record, stop_event, **_paths(), config=settings, run_dir=directory, log=log,
+        run_pretraining(record, stop_event, **_paths(vocab_size), config=settings, run_dir=directory, log=log,
                         sample_prompt=lambda: PretrainConfig().sample_prompt, step_delay=lambda: 0.0)
 
     return run_headless(worker, directory / 'training.log', history_path=directory / 'pretrain-metrics.sqlite3')
+
+
+def checkpoint_config(settings: dict) -> ModelConfig:
+    """Separate model fields from training settings in a saved trial."""
+    cls = DraftConfig if 'draft_weight' in settings else ModelConfig
+    return cls.from_mapping({f.name: settings[f.name] for f in fields(cls) if f.name in settings})
 
 
 @torch.inference_mode()
@@ -199,15 +217,14 @@ def score(path: Path, final: bool) -> None:
     start = perf_counter()
     checkpoint = torch.load(path, map_location='cpu', weights_only=True, mmap=True)
     meta = checkpoint['metadata']
-    template = DraftConfig() if 'draft_weight' in meta['settings'] else _BASE
-    config = type(template).from_mapping({k: meta['settings'][k] for k in asdict(template)})
+    config = checkpoint_config(meta['settings'])
     step = checkpoint['step'] if checkpoint['kind'] == 'best' else checkpoint['progress']['step']
     split = 'final' if final else 'periodic'
     output = path.parent / f'{split}-{step}.json'
     if output.exists():
         raise FileExistsError(output)
     stop = Event()
-    bundle = inspect_bundle(**_paths(), stop_event=stop, context_length=config.context_length)
+    bundle = inspect_bundle(**_paths(meta['vocab_size']), stop_event=stop, context_length=config.context_length)
     if (meta['manifest_sha256'], meta['tokenizer_sha256']) != (bundle.manifest_sha256, bundle.tokenizer_sha256):
         raise ValueError('Evaluation needs the identical datasets and tokenizer.')
     splits = bundle.open_training(stop, verify_shards=False)

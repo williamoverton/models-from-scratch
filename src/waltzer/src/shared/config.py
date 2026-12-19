@@ -1,7 +1,7 @@
 """Waltzer architecture shared by training and inference."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, Literal, Self
 
 
@@ -111,11 +111,22 @@ class ModelConfig:
     conv_kernel_size: int = 7
     num_heads: int = 8
     attention_head_gating: bool = True
+    token_embedding_dim: int | None = None
 
     def __post_init__(self) -> None:
-        """Validate the model's input length."""
+        """Validate the model's input dimensions."""
         if type(self.context_length) is not int or self.context_length < 1:
             raise ValueError("ModelConfig.context_length must be a positive integer.")
+        width = self.token_embedding_dim
+        if width is not None and (type(width) is not int or width < 1):
+            raise ValueError("ModelConfig.token_embedding_dim must be a positive integer or None.")
+
+    def to_mapping(self) -> dict[str, Any]:
+        """Keep the checkpoint settings of unprojected models unchanged."""
+        settings = asdict(self)
+        if self.token_embedding_dim is None:
+            del settings["token_embedding_dim"]
+        return settings
 
     @classmethod
     def from_mapping(cls, settings: Mapping[str, Any]) -> Self:

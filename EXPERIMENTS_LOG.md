@@ -400,6 +400,9 @@ Intervene on frozen checkpoints, not training. On the same 512 periodic passages
 | 4 × 128, 12k | −0.000009 | +0.00778 | +0.00777 | +0.12491 |
 | Wide, 12k | +0.15819 | +0.08283 | +0.33251 | +0.22114 |
 | More convolution, 12k | +0.11855 | +0.10101 | +0.34845 | +0.29010 |
+| Read-base, 12k | +0.09092 | +0.10356 | +0.20486 | +0.34901 |
+| Read-conv, 12k | +0.10243 | +0.12213 | +0.23256 | +0.29055 |
+| Read-wide, 12k | +0.15800 | +0.11084 | +0.27110 | +0.30044 |
 | Original, 76k (later reference) | +0.21094 | +0.14454 | +0.32484 | +0.46453 |
 
 The eight-branch checkpoint hardly uses pass one. Removing both routes costs 0.00148 [0.00099, 0.00201] versus Wide's 0.33251 [0.30974, 0.35503] (95% paired bootstrap, 3,000 draws within sources). Its four cross-pass attention weights averaged 0.518–0.525. **An open gate is not evidence the model needs what it carries.** Sending pass one straight to the output still hurts, because pass two has different normalization, attention masks and gates. That is not the same as removing the information from pass one. These interventions measure reliance, not what a trained one-pass competitor could achieve.
@@ -478,6 +481,19 @@ Could spending half as many dimensions on each of twice as many entries help? Ke
 Sixteen held-out excerpts per source. Ratio of mix-weighted counts: **3.96% fewer tokens**, not the much larger improvement reported against 8K by the training script. This tells us nothing yet about prediction quality or speed.
 
 The native pack converter used to consume the start of the next character after a stray leading UTF-8 continuation byte. It now preserves split-edge fragments as bytes and rejects malformed interior sequences. Python/native checks passed for both vocabularies on 54 sampled documents/fragments plus Unicode, long runs, literal control text, EOD (including ID 65,535), truncated edges and invalid inputs. Python Unicode database 16.0.0. Full 1,024-target repack launched separately under `trained-models/pretrain-packs` using the original 8K streams.
+
+### 19 December 17:42 UTC · Separate the projection cost from the vocabulary change
+
+Keep the same read-conv core. Use a shared token table for input lookup and vocabulary scoring, with **separate** bias-free 256→512 and 512→256 projections. The output logits now have only 256 content dimensions plus a vocabulary bias. Potential drawback: rare words have fewer examples and the lower-rank output can restrict learning. `factor-32k` isolates the projection change. `factor-64k` restores almost the same parameter count as `read-conv`. Use `pretraining.byte_quality` to compare the same text, not per-token losses from different vocabularies. Repacking and sampling different rows means training examples are not paired byte-for-byte.
+
+| Model | Parameters | Median update ms | Peak allocated MiB | Cached samples/s (tokens) |
+|---|---:|---:|---:|---:|
+| Read-conv | 53,681,341 | 153.31 | 3,300 | 230.8 |
+| Factor 32K | 45,554,877 | 149.91 | 3,256 | 239.5 |
+| Factor 64K | 53,976,253 | 160.57 | 4,054 | 229.6 |
+| Factor 64K, 2+1 rows | 53,976,253 | 173.34 | 2,800 | 230.6 |
+
+Single-GPU microbench, random weights, three rows of 800, seven timed updates, three warm decodes after 512 input tokens. Use the unsplit batch: ample headroom and faster. The 4.7% increase in time per update for 64K roughly cancels the measured compression benefit. Quality will decide. The volume of vocabulary logits grows even when the weight matrix stays the same size.
 
 ## Research notes and hypotheses
 

@@ -142,14 +142,22 @@ class InputEmbeddings(nn.Module):
     def __init__(self, vocab_size: int, config: ModelConfig):
         super().__init__()
         self.context_length = config.context_length
-        self.token_embedding = nn.Embedding(vocab_size, config.embedding_dim)
+        width = config.token_embedding_dim or config.embedding_dim
+        self.token_embedding = nn.Embedding(vocab_size, width)
         nn.init.normal_(self.token_embedding.weight, std=0.02)
+        self.projection = (nn.Linear(width, config.embedding_dim, bias=False)
+                           if config.token_embedding_dim is not None else None)
 
     def forward(self, token_ids: torch.Tensor) -> torch.Tensor:
         """Embed a prompt or a single incremental token."""
         if token_ids.ndim != 2 or not 0 < token_ids.shape[1] <= self.context_length:
             raise ValueError("Expected [batch, time] token IDs within the context length.")
-        return self.token_embedding(token_ids)
+        vectors = self.token_embedding(token_ids)
+        if self.projection is None:
+            return vectors
+        # Keep the residual stream in FP32 under training autocast.
+        with torch.autocast(device_type=vectors.device.type, enabled=False):
+            return self.projection(vectors)
 
 
 def _projection_input(vectors: torch.Tensor) -> torch.Tensor:
@@ -577,13 +585,17 @@ def _build_layer(config: ModelConfig, spec: BlockSpec | Loop) -> nn.Module:
 
 
 class _TiedPrediction(nn.Module):
-    """Own only the bias; the input embedding owns the shared weight."""
+    """Map hidden states to token space and reuse the input table for scoring."""
 
-    def __init__(self, vocab_size: int):
+    def __init__(self, vocab_size: int, config: ModelConfig):
         super().__init__()
         self.bias = nn.Parameter(torch.zeros(vocab_size))
+        width = config.token_embedding_dim
+        self.projection = nn.Linear(config.embedding_dim, width, bias=False) if width is not None else None
 
     def forward(self, vectors: torch.Tensor, token_weight: torch.Tensor) -> torch.Tensor:
+        if self.projection is not None:
+            vectors = self.projection(vectors)
         return F.linear(vectors, token_weight, self.bias)
 
 
@@ -597,7 +609,7 @@ class LanguageModel(nn.Module):
         self.embeddings = InputEmbeddings(vocab_size, config)
         self.blocks = nn.ModuleList(_build_layer(config, spec) for spec in config.block_schedule)
         self.final_norm = nn.LayerNorm(config.embedding_dim)
-        self.prediction = _TiedPrediction(vocab_size)
+        self.prediction = _TiedPrediction(vocab_size, config)
 
     def logits(self, vectors: torch.Tensor) -> torch.Tensor:
         """Project final hidden states with the current token embedding matrix."""

@@ -1,6 +1,5 @@
 """Load only current-project checkpoints and replace them atomically."""
 
-from dataclasses import asdict
 from pathlib import Path
 import stat
 
@@ -20,7 +19,7 @@ _VERSION = 3
 def _resume_settings(config: ModelConfig, settings: ToolSettings) -> dict:
     """Bind the architecture and settings that affect optimizer updates."""
     return {
-        "model": asdict(config),
+        "model": config.to_mapping(),
         "optimizer": {"name": "AdamW", **ADAMW_OPTIONS},
         "precision": "cuda-fp16",
         "schedule": "linear-warmup-then-constant",

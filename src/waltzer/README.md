@@ -279,6 +279,18 @@ memory and changes the data cursor. Compare like batches. `score` writes
 per-example measurements and text beside the checkpoint; reserve `--final`
 for confirmation on unused prompts and passages.
 
+`factor-32k` and `factor-64k` keep the `read-conv` core at width 512
+and use one 256-wide token table for input and output. Separate linear
+layers expand the inputs and narrow the output states. `factor-64k`
+requires the isolated packs above. For these three profiles compare bits
+per UTF-8 byte on the same 512 periodic passages, not loss per token.
+The command writes `bytes-STEP.json` beside a latest-format checkpoint.
+Keep the 32K reference packs available for this comparison.
+
+```sh
+uv run --locked python -m pretraining.byte_quality trained-models/waltzer-rd-20261218/factor-64k-s42-b3/pretrain-latest.pt
+```
+
 `memory` maintains eight 64-channel traces per pass. Each token chooses what
 to write, how long to retain it, and how to mix the traces back into the
 residual stream. `mtp` learns a second-token prediction at every eighth
