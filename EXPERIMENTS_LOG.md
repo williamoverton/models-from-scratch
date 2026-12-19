@@ -399,10 +399,13 @@ If this persists, test the expansion itself. In the current branch design an uni
 | 28.8M targets | Validation | Last five | Active s | Suffix | Prefix gain | Fact pairs /32 | Repeat | Uniform read Δ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `read-base` | 3.89083 | 3.94459 | 2,178 | 3.46065 | 0.33298 | 6 | 4.35% | +0.20793 |
+| `read-deep` | 3.96812 | 4.01395 | 2,026 | 3.53935 | 0.33607 | 7 | 1.20% | +0.01600 |
 
 `read-base` beat the original on **all eight sources** over the latest five validations (mean difference −0.03356). It beat even more convolution on the separate real suffixes by 0.01274 [0.00370, 0.02156], but trailed the original by 0.00905 at equal time. Removing learned depth preferences hurt suffix prediction substantially. The 4.35% repetition deserves scrutiny: three list continuations contributed 81 of 97 duplicate four-grams. It turned a camping list into repeated “A cockpit”. Strict pairs 18/24 agreement, 3 categories, 7 relations, 4 changed plans, with no fully consistent relation or plan reversals.
 
 Promote `read-base` to 42k. Try `read-base-carry` to separate cross-pass access from the narrow bottleneck; `read-conv` and `read-wide` to see if the same trick transfers to the best token- and time-efficient trunks. Keep four read points per pass: once per pair of blocks in the eight-layer models and after each block in Wide. All preserve the base model's initial output. These are promising loss results, **not yet evidence of improved coherence**.
+
+**Within-pass reads at width 64:** unlike the full-width model, `read-deep` failed to improve on `deep-64`. Last-five mean +0.00153, real suffix +0.01465 [0.00606, 0.02349], worse on all eight suffix sources. Bypassing the centre changed loss by −0.00039. One short continuation, and the reptile list became a string of invented names. Repeated phrases were less frequent than in `read-base`, but the answers weren't more coherent. Do not promote this variant.
 
 ## Research notes and hypotheses
 
