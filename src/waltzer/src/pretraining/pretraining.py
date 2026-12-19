@@ -65,11 +65,33 @@ class _TrainingGraph:
     """Replay pretraining forward and backward with stable inputs and gradients."""
 
     def __init__(self, model: LanguageModel, batch: tuple[torch.Tensor, torch.Tensor],
-                 scaler: torch.amp.GradScaler) -> None:
+                 scaler: torch.amp.GradScaler, *, microbatch_rows: int | None = None) -> None:
         self.batch = tuple(tensor.contiguous().clone() for tensor in batch)
         parameters = tuple(model.parameters())
 
+        def accumulated() -> tuple[torch.Tensor, tuple[torch.Tensor, ...]]:
+            """Backpropagate each slice separately, weighting targets rather than slices."""
+            inputs, targets = self.batch
+            count = (targets != IGNORE_TARGET).sum()
+            total = inputs.new_zeros((), dtype=torch.float32)
+            gradients = None
+            for xs, ys in zip(inputs.split(microbatch_rows), targets.split(microbatch_rows), strict=True):
+                with autocast():
+                    loss = F.cross_entropy(model(xs).flatten(0, 1), ys.flatten(),
+                                           ignore_index=IGNORE_TARGET, reduction="sum") / count
+                part = torch.autograd.grad(scaler.scale(loss), parameters)
+                if gradients is None:
+                    gradients = part
+                else:
+                    torch._foreach_add_(gradients, part)
+                total.add_(loss.detach())
+            return total, gradients
+
         def forward_backward() -> tuple[torch.Tensor, tuple[torch.Tensor, ...]]:
+            if microbatch_rows is not None and microbatch_rows < self.batch[0].size(0):
+                if isinstance(model, DraftModel):
+                    raise ValueError("Microbatching supports next-token loss only.")
+                return accumulated()
             with autocast():
                 if isinstance(model, DraftModel):
                     inputs, targets = self.batch
@@ -259,7 +281,7 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
         # A skipped update retries the same rows and learning rate.
         while not stop_event.is_set():
             if training_graph is None:
-                training_graph = _TrainingGraph(model, batch, scaler)
+                training_graph = _TrainingGraph(model, batch, scaler, microbatch_rows=config.microbatch_rows)
             loss = training_graph(batch)
             loss_value = loss.item()
             if not isfinite(loss_value):

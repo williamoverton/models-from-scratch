@@ -63,6 +63,8 @@ def make_metadata(config: PretrainSettings, bundle: PackedBundle) -> dict:
         "tokenizer_sha256": bundle.tokenizer_sha256,
         "vocab_size": bundle.tokenizer.vocab_size,
     }
+    if config.microbatch_rows is not None:
+        metadata["microbatch_rows"] = config.microbatch_rows
     if config.pass_conditioning:
         metadata["pass_conditioning"] = True
     if bundle.discarded_targets:

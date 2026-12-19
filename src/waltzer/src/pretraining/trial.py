@@ -56,10 +56,11 @@ def _reads(model: ModelConfig, boundaries: tuple[int, ...], *, carry: bool = Fal
     return replace(model, block_schedule=(*schedule[:3], loop, *schedule[4:]))
 
 
-def _branches(count: int, mix_after: tuple[int, ...], *, read: bool = False) -> ModelConfig:
-    """Trade depth against width while keeping the branch projection budget fixed."""
+def _branches(count: int | tuple[int, ...], mix_after: tuple[int, ...], *, read: bool = False) -> ModelConfig:
+    """Compare 512 and 768 total channels, with the shorter 4 × 128 control."""
     group = (('local', 64), ('local', 64), ('local', 128), 'global')
-    core = Parallel(group * (count // 2), 2, count, 512 // count, mix_after, read)
+    widths = (128, 64, 32) if isinstance(count, tuple) else (128 if count == 4 else 64)
+    core = Parallel(group * (2 if count == 4 else 4), 2, count, widths, mix_after, read)
     return replace(_BASE, embedding_dim=640, num_heads=10, feed_forward_dim=1280,
                    block_schedule=(*_BASE.block_schedule[:3], core, *_BASE.block_schedule[4:]))
 
@@ -80,6 +81,9 @@ MODELS = {
     'branch-frequent': _branches(8, (4, 8, 12)),
     'branch-read': _branches(8, (8,), read=True),
     'branch-4': _branches(4, (4,)),
+    'branch-12': _branches(12, (8,)),
+    'branch-mixed': _branches((2, 4, 8), (8,)),
+    'branch-mixed-read': _branches((2, 4, 8), (8,), read=True),
     'hourglass': replace(_BASE, block_schedule=(
         *_BASE.block_schedule[:3],
         Hourglass((*_CORE.blocks, 'convolution', ('local', 128), 'convolution', 'global'),
@@ -124,8 +128,11 @@ def _notify(message: str) -> None:
 def train(name: str, seed: int, batch: int, until: int) -> int:
     """Stop cooperatively at an explicitly requested validation boundary; keep all resume state."""
     variant = name.removesuffix('-timed')
+    # The 768-channel paths retain more activations. Keep three rows per Adam update.
+    split = variant in {'branch-12', 'branch-mixed', 'branch-mixed-read'}
     settings = PretrainSettings(model=MODELS[variant], seed=seed, batch_size=batch,
-                                eval_batches=60 // batch, pass_conditioning=variant != name)
+                                eval_batches=60 // batch, pass_conditioning=variant != name,
+                                microbatch_rows=2 if split else None)
     if until <= 0 or until % settings.eval_interval:
         raise ValueError('Choose a positive multiple of the validation interval.')
     directory = ROOT / f'{name}-s{seed}-b{batch}'

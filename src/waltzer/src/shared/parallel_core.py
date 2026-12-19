@@ -13,46 +13,61 @@ class ParallelCore(nn.Module):
 
     def __init__(self, config: ModelConfig, spec: Parallel):
         super().__init__()
-        self.branches = spec.branches
-        self.width = spec.branch_width
-        full = self.branches * self.width
+        self.groups = spec.groups
+        self.sizes = tuple(count * width for count, width in self.groups)
+        self.depth = len(spec.blocks)
+        full = sum(self.sizes)
         self.split = nn.Linear(config.embedding_dim, full, bias=False)
         self.layers = nn.ModuleList(
-            BranchLayer(self.branches, self.width, None if block == 'global' else block[1],
+            BranchLayer(count, width, None if block == 'global' else block[1],
                         config.context_length, spec.passes)
-            for block in spec.blocks
+            for block in spec.blocks for count, width in self.groups
         )
         self.expand = nn.Linear(full, config.embedding_dim, bias=False)
         # Matched initial conditions: neither intervention changes the untrained trunk.
         self.exchanges = nn.ParameterDict({str(end): nn.Parameter(torch.zeros(full, full))
                                            for end in spec.mix_after})
-        self.queries = nn.Parameter(torch.zeros(self.branches, self.width)) if spec.read_branches else None
+        self.read_width = min(width for _, width in self.groups)
+        self.queries = (nn.Parameter(torch.zeros(full // self.read_width, self.read_width))
+                        if spec.read_branches else None)
 
-    def _split(self, vectors: torch.Tensor) -> torch.Tensor:
-        """Place the branch axis first for independent batched matrix products."""
-        return vectors.unflatten(-1, (self.branches, self.width)).movedim(2, 0).contiguous()
+    def _split(self, vectors: torch.Tensor) -> list[torch.Tensor]:
+        """Place independent branches of each size first for batched matrix products."""
+        return [part.unflatten(-1, shape).movedim(2, 0).contiguous()
+                for part, shape in zip(vectors.split(self.sizes, -1), self.groups, strict=True)]
+
+    @staticmethod
+    def _join(groups: list[torch.Tensor]) -> torch.Tensor:
+        """Restore [batch, time, channel] in the original channel order."""
+        parts = [x.movedim(0, 2).flatten(2) for x in groups]
+        return parts[0] if len(parts) == 1 else torch.cat(parts, dim=-1)
 
     def _read(self, history: list[torch.Tensor]) -> torch.Tensor:
-        """Let each output branch select from all branches and recorded depths at this token."""
-        values = torch.cat(history, dim=0).movedim(0, 2)
-        keys = F.rms_norm(values, (self.width,), eps=1e-5)
+        """Read all depths at the narrowest width; a wider branch contributes several tiles."""
+        values = torch.cat(history, dim=-1).unflatten(-1, (-1, self.read_width))
+        keys = F.rms_norm(values, (self.read_width,), eps=1e-5)
         scores = F.linear(keys, self.queries).transpose(-1, -2).float()
         weights = scores.softmax(-1) - 1 / values.size(2)
-        return (weights @ values).movedim(2, 0).to(values.dtype)
+        return (weights @ values).flatten(2).to(values.dtype)
 
     def forward(self, vectors, pass_index, states, step, memory):
         """Mix only between groups, and let every expansion channel see all final branches."""
-        x = self._split(self.split(vectors).to(vectors.dtype))
+        groups = self._split(self.split(vectors).to(vectors.dtype))
+        layers = iter(self.layers)
         history = []
-        for depth, layer in enumerate(self.layers, 1):
-            x = layer(x, pass_index, next(states) if states is not None else None, step, memory)
-            if self.queries is not None and depth % 4 == 0:
-                history.append(x)
-            if str(depth) in self.exchanges:
-                joined = x.movedim(0, 2).flatten(2)
+        for depth in range(1, self.depth + 1):
+            groups = [next(layers)(x, pass_index, next(states) if states is not None else None, step, memory)
+                      for x in groups]
+            read = self.queries is not None and depth % 4 == 0
+            exchange = str(depth) in self.exchanges
+            if read or exchange or depth == self.depth:
+                joined = self._join(groups)
+            if read:
+                history.append(joined)
+            if exchange:
                 normalized = F.rms_norm(joined, (joined.size(-1),), eps=1e-5)
-                x = x + self._split(F.linear(normalized, self.exchanges[str(depth)])).to(x.dtype)
+                update = F.linear(normalized, self.exchanges[str(depth)])
+                groups = self._split(joined + update.to(joined.dtype))
         if self.queries is not None:
-            x = x + self._read(history)
-        joined = x.movedim(0, 2).flatten(2)
+            joined = joined + self._read(history)
         return vectors + self.expand(F.rms_norm(joined, (joined.size(-1),), eps=1e-5)).to(vectors.dtype)

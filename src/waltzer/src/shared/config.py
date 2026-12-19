@@ -54,18 +54,25 @@ class BlockReads(Pyramid):
 
 @dataclass(frozen=True)
 class Parallel(Loop):
-    """Batch distinct attention branches; allow exchanges only after selected layers."""
+    """Run equal-depth paths; each group batches branches of one width."""
 
-    branches: int
-    branch_width: int
+    branches: int | tuple[int, ...]
+    branch_width: int | tuple[int, ...]
     mix_after: tuple[int, ...]
     read_branches: bool
+
+    @property
+    def groups(self) -> tuple[tuple[int, int], ...]:
+        """Pair branch counts with their widths in projection order."""
+        counts = (self.branches,) if isinstance(self.branches, int) else self.branches
+        widths = (self.branch_width,) if isinstance(self.branch_width, int) else self.branch_width
+        return tuple(zip(counts, widths, strict=True))
 
     def __post_init__(self) -> None:
         """Keep every path the same depth and all exchanges inside the core."""
         super().__post_init__()
-        if self.branches < 2 or self.branch_width <= 0 or self.branch_width % 64:
-            raise ValueError("Parallel paths need at least two branches with whole 64-channel heads.")
+        if not self.groups or any(n < 2 or (d != 32 and (d <= 0 or d % 64)) for n, d in self.groups):
+            raise ValueError("Each group needs at least two branches with width 32 or a multiple of 64.")
         if any(b != "global" and not (isinstance(b, tuple) and b[0] == "local") for b in self.blocks):
             raise ValueError("Parallel paths use local or global attention.")
         if any(not 0 < i < len(self.blocks) for i in self.mix_after):
@@ -114,7 +121,9 @@ class ModelConfig:
                 return block(spec)
             fields = dict(spec, blocks=tuple(block(item) for item in spec["blocks"]))
             if "branches" in fields:
-                return Parallel(**dict(fields, mix_after=tuple(fields["mix_after"])))
+                return Parallel(**dict(fields, branches=block(fields["branches"]),
+                                       branch_width=block(fields["branch_width"]),
+                                       mix_after=tuple(fields["mix_after"])))
             if "bridge_dim" in fields:
                 return Hourglass(**fields)
             if "read_after" in fields:

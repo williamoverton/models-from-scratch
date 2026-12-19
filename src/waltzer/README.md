@@ -302,7 +302,12 @@ a residual exchange at layer 8. Compare `branch-independent` (no exchange),
 a selective read of all branches every four layers at exit), and `branch-4`
 (four 128-channel paths, eight layers, one midpoint exchange). Every pass
 projects from 640 channels and expands all branch results back to 640.
-Only the non-branch trials support signed pass conditioning.
+`branch-12` and `branch-mixed` both run 16 layers with a layer-8 exchange
+across 768 channels. The first has twelve 64-wide branches, the second
+combines two 128s, four 64s and eight 32s. `branch-mixed-read` also reads
+32-channel tiles from all groups at the exit. These trials split a
+three-row training batch into two rows then one, summing gradients for
+one update. Only the non-branch trials support signed pass conditioning.
 
 Append `-timed` to a non-branch trial name (for example `control-timed`) to scale
 the normalized input channels using the current loop pass. The first

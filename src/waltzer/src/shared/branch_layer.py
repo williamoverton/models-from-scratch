@@ -30,9 +30,8 @@ class BranchLayer(nn.Module):
 
     def __init__(self, branches: int, width: int, window: int | None, context_length: int, passes: int):
         super().__init__()
-        if width < _HEAD_DIM or width % _HEAD_DIM:
-            raise ValueError("Branch width must be a positive multiple of 64.")
-        self.heads = width // _HEAD_DIM
+        self.head_dim = min(width, _HEAD_DIM)
+        self.heads = width // self.head_dim
         self.window = window
         self.context_length = context_length
 
@@ -57,7 +56,7 @@ class BranchLayer(nn.Module):
     ) -> torch.Tensor:
         """Fold branches into the batch only for attention and its KV cache."""
         branches, tokens, width = inputs.shape
-        qkv = torch.bmm(inputs, self.qkv).view(-1, time, 3, self.heads, _HEAD_DIM)
+        qkv = torch.bmm(inputs, self.qkv).view(-1, time, 3, self.heads, self.head_dim)
         queries, keys, values = qkv.unbind(2)
         positions = step.position if step is not None else torch.arange(time, device=inputs.device)
         queries, keys = rotary(_norm(queries.float()), _norm(keys.float()), positions)

@@ -343,6 +343,28 @@ Seven warmed updates at 3 × 800, median preview speed over three warm samples a
 
 **More convolution:** still ahead of the original on each of the five latest validations, but the endpoint advantage shrank from 0.01982 to 0.00287. The 13 successful fact pairs came from only 32 correct decisions out of 64. Strict agreement 22/24, categories 7/24, comparisons 4/24, changed plans 1/24. Neither relation nor plan reversals survived both question directions on a single story. A reptile list drifted to dogs, faucets and meat. No clear reasoning breakthrough.
 
+### 19 December · Mixed-width paths
+
+Will proposed `2 × 128 + 4 × 64 + 8 × 32`. Each width group gets 256 channels. They use three batched operations per projection rather than 14 serial projections. All run 16 layers with a 768-wide exchange after layer eight. Compare `branch-mixed` to `branch-12` (12 × 64, same activation width and depth) and `branch-8` (same depth, 512 channels). `branch-mixed-read` also reads every fourth depth at exit, splitting wider results into 32-channel tiles so every feature is available without padding. The width-matched control does **not** match every parameter or FLOP.
+
+For 768 channels, process two rows then one within a CUDA Graph. Divide each summed loss by the **whole batch's** number of valid targets, accumulate gradients, then do a single scaler and AdamW update. This preserves example order, nominal 2,400 targets per update and the learning-rate schedule, but introduces additional launches and floating-point rounding.
+
+| 16-layer paths | Parameters | Update ms | Peak allocated MiB | Warm preview tok/s |
+|---|---:|---:|---:|---:|
+| 12 × 64 | 55,157,309 | 262.05 | 3,766 | 145.6 |
+| 2 × 128 + 4 × 64 + 8 × 32 | 56,468,045 | 307.66 | 3,788 | 63.3 |
+| Mixed + tiled read | 56,468,813 | 319.24 | 3,906 | 62.8 |
+
+Same microbenchmark as above. Three width groups cost 17% more training time than the 12-branch control and more than halve preview speed. GPU graph replay matched a single forward/backward on 65-token examples within 0.47% relative gradient error under FP16, including uneven valid counts and a completely ignored final row. All three designs passed isolation, split/join, causal, cached through position 799 and graph sampling checks. Training screens are queued, not yet evidence of quality.
+
+### 28.8M targets · Parallel results
+
+| Paths | Loss | Active s | Suffix loss | Prefix gain | Fact pairs /32 | Repeat | Loss change without exchange |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 8 × 64, midpoint | 3.97921 | 2,732 | 3.54774 | 0.32791 | 5 | 2.82% | +0.00047 |
+
+Midpoint exchange removal barely changed suffix prediction. `branch-8` was 0.0508 worse than the original per target and 0.2084 worse at matched time. The second-pass reentry gate fell to 0.00034 by 8k. This limits the direct message, not the separate earlier-pass attention route. Lists still drifted away from their categories and neither comparisons nor plans survived both question directions. Wait for the no-exchange and shallower controls before attributing this to communication or depth.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
