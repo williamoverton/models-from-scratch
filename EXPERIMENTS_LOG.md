@@ -365,6 +365,23 @@ Same microbenchmark as above. Three width groups cost 17% more training time tha
 
 Midpoint exchange removal barely changed suffix prediction. `branch-8` was 0.0508 worse than the original per target and 0.2084 worse at matched time. The second-pass reentry gate fell to 0.00034 by 8k. This limits the direct message, not the separate earlier-pass attention route. Lists still drifted away from their categories and neither comparisons nor plans survived both question directions. Wait for the no-exchange and shallower controls before attributing this to communication or depth.
 
+### 19 December 10:09 UTC · Is the first pass actually doing useful work?
+
+[Huang et al., Table 3](https://arxiv.org/html/2610.23036#S3.SS4.SSS2) separated injecting the original features from the surrounding architecture. At 730M parameters, prelude injection helped several context tasks but hurt both math tasks. Waltzer already injects those features. My question is the reverse: **can the initial features make it so easy to skip the first pass that we pay for almost no refinement?**
+
+Intervene on frozen checkpoints, not training. On the same 512 periodic passages, (a) force the direct message gate to zero while keeping reentry normalization, (b) force the cross-loop attention blend to use only the current local window, (c) do both, or (d) stop after the first core pass and send that result to the ordinary output layers. Each number is the change in real suffix loss in nats/token. Positive means worse without that route. Restoring weights and pass count reproduced every reference score. Raw per-passage evidence: `routes-STEP.json` beside each periodic score.
+
+| Model | No direct message | No earlier KV | Neither route | Stop after first |
+|---|---:|---:|---:|---:|
+| 8 × 64, 12k | −0.000005 | +0.00149 | +0.00148 | +0.04555 |
+| Wide, 12k | +0.15819 | +0.08283 | +0.33251 | +0.22114 |
+| More convolution, 12k | +0.11855 | +0.10101 | +0.34845 | +0.29010 |
+| Original, 76k (later reference) | +0.21094 | +0.14454 | +0.32484 | +0.46453 |
+
+The eight-branch checkpoint hardly uses pass one. Removing both routes costs 0.00148 [0.00099, 0.00201] versus Wide's 0.33251 [0.30974, 0.35503] (95% paired bootstrap, 3,000 draws within sources). Its four cross-pass attention weights averaged 0.518–0.525. **An open gate is not evidence the model needs what it carries.** Sending pass one straight to the output still hurts, because pass two has different normalization, attention masks and gates. That is not the same as removing the information from pass one. These interventions measure reliance, not what a trained one-pass competitor could achieve.
+
+If this persists, test the expansion itself. In the current branch design an uninterrupted 640-wide skip bypasses the entire repeated computation. One full-width block *inside* the loop after widening would let each pass integrate the branches before reentry, rather than leaving most integration to the non-recurrent output layers.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
