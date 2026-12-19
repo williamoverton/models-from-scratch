@@ -558,6 +558,10 @@ Validation at 500 passed, but the subsequent generated preview needed an allocat
 
 Tested the saved memory checkpoint on the independent tasks above. After changes it scored 11.43% vs read-conv's 11.31% (paired 95% interval on the difference −2.20 to +2.46 percentage points). These are different trunks, not a clean slot ablation. The model uses the slots, but no evidence of useful state updating yet. The 104,465 extra parameters (+0.195%) and 4 KiB of FP32 state per sequence are small; active time increased 6.8% relative to the original. Keep the longer comparison.
 
+### 19 December 21:00 UTC · Combine slot memory with the strongest early trunk
+
+`read-conv-memory`, 53,785,806 parameters. Add the same eight-slot module after the fourth block's read in each pass, without moving the reads relative to the original core blocks. The next group now includes the slot update. Compare directly with `read-conv` at 12k, including held-out suffixes, independent tracking, and active seconds. The centre bypass now measures the effect of removing slots from the trained combination. A useful intervention result alone is not enough to promote it. Queue after the two 576-wide models. Model settings round-tripped; CUDA graph training and optimizer, chunked validation parity, cached prefill and decoding through position 799 passed (max checked logit difference 0.00293).
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

@@ -73,7 +73,8 @@ def _integrated(count: int) -> ModelConfig:
     return replace(model, block_schedule=(*prelude, Integrated(**asdict(core), expansion=first), second, last))
 
 
-_MORE_CONV = _core(('convolution', 'convolution', 'convolution', 'global') * 2)
+_CONV_HALF = ('convolution', 'convolution', 'convolution', 'global')
+_MORE_CONV = _core(_CONV_HALF * 2)
 _READ_CONV = _reads(_MORE_CONV, (2, 4, 6, 8))
 _FACTORIZED = replace(_READ_CONV, token_embedding_dim=256)
 _WIDE = replace(_BASE, embedding_dim=640, num_heads=10, feed_forward_dim=1280,
@@ -93,6 +94,7 @@ MODELS = {
     'read-base': _reads(_BASE, (2, 4, 6, 8)),
     'read-base-carry': _reads(_BASE, (2, 4, 6, 8), carry=True),
     'read-conv': _READ_CONV,
+    'read-conv-memory': _reads(_core((*_CONV_HALF, 'slots', *_CONV_HALF)), (2, 4, 7, 9)),
     'factor-32k': _FACTORIZED,
     'factor-64k': _FACTORIZED,
     'read-wide': _reads(_WIDE, (1, 2, 3, 4)),

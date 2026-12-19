@@ -310,7 +310,10 @@ uv run --locked python -m pretraining.knowledge trained-models/waltzer-rd-202612
 
 `memory` maintains eight 64-channel traces per pass. Each token chooses what
 to write, how long to retain it, and how to mix the traces back into the
-residual stream. `mtp` learns a second-token prediction at every eighth
+residual stream. `read-conv-memory` inserts the same slots immediately
+after the fourth block's depth read in `read-conv`, leaving both passes
+and all four read locations relative to the original eight blocks intact.
+`mtp` learns a second-token prediction at every eighth
 position. Its training and validation charts still show plain next-token loss.
 Teacher-forced draft agreement in the score file is not decoding throughput.
 `hourglass` keeps every token, bypassing 64 channels at each narrowing
