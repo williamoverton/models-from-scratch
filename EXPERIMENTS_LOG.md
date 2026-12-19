@@ -298,6 +298,21 @@ All initial screens are complete. Resume the existing checkpoints to 42k, priori
 
 Wide spends 20,971,520 parameters on one tied word table, about 39% of its total. A 384-wide table and two 384↔640 projections would free 7,897,088 parameters for other computation or a smaller model. A competing hypothesis from [LM head gradient research](https://arxiv.org/abs/2603.10145) is that limiting the output rank makes learning harder. A fair trial should measure the projection by itself **before** reallocating the savings to extra core layers. Our vocabulary is tied and we train on far more varied data than BabyLM, so neither result determines the outcome here.
 
+### 19 December · Can the narrow layers choose which earlier updates to reuse?
+
+Will suggested combining attention residuals with the narrow pyramid. [GLM-5.4](https://z.ai/blog/glm-5.4) describes separate per-token update gates, which we already have. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini) describes attention over block outputs plus a gated message from the previous pass. Neither is evidence that adding our explicit signed progress scale will help. [Kimi's Block AttnRes](https://github.com/MoonshotAI/Attention-Residuals) uses a learned query and normalized keys to choose among prior block sums. We test a small variation, not a reproduction of those models.
+
+At each group boundary, keep the initial input and the changes made by completed groups. Each token scores its own history using a learned vector for that boundary. A softmax across depth, not time, produces weights. Multiply by the number of entries and subtract one so a uniform read adds **zero** correction. This preserves the ordinary residual path and the initial model, including reentry. We read only the leading channels present at every depth. All other channels keep their existing skip paths. No token history or cross-request state is added. This tests a direct depth connection, not whether narrow features should be projected into all wider channels.
+
+| Trial | Same initial trunk as | Width read | Read after shared blocks | Earlier pass visible to depth reader |
+|---|---|---:|---|---|
+| read-base | Original | 512 | 2, 4, 6, 8 | No |
+| read-16 | Pyramid-16 | 16 | 3, 6, 8, 11 | No |
+| read-deep | Deep-64 | 64 | 5, 8, 11, 14, 19 | No |
+| read-carry | Deep-64 | 64 | 5, 8, 11, 14, 19 | Yes |
+
+Compare against the matching existing checkpoints. Remove learned preferences at evaluation to measure their effect on suffix loss separately from removing the middle block. A positive delta means the model uses those preferences, not necessarily that it's better than its simpler counterpart.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

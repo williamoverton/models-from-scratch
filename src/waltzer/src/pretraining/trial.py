@@ -11,7 +11,7 @@ from time import perf_counter
 
 import torch
 
-from shared.config import Hourglass, Loop, ModelConfig, Pyramid
+from shared.config import BlockReads, Hourglass, Loop, ModelConfig, Pyramid
 from shared.headless import run_headless
 from shared.model import PyramidCore, TransformerBlock
 from shared.precision import autocast
@@ -46,6 +46,15 @@ def _pyramid(minimum: int, *, extra_pairs: int = 0) -> ModelConfig:
                    block_schedule=(*_BASE.block_schedule[:3], loop, *_BASE.block_schedule[4:]))
 
 
+def _reads(model: ModelConfig, boundaries: tuple[int, ...], *, carry: bool = False) -> ModelConfig:
+    """Keep the matched trunk and add one depth query per residual group."""
+    schedule = model.block_schedule
+    core = schedule[3]
+    widths = core.widths if isinstance(core, Pyramid) else (model.embedding_dim,) * len(core.blocks)
+    loop = BlockReads(core.blocks, core.passes, widths, boundaries, carry)
+    return replace(model, block_schedule=(*schedule[:3], loop, *schedule[4:]))
+
+
 # Preserve the two global reads while changing the ratio of local attention to convolution.
 MODELS = {
     'control': _BASE,
@@ -53,6 +62,10 @@ MODELS = {
     'pyramid-16': _pyramid(16),
     'pyramid-64': _pyramid(64),
     'deep-64': _pyramid(64, extra_pairs=2),
+    'read-base': _reads(_BASE, (2, 4, 6, 8)),
+    'read-16': _reads(_pyramid(16), (3, 6, 8, 11)),
+    'read-deep': _reads(_pyramid(64, extra_pairs=2), (5, 8, 11, 14, 19)),
+    'read-carry': _reads(_pyramid(64, extra_pairs=2), (5, 8, 11, 14, 19), carry=True),
     'hourglass': replace(_BASE, block_schedule=(
         *_BASE.block_schedule[:3],
         Hourglass((*_CORE.blocks, 'convolution', ('local', 128), 'convolution', 'global'),
@@ -162,7 +175,16 @@ def score(path: Path, final: bool) -> None:
     with autocast():
         quality = context_quality(model, splits.validation, eod, final=final)
         for core in model.modules():
-            if isinstance(core, PyramidCore):
+            if isinstance(core, PyramidCore) and core.read_after and not final:
+                # Keep ordinary gates and all blocks, but remove learned depth preferences.
+                queries = core.queries.clone()
+                core.queries.zero_()
+                try:
+                    uniform = context_quality(model, splits.validation, eod)
+                finally:
+                    core.queries.copy_(queries)
+                quality['uniform_read_delta'] = uniform['suffix_nll'] - quality['suffix_nll']
+            if isinstance(core, PyramidCore) and len(core) % 2:
                 # Erase the centre's contribution in both passes, keeping the skip paths intact.
                 centre = core[len(core) // 2]
                 with centre.register_forward_hook(lambda module, args, output: args[0]):

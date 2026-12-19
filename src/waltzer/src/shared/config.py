@@ -37,6 +37,22 @@ class Pyramid(Loop):
 
 
 @dataclass(frozen=True)
+class BlockReads(Pyramid):
+    """Read residual groups at these one-based boundaries on the common channels."""
+
+    read_after: tuple[int, ...]
+    across_passes: bool
+
+    def __post_init__(self) -> None:
+        """Each group must end after a real block; the last read supplies the output."""
+        super().__post_init__()
+        if not self.read_after or self.read_after[-1] != len(self.blocks) or any(
+            end <= start for start, end in zip((0, *self.read_after), self.read_after)
+        ):
+            raise ValueError("Use increasing block boundaries ending at the last block.")
+
+
+@dataclass(frozen=True)
 class ModelConfig:
     """Architecture settings needed to construct model weights and run inference."""
 
@@ -77,6 +93,9 @@ class ModelConfig:
             fields = dict(spec, blocks=tuple(block(item) for item in spec["blocks"]))
             if "bridge_dim" in fields:
                 return Hourglass(**fields)
+            if "read_after" in fields:
+                return BlockReads(**dict(fields, widths=tuple(fields["widths"]),
+                                         read_after=tuple(fields["read_after"])))
             if "widths" in fields:
                 return Pyramid(**dict(fields, widths=tuple(fields["widths"])))
             return Loop(**fields)

@@ -8,7 +8,7 @@ from torch import nn
 from torch.nn import functional as F
 from flash_attn import flash_attn_func
 
-from .config import BlockSpec, Hourglass, Loop, ModelConfig, Pyramid
+from .config import BlockReads, BlockSpec, Hourglass, Loop, ModelConfig, Pyramid
 from .slot_memory import SlotMemory
 
 
@@ -447,24 +447,54 @@ class PyramidCore(_SharedCore):
     def __init__(self, config: ModelConfig, spec: Pyramid):
         n = len(spec.blocks)
         self.widths = spec.widths
-        if (n % 2 == 0 or len(self.widths) != n or self.widths[0] != config.embedding_dim
+        if (len(self.widths) != n or self.widths[0] != config.embedding_dim
                 or self.widths != self.widths[::-1]
                 or any(self.widths[i] < self.widths[i + 1] for i in range(n // 2))):
             raise ValueError("Pyramid widths must mirror a descending path from the embedding width.")
         super().__init__(_build_block(_narrower(config, width), block, spec.passes)
                          for width, block in zip(self.widths, spec.blocks, strict=True))
 
-    def forward(self, vectors, pass_index, states, step, memory):
+        self.read_after = {}
+        self.across_passes = False
+        if isinstance(spec, BlockReads):
+            self.read_after = {end: index for index, end in enumerate(spec.read_after)}
+            self.across_passes = spec.across_passes
+            self.queries = nn.Parameter(torch.zeros(len(spec.read_after), min(self.widths)))
+
+    def forward(self, vectors, pass_index, states, step, memory, history=None):
         """Save only channels leaving the active stream; restore them in reverse order."""
         skips = []
-        for width, block in zip(self.widths, self, strict=True):
+        if self.read_after:
+            # The leading channels survive every width change, even at the centre.
+            common = self.queries.size(1)
+            start = vectors[..., :common]
+            if history is None:
+                history = []
+            history.append(start)
+        for position, (width, block) in enumerate(zip(self.widths, self, strict=True), 1):
             if width < vectors.size(-1):
                 skips.append(vectors[..., width:])
                 vectors = vectors[..., :width]
             elif width > vectors.size(-1):
                 vectors = torch.cat((vectors, skips.pop()), dim=-1)
             vectors = _apply_block(block, vectors, states, step, pass_index, memory)
+            if position in self.read_after:
+                current = vectors[..., :common]
+                history.append(current - start)
+                start = _read_blocks(current, history, self.queries[self.read_after[position]])
+                vectors = start if width == common else torch.cat((start, vectors[..., common:]), dim=-1)
         return vectors
+
+
+def _read_blocks(current: torch.Tensor, history: list[torch.Tensor], query: torch.Tensor) -> torch.Tensor:
+    """Reweight completed updates independently per token, never across sequence positions."""
+    values = torch.stack(history, dim=-2)
+    keys = F.rms_norm(values, query.shape, eps=1e-5)
+    logits = F.linear(keys, query[None]).float()
+    # Centre on uniform weights: zero queries preserve the existing residual stream,
+    # including the reentry gate when the history spans both passes.
+    correction = (logits.softmax(dim=-2) * len(history) - 1).to(values.dtype)
+    return current + (correction * values).sum(dim=-2)
 
 
 class LoopBlock(nn.Module):
@@ -499,10 +529,15 @@ class LoopBlock(nn.Module):
     ) -> torch.Tensor:
         state = vectors
         memory: _LoopMemory = {}
+        carry = isinstance(self.core, PyramidCore) and self.core.across_passes
+        history = [] if carry else None
         for pass_index in range(self.passes):
             if pass_index:
                 state = self.reenter(vectors, state)
-            state = self.core(state, pass_index, states, step, memory)
+            if carry:
+                state = self.core(state, pass_index, states, step, memory, history)
+            else:
+                state = self.core(state, pass_index, states, step, memory)
         return state
 
 

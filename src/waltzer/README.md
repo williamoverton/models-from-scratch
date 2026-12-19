@@ -287,6 +287,15 @@ pass. Only the central global block is bypassed for the diagnostic, not
 the whole narrow stack.
 `no-conv` replaces all short convolutions with 64- or 128-position local
 attention. Global layers and cross-loop history are unchanged.
+
+`read-base`, `read-16` and `read-deep` let each token revisit groups of
+earlier updates on the channels that survive the narrowest block. They
+match the original, Pyramid-16 and Deep-64 trunks, respectively.
+`read-carry` additionally lets Deep-64 read the first pass's groups in
+pass two. These are centred corrections to ordinary residuals, not a
+replacement for the learned gates. `uniform_read_delta` measures the
+increase in suffix loss with all depth preferences zeroed.
+
 Append `-timed` to a trial name (for example `control-timed`) to scale
 the normalized input channels using the current loop pass. The first
 pass receives −1 and the last +1. Ordinary periodic scores also measure
