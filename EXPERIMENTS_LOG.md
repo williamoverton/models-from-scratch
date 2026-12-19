@@ -394,6 +394,16 @@ The eight-branch checkpoint hardly uses pass one. Removing both routes costs 0.0
 
 If this persists, test the expansion itself. In the current branch design an uninterrupted 640-wide skip bypasses the entire repeated computation. One full-width block *inside* the loop after widening would let each pass integrate the branches before reentry, rather than leaving most integration to the non-recurrent output layers.
 
+### 19 December 11:52 UTC · Can attention over depth transfer to other trunks?
+
+| 28.8M targets | Validation | Last five | Active s | Suffix | Prefix gain | Fact pairs /32 | Repeat | Uniform read Δ |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `read-base` | 3.89083 | 3.94459 | 2,178 | 3.46065 | 0.33298 | 6 | 4.35% | +0.20793 |
+
+`read-base` beat the original on **all eight sources** over the latest five validations (mean difference −0.03356). It beat even more convolution on the separate real suffixes by 0.01274 [0.00370, 0.02156], but trailed the original by 0.00905 at equal time. Removing learned depth preferences hurt suffix prediction substantially. The 4.35% repetition deserves scrutiny: three list continuations contributed 81 of 97 duplicate four-grams. It turned a camping list into repeated “A cockpit”. Strict pairs 18/24 agreement, 3 categories, 7 relations, 4 changed plans, with no fully consistent relation or plan reversals.
+
+Promote `read-base` to 42k. Try `read-base-carry` to separate cross-pass access from the narrow bottleneck; `read-conv` and `read-wide` to see if the same trick transfers to the best token- and time-efficient trunks. Keep four read points per pass: once per pair of blocks in the eight-layer models and after each block in Wide. All preserve the base model's initial output. These are promising loss results, **not yet evidence of improved coherence**.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

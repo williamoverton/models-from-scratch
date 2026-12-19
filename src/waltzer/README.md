@@ -296,6 +296,10 @@ pass two. These are centred corrections to ordinary residuals, not a
 replacement for the learned gates. `uniform_read_delta` measures the
 increase in suffix loss with all depth preferences zeroed.
 
+`read-base-carry` lets the second pass read the first pass's completed
+updates on the 512-wide model. `read-conv` and `read-wide` add four
+within-pass reads to `more-conv` and `wide` respectively.
+
 `middle-depth` and `middle-mlp` run six 576-wide layers twice, alternating
 two convolutions with global attention. The former spends its parameter
 budget on three outer layers per side and a 960-wide feed-forward layer.

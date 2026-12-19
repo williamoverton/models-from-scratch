@@ -50,10 +50,11 @@ def _pyramid(minimum: int, *, extra_pairs: int = 0) -> ModelConfig:
 def _reads(model: ModelConfig, boundaries: tuple[int, ...], *, carry: bool = False) -> ModelConfig:
     """Keep the matched trunk and add one depth query per residual group."""
     schedule = model.block_schedule
-    core = schedule[3]
+    index = next(i for i, block in enumerate(schedule) if isinstance(block, Loop))
+    core = schedule[index]
     widths = core.widths if isinstance(core, Pyramid) else (model.embedding_dim,) * len(core.blocks)
     loop = BlockReads(core.blocks, core.passes, widths, boundaries, carry)
-    return replace(model, block_schedule=(*schedule[:3], loop, *schedule[4:]))
+    return replace(model, block_schedule=(*schedule[:index], loop, *schedule[index + 1:]))
 
 
 def _branches(count: int | tuple[int, ...], mix_after: tuple[int, ...], *, read: bool = False) -> ModelConfig:
@@ -65,6 +66,10 @@ def _branches(count: int | tuple[int, ...], mix_after: tuple[int, ...], *, read:
                    block_schedule=(*_BASE.block_schedule[:3], core, *_BASE.block_schedule[4:]))
 
 
+_MORE_CONV = _core(('convolution', 'convolution', 'convolution', 'global') * 2)
+_WIDE = replace(_BASE, embedding_dim=640, num_heads=10, feed_forward_dim=1280,
+                block_schedule=('global', 'convolution', Loop(('convolution', 'global') * 2, 2),
+                                'convolution', 'global'))
 _MIDDLE = Loop(('convolution', 'convolution', 'global') * 2, 2)
 _MIDDLE_MODEL = replace(_BASE, embedding_dim=576, num_heads=9, feed_forward_dim=960,
                         block_schedule=(*_BASE.block_schedule[:3], _MIDDLE, *_BASE.block_schedule[4:]))
@@ -77,6 +82,9 @@ MODELS = {
     'pyramid-64': _pyramid(64),
     'deep-64': _pyramid(64, extra_pairs=2),
     'read-base': _reads(_BASE, (2, 4, 6, 8)),
+    'read-base-carry': _reads(_BASE, (2, 4, 6, 8), carry=True),
+    'read-conv': _reads(_MORE_CONV, (2, 4, 6, 8)),
+    'read-wide': _reads(_WIDE, (1, 2, 3, 4)),
     'read-16': _reads(_pyramid(16), (3, 6, 8, 11)),
     'read-deep': _reads(_pyramid(64, extra_pairs=2), (5, 8, 11, 14, 19)),
     'read-carry': _reads(_pyramid(64, extra_pairs=2), (5, 8, 11, 14, 19), carry=True),
@@ -102,7 +110,7 @@ MODELS = {
                           )),
     'memory': _core((*_CORE.blocks[:4], 'slots', *_CORE.blocks[4:])),
     'mtp': DraftConfig(),
-    'more-conv': _core(('convolution', 'convolution', 'convolution', 'global') * 2),
+    'more-conv': _MORE_CONV,
     'middle-depth': _MIDDLE_MODEL,
     'middle-mlp': replace(_MIDDLE_MODEL, feed_forward_dim=1280,
                           block_schedule=('global', 'convolution', _MIDDLE, 'convolution', 'global')),
@@ -113,9 +121,7 @@ MODELS = {
     )),
     'less-conv': _core((('local', 64), ('local', 64), 'convolution', 'global',
                         ('local', 128), ('local', 128), 'convolution', 'global')),
-    'wide': replace(_BASE, embedding_dim=640, num_heads=10, feed_forward_dim=1280,
-                    block_schedule=('global', 'convolution', Loop(('convolution', 'global') * 2, 2),
-                                    'convolution', 'global')),
+    'wide': _WIDE,
 }
 
 
