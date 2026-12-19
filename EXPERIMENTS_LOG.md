@@ -97,6 +97,7 @@ Loss is measured in nats per predicted token. `Δ time` means **loss difference 
 | More convolution | 3.90858 | 1,959 | −0.03690 | 3.47339 | 0.33997 | 7 | 0.79% |
 | Less convolution | 3.92670 | 2,100 | +0.01275 | 3.49851 | 0.32661 | 2 | 2.24% |
 | No convolution | 3.92109 | 2,221 | +0.04753 | 3.49080 | 0.31501 | 9 | 1.84% |
+| MTP | 3.95901 | 2,069 | +0.03946 | 3.53028 | 0.32556 | 3 | 4.44% |
 
 **Three passes:** 36.5% more active time for a 0.0033 loss improvement at equal targets. The model is using its third pass: its average reentry gate went from 0.014 at 3,500 updates to 0.262 at 12,000. Passes two and three had cosine similarity 0.832, not identical states. Both reptile lists wandered off category, and the towel explanation included “the sun’s neck”. No evidence yet that the third pass pays for itself. Revisit after the learning curve flattens. The snapshot and evaluation completed before the memory trial started.
 
@@ -273,6 +274,23 @@ Category odds shifted correctly 20/24 times but only 2/24 pairs actually flipped
 The two-convolution variant retained the outer convolutions. At 12k it trailed six on suffix prediction in all eight sources (+0.02512 nats, paired interval +0.01537 to +0.03524), using 141 extra seconds. It passed 17 agreement, 1 category, 3 comparison and 2 changed-plan pairs out of 24 each. One swimming list repeated “a gently” while counting upwards.
 
 The all-attention variant replaced the outer convolutions too. At 4k it led six convolutions on validation (4.77083 vs 4.82348), but by 12k it trailed by 0.01251 and had used 262 extra seconds. Suffix loss was 0.01741 higher (interval +0.00780 to +0.02735) and distant prefix benefit 0.02495 lower (interval −0.03220 to −0.01741). It passed 9/32 fact swaps versus 7 for six convolutions, but had 32/64 individual answers correct. Strict transfer pairs 20, 3, 0 and 2 in the same order. Its reptile list included carp and cats. At this point, keep convolutions. Test whether the early ranking changes again with more training.
+
+### 19 December 07:52 UTC · MTP can accelerate sampling but hurt learning
+
+The auxiliary two-token objective trailed the original by 0.03505 on mean validation loss over the last five readings and by 0.03062 at 12k. It added 2.7% active training time. Repeated four-grams reached 4.44%, the worst of the screen, and one reptile list began with “105% (9/2 x 8/2) = 4465”. Strict transfer pairs: agreement 15, categories 1, comparisons 6, changed plans 2 of 24. Teacher-forced draft/target top-1 agreement was 54.93%. This is **not** sampled acceptance.
+
+I paused the queue and timed the trained 12k draft on the 2080. A temporary two-position CUDA Graph took one confirmed token, proposed a successor from the head, and checked both in a single causal trunk pass. Accept the proposal only when it matches the target's own draw, otherwise keep the target draw and discard the speculative state. Retain convolution history for the actual number consumed; give local key/value rings spare slots so the second write can't evict a key the first query needs. At sampled positions including local wrap boundaries, cached vs full-prefix logits differed by at most 0.007813 for both modes. The check exercised 58 accepts / 106 rejects sampled and 137 / 27 greedy.
+
+| Decode mode | One token per replay | Verified draft | Median acceptance |
+|---|---:|---:|---:|
+| Sample, standard preview settings | 304.8 tok/s | 336.1 tok/s | 25.2% |
+| Greedy | 314.2 tok/s | 557.3 tok/s | 98.0% |
+
+Medians across every other periodic prompt (six), 256 measured replays per prompt, FP16 weights, fused QKV, CUDA events, seed 42, excluding setup, prefill and streaming. Fixed-length throughput test, not stopping at end-of-document. Both paths used the same residual math and sampling policy. PyTorch warned that FP16 norm weights with FP32 query/key inputs prevented fused RMSNorm. Greedy on repetitive text is especially easy to predict, so **10% faster sampling** is the more relevant result. No change to the default generation path. Consider training a draft on frozen features later, rather than accepting a quality loss for speed.
+
+### Next comparison · 100.8M targets
+
+All initial screens are complete. Resume the existing checkpoints to 42k, prioritizing more convolution, Wide, Wide edges, memory and Pyramid-16. Include the contrasting architectures to check for ranking changes. The three-pass run saved one additional step (12,001) before the benchmark pause; its 12k comparison snapshot remains intact. No second training seed.
 
 ## Research notes and hypotheses
 
