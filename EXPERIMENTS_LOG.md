@@ -379,6 +379,7 @@ Same microbenchmark as above. Three width groups cost 17% more training time tha
 | 8 × 64, three exchanges | 3.98563 | 2,761 | 3.54820 | 0.32703 | 5 | 1.88% | +0.00054 |
 | 4 × 128, midpoint | 3.97634 | 1,833 | 3.55516 | 0.35446 | 7 | 2.91% | +0.00398 |
 | 8 × 64, integrated | 3.98602 | 2,960 | 3.55263 | 0.34260 | 3 | 0.37% | −0.00035 |
+| 4 × 128, integrated | 3.97498 | 1,920 | 3.53555 | 0.34224 | 6 | 3.23% | +0.00142 |
 
 Midpoint exchange removal barely changed suffix prediction. `branch-8` was 0.0508 worse than the original per target and 0.2084 worse at matched time. The second-pass reentry gate fell to 0.00034 by 8k. This limits the direct message, not the separate earlier-pass attention route. Lists still drifted away from their categories and neither comparisons nor plans survived both question directions. Wait for the no-exchange and shallower controls before attributing this to communication or depth.
 
@@ -400,6 +401,7 @@ Intervene on frozen checkpoints, not training. On the same 512 periodic passages
 | 8 × 64, three exchanges, 12k | −0.000019 | +0.00199 | +0.00198 | +0.03651 |
 | 4 × 128, 12k | −0.000009 | +0.00778 | +0.00777 | +0.12491 |
 | 8 × 64, integrated, 12k | +0.03952 | +0.00894 | +0.05448 | +0.22168 |
+| 4 × 128, integrated, 12k | +0.00970 | +0.00339 | +0.01354 | +0.13222 |
 | Wide, 12k | +0.15819 | +0.08283 | +0.33251 | +0.22114 |
 | More convolution, 12k | +0.11855 | +0.10101 | +0.34845 | +0.29010 |
 | Read-base, 12k | +0.09092 | +0.10356 | +0.20486 | +0.34901 |
@@ -575,6 +577,10 @@ The existing 160-token prefix swap mixes near and distant effects. Instead use t
 Will's hypothesis: useful local retrieval may emerge late. Do not eliminate `read-local`, `read-base` or `read-conv` on the early screen. Queue all three through 100.8M and 182.4M targets at identical schedules. At 28.8M, two locals minus zero on the 128-token probe: NLL +0.00697 [−0.00577, +0.01913], prefix benefit −0.00432 [−0.01405, +0.00601]. Neither difference is conclusive. Save individual scores beside the checkpoints as `near-STEP.json`.
 
 Moving the full-width block inside the eight-branch loop restored **some use of pass one**. Removing both routes cost 0.05448 [0.04896, 0.05982] instead of 0.00148. Restoring the original reproduced the reference exactly. Yet real suffix loss changed by +0.00489 [−0.00517, +0.01459] and validation was slightly worse. More prefix sensitivity (+0.01469) and little repetition didn't prevent a reptile list drifting into arithmetic. Don't promote this layout.
+
+### 19 December 22:03 UTC · Close the parallel comparison
+
+Moving the output block into each pass improved 4 × 128 suffix prediction by 0.01961 [0.00947, 0.02987] versus its own control, while reducing the benefit of the true prefix by 0.01222. Removing both first-pass routes cost only 0.01354 [0.01095, 0.01610], up from 0.00777, far below read-conv's 0.23256. Restoring the weights reproduced both scores. The reptile list repeated equations and cats. Neither comparisons nor changed plans survived both question directions. Integrating after expansion can reopen the gate, but neither parallel design beats the simpler alternatives on learning or coherence. Retire the remaining branch variants.
 
 ## Research notes and hypotheses
 
