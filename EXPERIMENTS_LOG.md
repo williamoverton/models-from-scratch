@@ -588,6 +588,15 @@ Do not pursue MoE: Will cares about total stored weights, not just active weight
 
 Queue `read-relu` after the local screen. Instead of three 512 × 1,024 matrices use two 512 × 1,536 matrices per FFN (transposing the output). Same 22,020,096 unique FFN matrix weights, 7,168 fewer biases, 53,674,173 total. This compares whole FFN designs, not the gate in isolation: activation, precision path and width change too. Preserve the residual gates and depth reads. Compare to `read-conv` on independent properties, generalization, tracking and language loss, not just speed. Verified all 14 distinct FFNs and the matrix count, config round-trip, CUDA graph update, validation parity and cached predictions through 799 (max checked logit gap 0.00098).
 
+### 19 December 23:07 UTC · How to spend the 576-wide budget
+
+| At 28.8M targets | Loss | Last five | Active s | Suffix | Prefix gain | Fact pairs /32 | Repeat |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 6 outer layers, 960 FFN | 3.90949 | 3.95709 | 1,951 | 3.48101 | 0.33887 | 5 | 2.46% |
+| 4 outer layers, 1,280 FFN | 3.93719 | 3.98476 | 1,846 | 3.50817 | 0.33175 | 7 | 1.61% |
+
+The wider FFN saved 105 seconds but lost on real continuations from all eight sources (+0.02716 [0.01683, 0.03820]). It managed “A sleeping bag” before drifting to “A swimming table” and “A flying shirt”. The deeper version turned reptiles into equations. Neither consistently reversed a relation or a plan in both question directions. The deeper layout essentially tied `more-conv` on time and validation but trailed `read-conv` by 0.02879 [0.01874, 0.03868] on suffix loss. Neither beats Wide for learning per hour. Do not extend either. This tests allocation between depth and FFN, not width alone.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
