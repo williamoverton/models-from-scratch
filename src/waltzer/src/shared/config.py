@@ -53,6 +53,28 @@ class BlockReads(Pyramid):
 
 
 @dataclass(frozen=True)
+class Parallel(Loop):
+    """Batch distinct attention branches; allow exchanges only after selected layers."""
+
+    branches: int
+    branch_width: int
+    mix_after: tuple[int, ...]
+    read_branches: bool
+
+    def __post_init__(self) -> None:
+        """Keep every path the same depth and all exchanges inside the core."""
+        super().__post_init__()
+        if self.branches < 2 or self.branch_width <= 0 or self.branch_width % 64:
+            raise ValueError("Parallel paths need at least two branches with whole 64-channel heads.")
+        if any(b != "global" and not (isinstance(b, tuple) and b[0] == "local") for b in self.blocks):
+            raise ValueError("Parallel paths use local or global attention.")
+        if any(not 0 < i < len(self.blocks) for i in self.mix_after):
+            raise ValueError("Mix only at interior branch boundaries.")
+        if self.read_branches and len(self.blocks) % 4:
+            raise ValueError("Branch reads require complete groups of four layers.")
+
+
+@dataclass(frozen=True)
 class ModelConfig:
     """Architecture settings needed to construct model weights and run inference."""
 
@@ -91,6 +113,8 @@ class ModelConfig:
             if not isinstance(spec, Mapping):
                 return block(spec)
             fields = dict(spec, blocks=tuple(block(item) for item in spec["blocks"]))
+            if "branches" in fields:
+                return Parallel(**dict(fields, mix_after=tuple(fields["mix_after"])))
             if "bridge_dim" in fields:
                 return Hourglass(**fields)
             if "read_after" in fields:

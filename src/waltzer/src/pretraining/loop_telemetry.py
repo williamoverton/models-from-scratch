@@ -8,6 +8,7 @@ import torch
 from torch.nn import functional as F
 
 from shared.model import LanguageModel, LoopBlock, TransformerBlock
+from shared.parallel_core import ParallelCore
 
 
 def _observe_loop(stack: ExitStack, loop: LoopBlock, prefix: str, metrics: dict[str, torch.Tensor]) -> None:
@@ -34,6 +35,12 @@ def _observe_loop(stack: ExitStack, loop: LoopBlock, prefix: str, metrics: dict[
     stack.enter_context(loop.core.register_forward_hook(observe_output))
     if loop.passes > 1:
         stack.enter_context(loop.message_gate.register_forward_hook(observe_reentry))
+    if isinstance(loop.core, ParallelCore):
+        for depth, projection in loop.core.exchanges.items():
+            metrics[f"{prefix} exchange {depth} norm"] = projection.float().norm()
+        if loop.core.queries is not None:
+            metrics[f"{prefix} branch query norm"] = loop.core.queries.float().norm()
+        return
     for position, block in enumerate(loop.core, 1):
         if not isinstance(block, TransformerBlock):
             continue

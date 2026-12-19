@@ -11,9 +11,10 @@ from time import perf_counter
 
 import torch
 
-from shared.config import BlockReads, Hourglass, Loop, ModelConfig, Pyramid
+from shared.config import BlockReads, Hourglass, Loop, ModelConfig, Parallel, Pyramid
 from shared.headless import run_headless
 from shared.model import PyramidCore, TransformerBlock
+from shared.parallel_core import ParallelCore
 from shared.precision import autocast
 
 from .coherence import evaluate
@@ -55,6 +56,14 @@ def _reads(model: ModelConfig, boundaries: tuple[int, ...], *, carry: bool = Fal
     return replace(model, block_schedule=(*schedule[:3], loop, *schedule[4:]))
 
 
+def _branches(count: int, mix_after: tuple[int, ...], *, read: bool = False) -> ModelConfig:
+    """Trade depth against width while keeping the branch projection budget fixed."""
+    group = (('local', 64), ('local', 64), ('local', 128), 'global')
+    core = Parallel(group * (count // 2), 2, count, 512 // count, mix_after, read)
+    return replace(_BASE, embedding_dim=640, num_heads=10, feed_forward_dim=1280,
+                   block_schedule=(*_BASE.block_schedule[:3], core, *_BASE.block_schedule[4:]))
+
+
 # Preserve the two global reads while changing the ratio of local attention to convolution.
 MODELS = {
     'control': _BASE,
@@ -66,6 +75,11 @@ MODELS = {
     'read-16': _reads(_pyramid(16), (3, 6, 8, 11)),
     'read-deep': _reads(_pyramid(64, extra_pairs=2), (5, 8, 11, 14, 19)),
     'read-carry': _reads(_pyramid(64, extra_pairs=2), (5, 8, 11, 14, 19), carry=True),
+    'branch-8': _branches(8, (8,)),
+    'branch-independent': _branches(8, ()),
+    'branch-frequent': _branches(8, (4, 8, 12)),
+    'branch-read': _branches(8, (8,), read=True),
+    'branch-4': _branches(4, (4,)),
     'hourglass': replace(_BASE, block_schedule=(
         *_BASE.block_schedule[:3],
         Hourglass((*_CORE.blocks, 'convolution', ('local', 128), 'convolution', 'global'),
@@ -175,6 +189,20 @@ def score(path: Path, final: bool) -> None:
     with autocast():
         quality = context_quality(model, splits.validation, eod, final=final)
         for core in model.modules():
+            if isinstance(core, ParallelCore) and not final:
+                for label, params in [('exchange', list(core.exchanges.values())),
+                                      ('branch_read', [] if core.queries is None else [core.queries])]:
+                    if not params:
+                        continue
+                    saved = [p.clone() for p in params]
+                    try:
+                        for p in params:
+                            p.zero_()
+                        altered = context_quality(model, splits.validation, eod)
+                    finally:
+                        for p, original in zip(params, saved, strict=True):
+                            p.copy_(original)
+                    quality[f'{label}_disabled_delta'] = altered['suffix_nll'] - quality['suffix_nll']
             if isinstance(core, PyramidCore) and core.read_after and not final:
                 # Keep ordinary gates and all blocks, but remove learned depth preferences.
                 queries = core.queries.clone()
@@ -222,7 +250,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest='action', required=True)
     fit = actions.add_parser('train')
-    fit.add_argument('name', choices=[*MODELS, *(name + '-timed' for name in MODELS)])
+    timed = [name + '-timed' for name, model in MODELS.items()
+             if not any(isinstance(layer, Parallel) for layer in model.block_schedule)]
+    fit.add_argument('name', choices=[*MODELS, *timed])
     fit.add_argument('--until-step', type=int, required=True)
     fit.add_argument('--seed', type=int, choices=(42, 73), default=42)
     fit.add_argument('--batch', type=int, choices=(2, 3), default=3)

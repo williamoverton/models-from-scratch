@@ -313,6 +313,36 @@ At each group boundary, keep the initial input and the changes made by completed
 
 Compare against the matching existing checkpoints. Remove learned preferences at evaluation to measure their effect on suffix loss separately from removing the middle block. A positive delta means the model uses those preferences, not necessarily that it's better than its simpler counterpart.
 
+### 19 December · Eight independent paths, 16 layers deep
+
+Will proposed parallel narrow blocks instead of adding depth one layer at a time. [Multi-Branch Transformer](https://arxiv.org/abs/2611.19800) studied shared outer blocks surrounding parallel paths at much larger scale. Here the prelude projects **all** 640 input channels into eight independently learned 64-wide representations. Batched matrix multiplication applies different weights in a single operation per projection. Each path runs local 64, local 64, local 128 and global attention four times, with its own gates and feed-forward network. The two passes share weights, not cache entries. Global attention still reads the first pass's keys and values. All branches are concatenated and projected back to 640 with an input skip each pass.
+
+`branch-8` adds a dense residual exchange after layer 8. `branch-independent` omits it, `branch-frequent` exchanges after 4, 8 and 12, and `branch-read` adds a learned exit read over all eight outputs at depths 4, 8, 12 and 16 alongside midpoint mixing. `branch-4` trades depth for width (4 × 128, 8 layers, exchange after 4) at the same main matrix parameter cost. Exchanges and read preferences start at zero. Interventions remove each separately at scoring. These runs change the internal attention schedule as well as connectivity relative to the original; the matched eight-branch variants isolate communication better.
+
+Eight times 16 blocks gives 128 applications per pass, but only **16 sequential transformations**. Projecting the smaller features cuts dense arithmetic, not the total width of activations saved for backpropagation. Measure actual memory and learning per GPU hour before judging this trade.
+
+### 19 December 09:17 UTC · Parallel block checks on the RTX 2080
+
+CUDA graph optimizer steps, full/cached logits through position 799, causality, graph sampling, mixed and independent paths, and layer-isolation checks passed on all five branch variants. Changing the first stream of one example left every other stream and batch element unchanged before exchange. The eight-branch variants started with the same output. The full-logit reference comparison triggered one allocator retry for the selective read, without failing. The real run uses chunked validation. Midpoint mixing started with 526 MiB free after the first validation, so watch memory pressure.
+
+| Path layout | Parameters | Update ms | Peak allocated MiB | Preview tok/s |
+|---|---:|---:|---:|---:|
+| 8 × 64 × 16, exchange at 8 | 51,864,109 | 193.15 | 4,242 | 148.0 |
+| Same plus selective exit read | 51,864,621 | 199.87 | 4,324 | 146.6 |
+| 4 × 128 × 8, exchange at 4 | 51,847,709 | 128.84 | 3,015 | 227.2 |
+
+Seven warmed updates at 3 × 800, median preview speed over three warm samples after 512 prompt tokens. The 16-deep variant costs 50% more time per update despite virtually equal weights. These are execution measurements, not trained capability. Began `branch-8` first, then resume Wide, four depth-read trials and the other branch controls before continuing the remaining longer comparisons.
+
+### 100.8M targets · results
+
+| Architecture | Loss | Mean last five | Active s | Suffix loss | Prefix gain | Fact pairs /32 | Repeat |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Original | 3.39388 | 3.40299 | 7,002 | — | — | — | — |
+| Pass conditioning | 3.39529 | 3.40360 | 7,126 | 2.98240 | 0.35244 | 6 | 1.26% |
+| More convolution | 3.39101 | 3.39921 | 6,886 | 2.97650 | 0.35568 | 13 | 1.53% |
+
+**More convolution:** still ahead of the original on each of the five latest validations, but the endpoint advantage shrank from 0.01982 to 0.00287. The 13 successful fact pairs came from only 32 correct decisions out of 64. Strict agreement 22/24, categories 7/24, comparisons 4/24, changed plans 1/24. Neither relation nor plan reversals survived both question directions on a single story. A reptile list drifted to dogs, faucets and meat. No clear reasoning breakthrough.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

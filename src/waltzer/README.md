@@ -296,7 +296,15 @@ pass two. These are centred corrections to ordinary residuals, not a
 replacement for the learned gates. `uniform_read_delta` measures the
 increase in suffix loss with all depth preferences zeroed.
 
-Append `-timed` to a trial name (for example `control-timed`) to scale
+`branch-8` runs eight independent 64-channel paths for 16 layers with
+a residual exchange at layer 8. Compare `branch-independent` (no exchange),
+`branch-frequent` (every four layers), `branch-read` (midpoint exchange plus
+a selective read of all branches every four layers at exit), and `branch-4`
+(four 128-channel paths, eight layers, one midpoint exchange). Every pass
+projects from 640 channels and expands all branch results back to 640.
+Only the non-branch trials support signed pass conditioning.
+
+Append `-timed` to a non-branch trial name (for example `control-timed`) to scale
 the normalized input channels using the current loop pass. The first
 pass receives −1 and the last +1. Ordinary periodic scores also measure
 the loss change with this signal reversed or disabled. Timed runs have

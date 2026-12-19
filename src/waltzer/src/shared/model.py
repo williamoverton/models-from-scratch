@@ -8,7 +8,7 @@ from torch import nn
 from torch.nn import functional as F
 from flash_attn import flash_attn_func
 
-from .config import BlockReads, BlockSpec, Hourglass, Loop, ModelConfig, Pyramid
+from .config import BlockReads, BlockSpec, Hourglass, Loop, ModelConfig, Parallel, Pyramid
 from .slot_memory import SlotMemory
 
 
@@ -502,7 +502,11 @@ class LoopBlock(nn.Module):
 
     def __init__(self, config: ModelConfig, spec: Loop):
         super().__init__()
-        if isinstance(spec, Pyramid):
+        if isinstance(spec, Parallel):
+            from .parallel_core import ParallelCore
+
+            self.core = ParallelCore(config, spec)
+        elif isinstance(spec, Pyramid):
             self.core = PyramidCore(config, spec)
         else:
             self.core = _SharedCore(_build_block(config, block, spec.passes) for block in spec.blocks)
