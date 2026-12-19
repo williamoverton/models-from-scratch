@@ -291,6 +291,23 @@ Keep the 32K reference packs available for this comparison.
 uv run --locked python -m pretraining.byte_quality trained-models/waltzer-rd-20261218/factor-64k-s42-b3/pretrain-latest.pt
 ```
 
+For an independent check of concept knowledge and box tracking, download
+only the public COMPS and regular entity-tracking records from the
+[BabyLM 2026 evaluation data](https://huggingface.co/datasets/BabyLM-community/BabyLM-2026-Strict-Evals).
+The diagnostic scores the conditional probability of each completion.
+Its grouped subsets are not official leaderboard scores. Use `--final`
+only after choosing checkpoints; this switches to different properties
+and box scenarios.
+
+```sh
+hf download BabyLM-community/BabyLM-2026-Strict-Evals --repo-type dataset \
+  --revision 8d52da9424a9ff30b9e8266c4f751aba9c504233 \
+  --local-dir trained-models/waltzer-rd-20261218/babylm \
+  --include 'evaluation_data/full_eval/comps/*.jsonl' \
+  --include 'evaluation_data/full_eval/entity_tracking/regular.jsonl'
+uv run --locked python -m pretraining.knowledge trained-models/waltzer-rd-20261218/three-s42-b3/pretrain-latest.pt
+```
+
 `memory` maintains eight 64-channel traces per pass. Each token chooses what
 to write, how long to retain it, and how to mix the traces back into the
 residual stream. `mtp` learns a second-token prediction at every eighth

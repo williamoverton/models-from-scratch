@@ -528,6 +528,21 @@ An additional intervention on `read-base-carry`: removing only prior depth histo
 
 The 64K run finished. The next trial (`branch-mixed`) ran out of memory on its **first validation** with the graph and optimizer resident, before a checkpoint. The 2+1 configuration had passed isolated training but left too little space on this shared desktop. Switch all three 768-channel variants to 1+1+1 rows, still one AdamW update for 2,400 nominal targets. No other GPU processes were interrupted. Checked three different target masks including a fully ignored row: relative gradient differences below 0.48% against unsplit FP16. Optimizer and validation with graph retained passed for mixed, mixed-read and 12×64, peaking at 2,487, 2,546 and 2,457 MiB allocated respectively. At least 1,825 MiB free in those checks. Earlier timing estimates used 2+1; use actual training times for selection.
 
+### 19 December 19:41 UTC · Independent concept and state-tracking check
+
+Do our tiny hand-written probes miss real knowledge? Use [BabyLM 2026 public evaluation data](https://huggingface.co/datasets/BabyLM-community/BabyLM-2026-Strict-Evals/tree/8d52da9424a9ff30b9e8266c4f751aba9c504233) following its [choice ordering and “nothing” exclusion](https://github.com/babylm-org/babylm-eval/blob/main/strict/evaluation_pipeline/sentence_zero_shot/read_files.py). This is a local diagnostic, not an official benchmark submission. [The 58M BabyLM corpus comparison](https://arxiv.org/html/2611.07812v1) motivates measuring these skills separately. Use only COMPS and regular box tracking. EWoK's archive was encrypted; it was not used.
+
+`pretraining.knowledge` measures summed conditional log probability of the answer, not the prompt. For each of 256 properties sample one concept and retain all four distractor types. Ask which concept fits the property, then repeat via made-up names with and without another definition. For tracking, use five choices and split by scene; move a trailing space to the answer so the encoding matches complete text. A tie is not a win. Checked all 13,642 completion boundaries under both tokenizers and compared batched GPU scores against independent full forward passes (max discrepancy 0.013 nats in the sampled cases). Reserve 256 other properties and the other 99 scenes for confirmation. Public examples might occur in pretraining; this is not a contamination audit.
+
+| Checkpoint | Property | Via invented name | Distractor first | Distractor second | Static box | After operations |
+|---|---:|---:|---:|---:|---:|---:|
+| Read-conv 12k | 49.12% | 47.85% | 46.68% | 55.08% | 49.81% | 11.31% |
+| Factor 32K 12k | 46.97% | 48.63% | 48.24% | 50.88% | 45.17% | 10.59% |
+| Factor 64K 12k | 51.07% | 51.07% | 46.58% | 55.18% | 50.19% | 10.83% |
+| Original 76k (later reference) | 49.22% | 53.91% | 45.02% | 54.20% | 34.36% | 15.28% |
+
+1,024 comparisons in each concept column (chance 50%), 259 static and 831 changed box questions (chance 20%). Bootstrap by property or scene, **not** by individual question. The 64K minus read-conv property difference spans −2.73 to +6.74 percentage points at 95%; no convincing vocabulary win. All three 12k models can often find text already in the prompt but are **below chance** once the state changes. A stale answer matching a literal substring can beat the correct updated state. The original 76k model still struggles. Do not equate improved next-token loss with working memory. Recheck on longer runs.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
