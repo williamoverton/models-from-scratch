@@ -92,6 +92,7 @@ Loss is measured in nats per predicted token. `Δ time` means **loss difference 
 | Pass conditioning | 3.92855 | 2,034 | +0.00341 | 3.49799 | 0.32173 | 6 | 1.91% |
 | Pyramid-64 | 3.96723 | 1,774 | −0.02929 | 3.54242 | 0.32467 | 4 | 0.32% |
 | Deep-64 | 3.96004 | 1,980 | +0.02094 | 3.52470 | 0.33743 | 6 | 1.18% |
+| Wide edges | 3.91842 | 1,797 | −0.07302 | 3.48405 | 0.35546 | 3 | 1.88% |
 
 **Three passes:** 36.5% more active time for a 0.0033 loss improvement at equal targets. The model is using its third pass: its average reentry gate went from 0.014 at 3,500 updates to 0.262 at 12,000. Passes two and three had cosine similarity 0.832, not identical states. Both reptile lists wandered off category, and the towel explanation included “the sun’s neck”. No evidence yet that the third pass pays for itself. Revisit after the learning curve flattens. The snapshot and evaluation completed before the memory trial started.
 
@@ -244,6 +245,12 @@ Both reptile completions turned into arithmetic. Strict pairs: agreement 14, cat
 No source needs even 1% of its shuffled row indices at 76k updates (three 800-token windows per update). That rules out cycling through the packs as a source of repetition, not duplicates in their content. I sampled roughly 512 training windows per source across shards (NumPy seed 619). At least one end-of-document marker appeared in 92% of Q&A windows, 63% of FineWeb, 55% of FineWeb-Edu, 26% of Wikipedia, 13% of YouTube and 4% of arXiv. The two math sources were 94% and 78%. A marker can be at the edge, so these are not exact rates of unrelated text mixing.
 
 [Sequence composition research](https://aclanthology.org/2024.acl-long.427/) found that cross-document context can distract the model. [SkyLadder](https://arxiv.org/html/2503.15450v2) also found benefits from shorter early training windows. A possible follow-on is to test whether unrelated text *before* a document boundary changes our predictions after it. Don't assume the cause from marker counts or change the comparison data mid-screen. Boundary isolation would need to address convolutions as well as attention.
+
+### 19 December 05:03 UTC · Wide edges make better use of the distant prefix
+
+Two blocks on each side of a 384-wide, eight-block recurrent core with a 512 bridge and 640-wide embeddings. At 12k this has the best validation loss so far and takes 217 fewer seconds than the original. Relative to Pyramid-16, the difference in real suffix loss isn't decisive (−0.00967, paired interval −0.02126 to +0.00086), but the benefit of a correct distant prefix is larger by 0.01980 (interval +0.01108 to +0.02895).
+
+It identified both assignments in only 3/32 fact swaps. Agreement 19/24, categories 3/24, relations 3/24, changed plans 4/24. A swimming list started with a swimming bag then switched to baking. Keep this candidate for longer comparisons: evidence for using topic information, not yet precise recall. The next trial keeps width 640 throughout but halves the number of shared blocks.
 
 ## Research notes and hypotheses
 
