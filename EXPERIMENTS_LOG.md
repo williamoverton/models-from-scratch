@@ -16,7 +16,7 @@ Loss has been falling, but at 168M targets the sample about Nottinghamshire drif
 
 - Keep the tokenizer, 800-token context, data order, seed, batch, learning-rate schedule, and validation rows fixed for matched runs. Compare both **same number of targets** and **same active training time**. Time includes validation and checkpointing. Extra loops cost real time even when they barely change the parameter count.
 - Check per-source and weighted validation cross-entropy, fixed-prompt generations, repetition, premature endings and paired context choices. A model cannot win by ending every continuation early. Read the samples: fewer repeated phrases do not establish coherence.
-- Keep fresh prompts for confirmation. A small, single-seed screen can reject large regressions but cannot settle a close contest. Repeat promising comparisons before recommending a change. Keep the strongest recoverable checkpoints, not just the last checkpoint.
+- Keep fresh prompts for confirmation. Use one training seed (42) per architecture, per Will's 19 December decision. A single-seed screen can reject large regressions but cannot settle a close contest. Keep the strongest recoverable checkpoints, not just the last checkpoint.
 - An ordinary training run is open-ended. Only named research trials use explicit evaluation boundaries. A stopped trial can continue with its original optimizer and data cursor.
 
 ### Fixed evaluation protocol
@@ -162,6 +162,12 @@ Measured all four 512-wide models with fresh weights and identical shapes on the
 Reverse-order run: median of seven warm CUDA Graph updates (3 × 800, autocast, scaler and fused AdamW, no I/O), then median of three warm sampled decodes (512-token prompt, warm-up, 128 cache advances including sampling and host readout, no prefill). First order gave 158.28 / 149.92 / 145.16 / 139.82 ms and 204.32 / 222.46 / 233.46 / 250.95 tokens/s in table order. Measured peak allocated through capture and optimizer initialization, not just replay, since graph workspaces are already allocated during replay. History counts K/V and convolution state, not weights or graph buffers. The preview caches six FP32 values per channel (12 KiB per convolution) versus two FP16 vectors per position (128 or 256 KiB per local attention).
 
 **Finding:** real speed savings, small absolute memory savings. Compared with zero convolutions the control cut update time by 9%, raised sampled throughput by 15% and saved 36 MiB peak training allocation. Switching the last four local applications saved only another 4 ms/update. Keep the zero-convolution trial for matched quality and recall. Random weights cannot tell us which distribution of mixers produces better text. Resumed hourglass at 5,447.
+
+### 19 December 00:43 UTC · One seed per architecture
+
+Will chose to spend the remaining time on distinct experiments, not training-seed replications. Removed all 39 seed-73 stages and the three duplicate control stages before any had started. Verified 12 alternatives × 3 cumulative checkpoints, all seed 42. The two generation seeds stay fixed: those sample the same weights, not additional training runs. Leave passage selection unchanged so every comparison still uses identical rows. Hourglass saved at 7,668 and resumed at 7,669.
+
+The existing control supplies validation and time curves at all boundaries, but a full paired generation evaluation only at 76k. Don't infer early control sample scores from later weights. Treat small differences as provisional, compare curve trends and reserve the separate confirmation prompts for finalists. This supersedes the replication plan above.
 
 ## Research notes and hypotheses
 
