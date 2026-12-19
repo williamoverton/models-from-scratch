@@ -91,6 +91,7 @@ Loss is measured in nats per predicted token. `Δ time` means **loss difference 
 | Pyramid-16 | 3.92092 | 1,774 | −0.07559 | 3.49372 | 0.33566 | 5 | 3.35% |
 | Pass conditioning | 3.92855 | 2,034 | +0.00341 | 3.49799 | 0.32173 | 6 | 1.91% |
 | Pyramid-64 | 3.96723 | 1,774 | −0.02929 | 3.54242 | 0.32467 | 4 | 0.32% |
+| Deep-64 | 3.96004 | 1,980 | +0.02094 | 3.52470 | 0.33743 | 6 | 1.18% |
 
 **Three passes:** 36.5% more active time for a 0.0033 loss improvement at equal targets. The model is using its third pass: its average reentry gate went from 0.014 at 3,500 updates to 0.262 at 12,000. Passes two and three had cosine similarity 0.832, not identical states. Both reptile lists wandered off category, and the towel explanation included “the sun’s neck”. No evidence yet that the third pass pays for itself. Revisit after the learning curve flattens. The snapshot and evaluation completed before the memory trial started.
 
@@ -231,6 +232,12 @@ The pass signal mattered more *inside* the trained model: removing it cost 0.002
 Both pyramids took 1,774 active seconds to 12k. The 64-wide version trailed the 16-wide one at all five recent validations, with a mean loss gap of 0.0495. It also scored worse on real suffixes across all eight sources (paired difference +0.0487, 95% interval +0.0383 to +0.0589) and gained 0.0110 less from the true distant prefix. Bypassing the middle block cost 0.00222 vs 0.00072 at width 16. A model relying more on its middle block need not be a better model. Both have 11 blocks per pass. The central three widths change together from 32–16–32 to 64–64–64, so this is not an isolated change to the centre block.
 
 Pyramid-64 got 20/24 agreement pairs, 1/24 categories, 2/24 comparisons and 4/24 changed plans. Repetition was low, yet the swimming list followed “A towel” with “Bonds” and then wandered into teeth. Prefer Pyramid-16 so far. Deep-64 tests whether *several* narrow transformations buy more capability.
+
+### 19 December 04:33 UTC · More small layers helped context, not yet coherent output
+
+Deep-64 extends Pyramid-64 from 11 to 19 blocks per pass. It cost 11.6% more training time, despite adding only 339,488 parameters. Real suffix loss improved by 0.01772 (paired 95% interval 0.00703 to 0.02893 better), and the benefit of the true prefix increased by 0.01276 (0.00470 to 0.02079). Validation loss improved by 0.00719 over Pyramid-64 but remained 0.03912 worse than Pyramid-16. Removing just the central global block had negligible effect (−0.00009); that intervention leaves the eight additional blocks intact.
+
+Both reptile completions turned into arithmetic. Strict pairs: agreement 14, categories 2, relations 3 and changed plans 0, each out of 24. Narrow depth can help predict the suffix, but this screen doesn't justify preferring it to the smaller-centre pyramid.
 
 ## Research notes and hypotheses
 
