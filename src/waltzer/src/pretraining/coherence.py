@@ -8,6 +8,8 @@ import torch
 from shared.decoding import GraphDecode
 from shared.model import LanguageModel
 
+from .transfer_probes import pairs as transfer_pairs
+
 
 # Keep the second column of prompts out of checkpoint selection.
 _PROMPTS = (
@@ -88,12 +90,41 @@ def _scores(model, tokenizer, device, prompt, choices):
     prefix = tokenizer.encode(prompt)
     rows = [tokenizer.encode(prompt + choice) for choice in choices]
     n = len(prefix)
-    if len(rows[0]) != len(rows[1]) or any(row[:n] != prefix for row in rows):
+    if any(row[:n] != prefix or len(row) == n for row in rows):
         raise ValueError(f"Unmatched answer tokenization: {prompt!r} {choices}")
-    ids = torch.tensor(rows, device=device)
-    logits = model(ids[:, :-1].contiguous())[:, n - 1:].float()
-    targets = ids[:, n:].unsqueeze(-1)
-    return logits.log_softmax(-1).gather(-1, targets).sum(dim=1).flatten().tolist()
+    # Right padding cannot affect earlier causal states. Exclude it from the score.
+    width = max(map(len, rows))
+    ids = torch.tensor([row + [0] * (width - len(row)) for row in rows], device=device)
+    hidden = model.hidden(ids[:, :-1].contiguous())[:, n - 1:]
+    logits = model.logits(hidden).float()
+    scores = logits.log_softmax(-1).gather(-1, ids[:, n:].unsqueeze(-1))
+    return torch.stack([scores[i, :len(row) - n].sum() for i, row in enumerate(rows)]).tolist()
+
+
+@torch.inference_mode()
+def transfer(model: LanguageModel, tokenizer: Tokenizer, *, final: bool = False) -> dict:
+    """Measure whether changing the premise shifts and reverses the answer preference."""
+    device = model.embeddings.token_embedding.weight.device
+    groups = {}
+    for category, left, right, a, b in transfer_pairs(final=final):
+        aa, ab = _scores(model, tokenizer, device, left, (a, b))
+        ba, bb = _scores(model, tokenizer, device, right, (a, b))
+        groups.setdefault(category, []).append({
+            "prompts": [left, right], "answers": [a, b], "margins": [aa - ab, bb - ba],
+        })
+
+    result = {}
+    for category, cases in groups.items():
+        # Adding the two margins cancels a fixed preference for either answer.
+        margins = [case["margins"] for case in cases]
+        result[category] = {
+            "pairs": len(cases),
+            "correct_shift": sum(x + y > 0 for x, y in margins),
+            "both_correct": sum(x > 0 and y > 0 for x, y in margins),
+            "mean_margin_nats": fmean((x + y) / 2 for x, y in margins),
+            "cases": cases,
+        }
+    return result
 
 
 def _probes(model, tokenizer, device, final):
@@ -130,6 +161,7 @@ def evaluate(model: LanguageModel, tokenizer: Tokenizer, *, final: bool = False)
     try:
         samples = list(_samples(model, tokenizer, device, final))
         pairs = list(_probes(model, tokenizer, device, final))
+        capability = transfer(model, tokenizer, final=final)
     finally:
         model.train(was_training)
 
@@ -148,5 +180,5 @@ def evaluate(model: LanguageModel, tokenizer: Tokenizer, *, final: bool = False)
             "context_pair_accuracy": fmean(all(c["margin"] > 0 for c in p["cases"]) for p in pairs),
             "context_mean_margin_nats": fmean(margins),
         },
-        "samples": samples, "context_pairs": pairs,
+        "samples": samples, "context_pairs": pairs, "transfer": capability,
     }

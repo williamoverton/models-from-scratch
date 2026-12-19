@@ -294,6 +294,13 @@ the loss change with this signal reversed or disabled. Timed runs have
 separate checkpoints and never change an existing run in place.
 These research checkpoints are not browser releases.
 
+The score JSON groups matched language examples under `transfer`. Each pair
+has two prompts and two possible continuations. `correct_shift` counts pairs
+where changing the prompt moves the relative likelihood in the intended
+direction. `both_correct` requires the preferred answer to flip correctly,
+a higher bar. Compare within categories and read the cases. Reused sentence
+patterns make these diagnostics, not independent benchmark questions.
+
 ### Inspect loop behaviour
 
 At each validation, the trainer uses the first fixed batch from each source

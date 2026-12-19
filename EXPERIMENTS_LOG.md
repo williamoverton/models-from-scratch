@@ -89,6 +89,7 @@ Loss is measured in nats per predicted token. `Δ time` means **loss difference 
 | Memory | 3.92033 | 2,151 | +0.02733 | 3.48716 | 0.33653 | 11 | 3.14% |
 | Hourglass | 3.96074 | 2,254 | +0.09312 | 3.52687 | 0.32803 | 3 | 1.63% |
 | Pyramid-16 | 3.92092 | 1,774 | −0.07559 | 3.49372 | 0.33566 | 5 | 3.35% |
+| Pass conditioning | 3.92855 | 2,034 | +0.00341 | 3.49799 | 0.32173 | 6 | 1.91% |
 
 **Three passes:** 36.5% more active time for a 0.0033 loss improvement at equal targets. The model is using its third pass: its average reentry gate went from 0.014 at 3,500 updates to 0.262 at 12,000. Passes two and three had cosine similarity 0.832, not identical states. Both reptile lists wandered off category, and the towel explanation included “the sun’s neck”. No evidence yet that the third pass pays for itself. Revisit after the learning curve flattens. The snapshot and evaluation completed before the memory trial started.
 
@@ -194,6 +195,29 @@ Before seeing the result: compare mean validation loss over steps 10k, 10.5k, 11
 ### 19 December · Quality before decode speed
 
 This priority applies to pass conditioning and the later architecture decisions. Training speed matters through **quality reached per hour**, not raw tokens processed. Retain a candidate that clearly improves coherence or recall at the same exposure even if it processes fewer tokens per second, then test the cost to reach that quality. Where loss, recall and actual text disagree, inspect more matched examples before deciding. The Pyramid-16 speed lead and convolution benchmarks alone do not settle promotion.
+
+### 19 December · Does the model change its mind for the right reason?
+
+Add 96 small contrast pairs to periodic scores. Inspired by [BLiMP](https://aclanthology.org/2020.tacl-1.25/) and [SyntaxGym](https://aclanthology.org/2020.acl-demos.10/), these are our own prompts, not results on those suites. Four groups of 24: subject–verb agreement across a distracting noun, category membership in both directions, relative properties (which of two things is taller or shorter?), and changing plans (first versus final choice). The latter two query both ends of each story so always copying the last noun cannot solve both.
+
+Score each complete answer after both prefixes. Does changing the premise move the odds in the right direction? This cancels a fixed preference for a more common or shorter answer. Separately, did it actually choose correctly **both times**? A model can show the first signal long before it can do the second. Report by family, not as an IQ score. Similar prompts and just 12 underlying contrasts per group mean one-pair leads aren't decisive. Finalists see a reserved set of new nouns in these same frames, not a claim of generalization to new tasks.
+
+### 19 December 02:03 UTC · The model uses the signal, but does it help?
+
+At 12k the conditioned model trailed the original at all five recent validations (mean 3.98114 vs 3.97814), ending only 0.00016 behind. Disabling progress on the trained model increased natural suffix loss by 0.00091, reversing it by 0.00398. This shows dependence on the signal, **not** an advantage over learning without it. Both reptile lists failed and the swimming list repeated “Bridges”. The original has no 12k snapshot to compare those examples directly. No rollout yet. Resume this checkpoint to 42k before deciding, comparing against the original's mean of 3.40299 over 40k–42k and endpoint of 3.39388. No second seed or restart from scratch.
+
+First matched capability readings, `direction correct / both answers correct`, each out of 24. Earlier snapshots were rescored without touching their original reports. All 384 original fact-choice decisions stayed unchanged with the new variable-length answer scorer.
+
+| Snapshot | Agreement | Categories | Relations | Changing plans |
+|---|---:|---:|---:|---:|
+| Three 12k | 24 / 19 | 12 / 3 | 11 / 5 | 11 / 0 |
+| Memory 12k | 24 / 14 | 17 / 1 | 12 / 4 | 12 / 2 |
+| Hourglass 12k | 24 / 20 | 18 / 2 | 12 / 6 | 12 / 4 |
+| Pyramid-16 12k | 24 / 14 | 14 / 1 | 13 / 8 | 12 / 1 |
+| Pass conditioning 12k | 24 / 18 | 12 / 2 | 12 / 3 | 13 / 4 |
+| Original **76k**, later reference only | 24 / 23 | 20 / 5 | 12 / 1 | 14 / 1 |
+
+Agreement is learned early. None convincingly handles reversing comparisons or distinguishing first from final choices. A consistent “copy the most recent object” strategy can solve one of each story's two questions, so even eight strict relation successes out of 24 are weak evidence without an improvement in direction.
 
 ## Research notes and hypotheses
 
