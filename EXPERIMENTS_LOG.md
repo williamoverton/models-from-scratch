@@ -125,7 +125,18 @@ Will proposed progressively halving the shared stack itself. Both new models hav
 
 At 16 dimensions only 3.125% of the original channels reach the centre directly. The surrounding layers can still mix information into or out of them. To see if the model actually uses that central block, score the same held-out suffixes with its output replaced by its input in both passes. Positive bypass-minus-normal loss indicates reliance, not necessarily superiority to a different trained architecture. These are smaller models, so compare the two floors directly before comparing them with the larger control.
 
-Exact counts: **39,639,450** for the 16 floor and **39,741,706** for the 64 floor. Both completed a CUDA Graph optimizer update, matched the full validation calculation and decoded through position 799 with maximum tested logit differences below 0.0027. Verified the centre intervention fired twice at the intended width and that removing the hook restored the original logits. No trained quality result follows from these checks. They are queued after the outer hourglass, whose training resumed at update 338.
+Exact counts: **39,639,450** for the 16 floor and **39,741,706** for the 64 floor. Both completed a CUDA Graph optimizer update, matched the full validation calculation and decoded through position 799 with maximum tested logit differences below 0.0027. Verified the centre intervention fired twice at the intended width and that removing the hook restored the original logits. These were engineering checks only. Neither 39M variant began training on the corpus.
+
+### 19 December · Match the pyramid budgets before training
+
+At Will's request, replace the two unstarted pyramids with larger input, output and outer layers. This removes most of the parameter-count difference versus the other trials. Use 640-wide tied embeddings, ten heads and 1,152 FFN channels at full width. Scale the FFN proportionally, rounding to groups of 32. Keep the local attention at 128 channels (two 64-wide heads) and the same two eleven-block passes.
+
+- `pyramid-16`: 640 → 320 → 128 → 64 → 32 → 16 → 32 → 64 → 128 → 320 → 640.
+- `pyramid-64`: 640 → 320 → 128 → 64 → 64 → 64 → 64 → 64 → 128 → 320 → 640.
+
+The new 16-channel centre sees 2.5% of the outer channels at once. No learned skips, extra tokens, or added depth. Only the revised shapes enter the training comparison.
+
+Measured **54,284,062** parameters for `pyramid-16` and **54,386,318** for `pyramid-64`. All eleven configurations survived a JSON round trip. Both scaled pyramids passed CUDA Graph training, validation, centre bypass and restoration, and cached decode through the final position (maximum tested logit difference 0.00293). Rechecked both other variable-width variants for training and validation. Hourglass resumed at update 1,034 after the checks.
 
 ## Research notes and hypotheses
 

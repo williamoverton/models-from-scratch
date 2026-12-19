@@ -39,8 +39,10 @@ def _core(blocks, passes=2) -> ModelConfig:
 def _pyramid(minimum: int) -> ModelConfig:
     """Keep identical mixers at all eleven depths for the two bottleneck tests."""
     wing = ('global', 'convolution', ('local', 64), 'convolution', 'convolution')
-    loop = Pyramid((*wing, 'global', *reversed(wing)), passes=2, minimum_width=minimum)
-    return replace(_BASE, block_schedule=(*_BASE.block_schedule[:3], loop, *_BASE.block_schedule[4:]))
+    down = (640, 320, 128, 64, max(minimum, 32))
+    loop = Pyramid((*wing, 'global', *reversed(wing)), passes=2, widths=(*down, minimum, *reversed(down)))
+    return replace(_BASE, embedding_dim=640, num_heads=10, feed_forward_dim=1152,
+                   block_schedule=(*_BASE.block_schedule[:3], loop, *_BASE.block_schedule[4:]))
 
 
 # Preserve the two global reads while changing the ratio of local attention to convolution.

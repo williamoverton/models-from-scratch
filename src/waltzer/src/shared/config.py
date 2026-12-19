@@ -31,9 +31,9 @@ class Hourglass(Loop):
 
 @dataclass(frozen=True)
 class Pyramid(Loop):
-    """Halve the active channels toward the middle of every pass, then restore them."""
+    """Narrow to the centre of each pass and restore the channels in reverse order."""
 
-    minimum_width: int
+    widths: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -77,8 +77,8 @@ class ModelConfig:
             fields = dict(spec, blocks=tuple(block(item) for item in spec["blocks"]))
             if "bridge_dim" in fields:
                 return Hourglass(**fields)
-            if "minimum_width" in fields:
-                return Pyramid(**fields)
+            if "widths" in fields:
+                return Pyramid(**dict(fields, widths=tuple(fields["widths"])))
             return Loop(**fields)
 
         schedule = tuple(layer(spec) for spec in settings["block_schedule"])

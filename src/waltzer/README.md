@@ -278,8 +278,8 @@ passes through twelve 384-wide blocks.
 `wide-edges` instead puts the budget into the tied vocabulary matrix
 and outer blocks (640 → 512 → 384), keeping eight shared blocks.
 Both `pyramid` trials instead compress and expand **within each pass**.
-Their eleven blocks halve the active width from 512 down to a floor of
-16 or 64 and then reverse the process. `centre_bypass_delta` is the change
+Their eleven blocks narrow from 640 through 320, 128 and 64 to a floor
+of 16 or 64 and then reverse the process. `centre_bypass_delta` is the change
 in suffix loss when the centre block's output is replaced by its input on
 both passes. Positive means the trained model did better with the centre intact.
 These research checkpoints are not browser releases.

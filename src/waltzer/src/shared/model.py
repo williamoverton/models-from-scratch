@@ -423,12 +423,13 @@ class _SharedCore(nn.ModuleList):
 
 
 def _narrower(config: ModelConfig, width: int) -> ModelConfig:
-    """Preserve the FFN ratio and use one smaller head below the original head width."""
+    """Round the FFN to 32-channel groups and shrink heads below the original head width."""
     head_dim = min(width, config.embedding_dim // config.num_heads)
     if width <= 0 or width % head_dim or head_dim % 2:
         raise ValueError("A stage needs whole attention heads with even channel counts.")
+    groups = round(width * config.feed_forward_dim / (32 * config.embedding_dim))
     return replace(config, embedding_dim=width, num_heads=width // head_dim,
-                   feed_forward_dim=width * config.feed_forward_dim // config.embedding_dim)
+                   feed_forward_dim=32 * max(1, groups))
 
 
 class PyramidCore(_SharedCore):
@@ -436,10 +437,11 @@ class PyramidCore(_SharedCore):
 
     def __init__(self, config: ModelConfig, spec: Pyramid):
         n = len(spec.blocks)
-        if n % 2 == 0 or not 0 < spec.minimum_width <= config.embedding_dim:
-            raise ValueError("A pyramid needs a single centre and a valid minimum width.")
-        self.widths = tuple(max(spec.minimum_width, config.embedding_dim >> min(i, n - 1 - i))
-                            for i in range(n))
+        self.widths = spec.widths
+        if (n % 2 == 0 or len(self.widths) != n or self.widths[0] != config.embedding_dim
+                or self.widths != self.widths[::-1]
+                or any(self.widths[i] < self.widths[i + 1] for i in range(n // 2))):
+            raise ValueError("Pyramid widths must mirror a descending path from the embedding width.")
         super().__init__(_build_block(_narrower(config, width), block, spec.passes)
                          for width, block in zip(self.widths, spec.blocks, strict=True))
 
