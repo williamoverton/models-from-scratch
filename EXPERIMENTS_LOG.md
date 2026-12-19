@@ -401,6 +401,7 @@ If this persists, test the expansion itself. In the current branch design an uni
 | `read-base` | 3.89083 | 3.94459 | 2,178 | 3.46065 | 0.33298 | 6 | 4.35% | +0.20793 |
 | `read-deep` | 3.96812 | 4.01395 | 2,026 | 3.53935 | 0.33607 | 7 | 1.20% | +0.01600 |
 | `read-carry` | 3.94670 | 3.99429 | 2,043 | 3.51686 | 0.32980 | 5 | 1.77% | +0.01847 |
+| `read-16` | 3.93065 | 3.97714 | 1,787 | 3.50218 | 0.34026 | 7 | 1.19% | −0.00100 |
 
 `read-base` beat the original on **all eight sources** over the latest five validations (mean difference −0.03356). It beat even more convolution on the separate real suffixes by 0.01274 [0.00370, 0.02156], but trailed the original by 0.00905 at equal time. Removing learned depth preferences hurt suffix prediction substantially. The 4.35% repetition deserves scrutiny: three list continuations contributed 81 of 97 duplicate four-grams. It turned a camping list into repeated “A cockpit”. Strict pairs 18/24 agreement, 3 categories, 7 relations, 4 changed plans, with no fully consistent relation or plan reversals.
 
@@ -409,6 +410,8 @@ Promote `read-base` to 42k. Try `read-base-carry` to separate cross-pass access 
 **Within-pass reads at width 64:** unlike the full-width model, `read-deep` failed to improve on `deep-64`. Last-five mean +0.00153, real suffix +0.01465 [0.00606, 0.02349], worse on all eight suffix sources. Bypassing the centre changed loss by −0.00039. One short continuation, and the reptile list became a string of invented names. Repeated phrases were less frequent than in `read-base`, but the answers weren't more coherent. Do not promote this variant.
 
 **Carry across passes at width 64:** with the same parameters as `read-deep`, making the first pass's completed groups available on pass two improved suffix loss on all eight sources (−0.02249 [−0.03207, −0.01287]) for 17 extra active seconds. Against **no reads** (`deep-64`), the interval still includes zero (−0.00784 [−0.01708, +0.00185]) and distant prefix benefit declined by 0.00763. No comparison pairs passed and only one semantic pair passed. Centre bypass −0.00019. Carry helped the read design, but this remains worse than the plain full-width model. Test the carry idea at full width rather than training this one longer.
+
+**16-channel reads:** zeroing learned read preferences or bypassing the centre marginally improved suffix loss (−0.00100 and −0.00052). Against `pyramid-16`, average validation +0.00850, suffix +0.00846 [−0.00003, +0.01623] and no clear prefix-gain difference. The camping prompt turned into a recipe. Keep the original pyramid for the longer run. Full-width reads are the only clear early win among these four and only on prediction per target.
 
 ## Research notes and hypotheses
 
