@@ -420,6 +420,10 @@ Promote `read-base` to 42k. Try `read-base-carry` to separate cross-pass access 
 
 Even with no midpoint exchange, `branch-independent`'s mean direct gate was just 0.00441 at 2k, with cosine 0.9861 between outputs. Rather than adding a new block, `branch-integrated` and `branch-4-integrated` move the **existing** first output convolution and its MLP inside the loop after expansion. Both passes will process all 640 channels together before the next stage. The only extra parameters are second-pass write gates. Compare against `branch-8` and `branch-4` respectively, including the route knockouts. A larger gate on its own is not a win.
 
+### 19 December 14:22 UTC · Validation memory pressure
+
+`branch-read` completed validation and sampling at 500 but the CUDA allocator twice retried a 20 MiB mapping with about 170 MiB free. Reduced validation vocabulary projection from one 800-token row at a time to chunks of at most 400 positions **after** the complete causal forward. No change to the attention context or training loss. On 3 × 800 the isolated validation peak went from 481 to 381 MiB for this variant and 550 to 496 MiB for mixed reads. Summed cross-entropy matched the old and unchunked calculations on control, MTP and both read layouts, including ignored labels and non-divisible chunks. Resumed at 650; validation and preview at 1,000 succeeded without allocator warnings. Subsequent active timings include the extra projection calls.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

@@ -52,11 +52,12 @@ def _loss(model: LanguageModel, batch: tuple[torch.Tensor, torch.Tensor],
     """Score shifted targets, excluding padding after removed citations."""
     inputs, targets = batch
     if reduction == "sum":
-        # Validation needs no gradient. Bound the FP32 softmax workspace to one
-        # row while the training graph and its gradient buffers are still live.
-        hidden = model.hidden(inputs)
-        return sum(F.cross_entropy(model.logits(row), labels, ignore_index=IGNORE_TARGET, reduction="sum")
-                   for row, labels in zip(hidden, targets, strict=True))
+        # Keep full causal context, but limit the FP32 softmax workspace while
+        # the CUDA training graph and optimizer are still resident.
+        hidden = model.hidden(inputs).flatten(0, 1)
+        chunks = zip(hidden.split(400), targets.flatten().split(400), strict=True)
+        return sum(F.cross_entropy(model.logits(x), y, ignore_index=IGNORE_TARGET, reduction="sum")
+                   for x, y in chunks)
     return F.cross_entropy(model(inputs).flatten(0, 1), targets.flatten(),
                            ignore_index=IGNORE_TARGET, reduction=reduction)
 
