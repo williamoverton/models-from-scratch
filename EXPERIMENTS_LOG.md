@@ -440,6 +440,21 @@ Even with no midpoint exchange, `branch-independent`'s mean direct gate was just
 
 Where did the repetition come from? Count duplicate four-grams separately across the four list continuations and the other 20 completions. At 12k, `read-conv` repeated 118/372 list four-grams (31.72%) versus 14/1,860 elsewhere (0.75%). `read-base` was 22.58% vs 0.70%, and `more-conv` 3.49% vs 0.23%. The two reptile continuations alone account for 104/132 repeats in `read-conv`. Strict agreement only 13/24, category pairs 2/24, comparisons 4/24, changed plans 3/24. We need to distinguish a list-format failure from general repetition without excusing either.
 
+### 19 December 17:04 UTC · One space changes what the model expects
+
+The reptile prompt ends with a hyphen **and a space**. Encoding `- Lizards` produces `-`, ` Liz`, `ards`. Encoding `- ` first instead commits to a standalone space token (32), which cannot then merge into ` Liz`. But `- 1` does contain that standalone space. This is the [partial token problem](https://arxiv.org/abs/2601.23223), not a change in learned knowledge. [Token healing](https://guidance.readthedocs.io/en/stable/example_notebooks/tutorials/token_healing.html) can reconsider the last token while preserving the user's text.
+
+Paired six prompts (reptiles, camping, flowers, tools, colours, kitchen) ending at a bullet or number marker, with and without exactly one extra space. Report the mean raw probability of the next token being a single digit (IDs 48–57), then the duplicate four-gram rate across two 96-token samples per prompt. Evidence: `boundary-STEP.json`. Checkpoints at different steps are **not** a ranking here.
+
+| Checkpoint | Digit probability without space | With space | Repeat without space | With space |
+|---|---:|---:|---:|---:|
+| Read-conv 12k | 0.20% | 46.11% | 6.01% | 22.22% |
+| Read-base 12k | 0.19% | 70.45% | 12.46% | 16.94% |
+| More convolution 42k | 0.02% | 82.16% | 11.83% | 6.83% |
+| Original 76k | 0.01% | 52.63% | 3.14% | 3.96% |
+
+The effect on digit probability is clear. The effect on repetition varies, and removing the space still did not yield good reptile lists. One no-space read-conv continuation ended early. For manual tests end the prompt at `-`, not `- `. Keep the original stress prompt and sampler unchanged so the comparison remains paired. Do not count this as an architecture improvement.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
