@@ -664,6 +664,20 @@ Compared with zero, the 128-token layer went from 0.02216 worse to 0.00474 bette
 
 Reconstructed 42k scheduled exposures using the same seed and masks. Median ordinary target counts: 491 (32K) and 174 (64K). New 64K merges: median 102, 6,056 below 50, 501 unseen, 3,648,190 of 100,565,093 valid targets. Compare to the earlier median of 29 when both resumed models finish.
 
+### 20 December 08:26 UTC · Does 64K catch up as its tokens get more exposure?
+
+| Vocabulary × width at 100.8M | Active s | Bits/byte ↓ | Property | Invented name | Static box | Changed box | Repeated 4-grams |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 32K × 512 | 7,393 | 1.24368 | 49.51% | 51.86% | 40.54% | 13.12% | 6.43% |
+| 32K × 256 | 7,137 | 1.27174 | 47.17% | 50.49% | 37.45% | 11.55% | 1.21% |
+| 64K × 256 | 7,977 | 1.27076 | 51.46% | 54.88% | 45.17% | 13.84% | 1.00% |
+
+Same 112,491 continuation bytes. The 64K gap to full-width 32K shrank from 0.03031 to 0.02708 bits/byte, an uncertain change of −0.00324 [−0.01078, +0.00435]. Full-width 32K still wins on all eight sources. The smaller factorised 32K narrowed its deficit more (−0.01597 [−0.02130, −0.01079]); the two factorised models are now effectively tied (64K minus 32K −0.00099 [−0.00622, +0.00436]).
+
+On the 357 continuations containing a new merge, 64K beat factorised 32K by 0.02256 bits/byte at 12k but only 0.00258 at 42k. Against full-width 32K, the deficit on these passages actually went from 0.02511 to 0.02728. Most of the overall narrowing came from the 155 continuations without a new merge (0.04492 to 0.02649). This exploratory split is not a controlled measure of rare-word learning: prompts can include new merges too.
+
+64K got 10/24 semantic pairs, 5/32 fact swaps, and 45.61% on both distractor orders versus 39.55% for full-width 32K (difference +6.06 points [2.25, 9.96]). No clear basic property or state-tracking advantage. One towel answer mentioned evaporation, another denied it. Camping wandered from a bicycle to cats. Given the slight narrowing and transfer signal, queue 64K to 182.4M against `read-conv` before ruling it out. Keep full-width 32K as default.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
