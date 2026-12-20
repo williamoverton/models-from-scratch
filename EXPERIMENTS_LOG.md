@@ -716,6 +716,16 @@ Contrastive improved suffix loss versus no extra objective (−0.01187 [−0.020
 
 Measured median CUDA Graph teacher-forced decode on identical random IDs, 32 prompt + 128 timed positions, three warm trials without sampling. `read-base` 233.2 tokens/s; plain, bag, cosine and contrastive 205.5, 206.1, 205.5 and 205.5. Fixed graph replay revisits coarse layers every token. Cached vs full FP16 logits differed by at most 0.01172, with 127/128 matching argmaxes on plain and 128/128 on the others. Training speed does not imply faster decoding.
 
+### 20 December 12:26 UTC · Working memory at 100.8M targets
+
+`memory` took 7,337 s and scored 3.39898 vs original 3.39388 in 7,002 s. Against `read-base`, suffix loss was +0.02282 [0.01486, 0.03111] with no reliable prefix gain. It solved both distractor orderings more often (43.75%, difference +5.66 points [1.56, 9.77]), but changed-box accuracy stayed at 12.27%, basic properties 49.12% and fact swaps 4/32. The camping list went from “A sleeping bag” to an owl and half an egg. Repetition 1.79%. No general improvement in retaining state. Do not promote the slots.
+
+### 20 December 12:46 UTC · The hierarchy wins on prediction per hour, not yet on reasoning
+
+Compare contrastive at 24,500 updates (2,158 s) with `read-base` at 12,000 (2,178 s). Validation **3.68591 vs 3.89083**. Real suffix loss fell on all eight sources, −0.19177 [−0.20773, −0.17565] on the longer passages and −0.18459 [−0.20335, −0.16538] nearby. Distant prefix benefit rose +0.01102 [0.00070, 0.02071]. This includes exposure to twice as many tokens and more LR decay. At identical 24,500 steps the original still scores better (3.59846 in 4,094 s).
+
+Both distractor orders improved to 47.66% (+6.64 points [2.34, 10.94]), but basic properties 44.63%, changed boxes 14.32%, fact swaps 4/32, semantics 3/24, relations 0/24. Repetition 2.47%; camping switched to calories after a sleeping bag. Removing the concept message cost 0.00341 vs 0.22570 for phrases. The weak conceptual path remains a concern. Extend to 42k and 76k: test whether the wall-time advantage survives later training and reaches tasks other than word prediction.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
