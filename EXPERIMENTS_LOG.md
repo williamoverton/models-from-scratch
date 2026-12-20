@@ -341,6 +341,7 @@ Seven warmed updates at 3 × 800, median preview speed over three warm samples a
 | Pass conditioning | 3.39529 | 3.40360 | 7,126 | 2.98240 | 0.35244 | 6 | 1.26% |
 | More convolution | 3.39101 | 3.39921 | 6,886 | 2.97650 | 0.35568 | 13 | 1.53% |
 | Wide | 3.40345 | 3.41241 | 5,683 | 2.98835 | 0.36305 | 7 | 2.91% |
+| Read-conv | 3.38041 | 3.38915 | 7,393 | 2.96726 | 0.36349 | 9 | 6.43% |
 
 **More convolution:** still ahead of the original on each of the five latest validations, but the endpoint advantage shrank from 0.01982 to 0.00287. The 13 successful fact pairs came from only 32 correct decisions out of 64. Strict agreement 22/24, categories 7/24, comparisons 4/24, changed plans 1/24. Neither relation nor plan reversals survived both question directions on a single story. A reptile list drifted to dogs, faucets and meat. No clear reasoning breakthrough.
 
@@ -625,6 +626,7 @@ Adding slots cost 2.6% more time. Bypassing them after training hurt suffix loss
 | 28.8M | None | 3.88098 | 3.50985 | 0.28621 | 31.72% | 0.75% |
 | 28.8M | 128 | 3.92753 | 3.53201 | 0.27507 | 5.38% | 2.04% |
 | 28.8M | 64 + 128 | 3.89083 | 3.51682 | 0.28189 | 22.58% | 0.70% |
+| 100.8M | None | 3.38041 | 3.04332 | 0.29873 | 16.13% | 4.43% |
 
 One local took 2,147 active seconds. It trailed zero on the 128-token passages by 0.02216 [0.00881, 0.03615] and on the standard longer suffixes by 0.05055 [0.03892, 0.06243]. It repeated less on four lists but invented reptile names and switched from geckos to a code heading. Zero locals mostly emitted numbers; two switched to kitchen units and cats. No clear topic winner. Continue all three to distinguish early learning speed from later retrieval.
 
@@ -639,6 +641,12 @@ Will proposed learned stopping after 1–4 passes. [Wu et al.](https://arxiv.org
 Run the 12k three-pass checkpoint with one, two or three full passes on 512 development passages. Suffix NLL was 4.27279, 3.82998 and 3.49166 (last reproduces the normal score). Calibrate thresholds on 32 passages per source and evaluate on the other 32. On 16,384 predictions, pass three improved NLL by over 0.5 on 31.45% and worsened it by over 0.5 on 11.34%. By increasing quartiles of pass-two uncertainty, average reductions were 0.135, 0.262, 0.332 and 0.569 nats/token.
 
 Exit the most confident third after one pass, then the more confident half of remaining tokens after two. On the evaluation half, selecting these precomputed outputs averaged 1.990 passes with NLL 3.75617, better than forcing two (3.85529), worse than three (3.53173). This is **offline routing**, not a speedup: full prefixes, output projections and every depth were computed. Nor is forcing this checkpoint to stop early equivalent to training for two passes. No evidence yet it beats a two-pass specialist. Keep the per-token losses and uncertainties in `three-s42-b3/depth-12000.npz` for comparison at 42k.
+
+### 20 December 02:21 UTC · Do the depth reads keep helping?
+
+At 100.8M `read-conv` still beats `more-conv` on suffix NLL (−0.00925 [−0.01644, −0.00201]) and prefix benefit (+0.00781 [0.00162, 0.01396]). The NLL advantage narrowed from 0.02117, a change of 0.01193 [0.00024, 0.02328] resampling the same passages across both ages. Uniform reads now cost 0.29518. It learns more per token but reached validation below 3.4 in 7,042 active seconds vs 6,722 without reads. Automatic inter-stage scoring now includes near-context, byte and external checks on the relevant trials.
+
+The better loss did not buy consistent reasoning. Agreement 22/24, categories 4/24, relations 4/24 and changed plans 3/24. Property 49.51%, invented name 51.86%, static box 40.54%, changed box 13.12%. One geography example mixed continents and repeated dashes, accounting for 50 of 80 repeated non-list four-grams. “A large backpack” was followed by a truck and repeated inch measurements. Keep measuring at 182.4M, not a conclusive quality win.
 
 ## Research notes and hypotheses
 
