@@ -695,6 +695,27 @@ At phrase and concept anchors respectively, predict the next 16 and 64 shifted l
 
 All 41 profiles round-tripped through JSON. CUDA Graph forward/backward and replay passed at batch 3 × 800 with finite gradients for the four new models, original and MTP. Initial token losses matched across all four. Checked masked, empty and short targets, gradients to both heads, and unchanged prefixes under suffix edits across anchor boundaries. Cached vs full logits: maximum absolute error 0.00269 across prompts of 1, 7, 16 and 783 tokens, including position 799. The first probe reused convolution history from warmup; fresh prefill before capture fixed the measurement. Released probe-only autograd references before capture as well. Queued immediately after `wide-edges` at 42k.
 
+### 20 December 09:42 UTC · Wider edges at 100.8M
+
+`wide-edges` finished in 6,299 active seconds, validation 3.39885 (last five mean 3.40936). The wide input/output helped slightly versus `wide` (3.40345 in 5,683 s), but the paired suffix difference was inconclusive (−0.00824 [−0.01781, +0.00109]). Compared with `read-base` it benefited more from a real prefix (+0.00769 [0.00052, 0.01488]), yet still predicted the actual suffix worse on seven sources (+0.02340 [0.01455, 0.03202]). Only 0.50% repetition, but the camping list became a kitchen and office. 6/32 fact swaps, 50% property, 33.20% static and 13.00% changed boxes. Not a reason to displace either the quality or speed leader.
+
+### 20 December 10:58 UTC · The hierarchy uses phrases much more than concepts
+
+All four reached 28.8M targets. Bridge columns are the **increase** in suffix loss after zeroing one message. Larger means the trained model relied on it more, not necessarily that the architecture is better.
+
+| Objective | Active s | Validation ↓ | Suffix ↓ | Prefix gain ↑ | Remove 4× | Remove 16× | Repeat | Swaps /32 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| None | 1,054 | 4.00105 | 3.57453 | 0.34459 | 0.60549 | 0.00060 | 2.82% | 7 |
+| Bag | 1,116 | 3.99924 | 3.56778 | 0.33192 | 0.24329 | 0.00296 | 1.76% | 4 |
+| Cosine | 1,059 | 3.99937 | 3.57172 | 0.33541 | 0.40058 | 0.00172 | 3.18% | 4 |
+| Contrastive | 1,058 | 3.99251 | 3.56266 | 0.33384 | 0.19267 | 0.00187 | 0.73% | 2 |
+
+Contrastive improved suffix loss versus no extra objective (−0.01187 [−0.02088, −0.00281]) but not clearly on nearer passages (−0.00786 [−0.02081, +0.00513]). The benefit of the true distant prefix actually fell (−0.01075 [−0.01885, −0.00310]). The camping list veered into keyboard controls and a toilet. Basic properties improved from 43.16% to 47.46%, still compatible with chance; solving both distractor orders stayed at 41.50%. Changed-box accuracy stayed under 16% for every variant. None solved topic drift. Reentry saturated near one on plain and cosine, near zero on bag and contrastive. Cross-loop attention can still read the first pass.
+
+`read-base` scored 3.89083 validation and 3.46065 suffix in 2,178 seconds. The hierarchy trails per token but trains about twice as fast. Extend contrastive to 24,500 steps (58.8M targets, projected 2,160 seconds) for a fairer time comparison after `memory`. Same schedule, so it will also be further into decay.
+
+Measured median CUDA Graph teacher-forced decode on identical random IDs, 32 prompt + 128 timed positions, three warm trials without sampling. `read-base` 233.2 tokens/s; plain, bag, cosine and contrastive 205.5, 206.1, 205.5 and 205.5. Fixed graph replay revisits coarse layers every token. Cached vs full FP16 logits differed by at most 0.01172, with 127/128 matching argmaxes on plain and 128/128 on the others. Training speed does not imply faster decoding.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
