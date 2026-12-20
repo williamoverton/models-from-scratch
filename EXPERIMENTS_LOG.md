@@ -788,6 +788,18 @@ At one hour the hierarchy leads, but its advantage over the two-local reader has
 
 `read-three` used its learned reads (uniform preferences cost 0.19237) but reached sustained 4.0 loss in 48.7 minutes vs 30.3 for `read-base`. At 12k validation 3.93306 in 3,046 s vs 3.89083 in 2,178 s. Near suffix difference uncertain (+0.00538), longer suffix worse (+0.03932 [0.02742, 0.05211]), prefix gain lower (−0.02173 [−0.03346, −0.01086]). 8/32 fact swaps; static boxes 28.96% vs 41.70%; changed boxes 16.25%, still below chance. No extension. This rejects the present cost/quality tradeoff, not the possibility of a late crossover. Split-batch overhead is included.
 
+### 20 December 21:22 UTC · Verified MTP speed at 100.8M
+
+MTP validation 3.43100 in 7,222 s vs original 3.39388 in 7,002. Suffix loss worse than `read-base` on all sources (+0.05635 [0.04784, 0.06482]). 5/32 fact swaps, 0/24 relations; 0.90% repeat but camping became a restaurant then car ownership. Teacher-forced top-choice agreement was 61.15%, not the acceptance rate in free generation.
+
+On the idle 2080, six warm runs per mode with the earlier two-position verification prototype: median sampling **303.3 → 341.2 tokens/s** (+12.5%, 27.7% median acceptance); greedy 312.7 → 556.2 (97.7% acceptance, susceptible to repetitive text). Both accepted and rejected paths exercised; maximum logit discrepancy 0.01172. The RMSNorm dtype warning indicates a non-fused path for these timings. Do not sacrifice language quality for this gain. A separate draft fitted after training would be a different experiment.
+
+### 20 December 21:25 UTC · Calibrate longer runs to active time
+
+Use `--schedule-steps` to isolate the long runs. Estimate 16 active hours per model from measured seconds/update, round to validation boundaries, warm up for 2% and cosine-decay to the existing floor. The clock does not enter optimizer math: interruptions cannot change the schedule. Compare actual active times, not nominal ones. `--until-step` remains the only explicit trial boundary.
+
+Started the two-local `read-base` reference at seed 42, 320,000 schedule steps (768M targets). First 500 CUDA updates in `read-base-decay320000-s42-b3`: validation 8.03388, 0 skips, LR 0.0000234375. Paused for the ongoing screens. Verified schedule metadata, already-completed stage reuse for old and new directories, rejection of 0, negative and non-aligned schedules, and peak/midpoint/floor/after-floor LR 0.0003/0.000165/0.00003/0.00003. No held-back evaluations opened.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

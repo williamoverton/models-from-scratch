@@ -279,6 +279,14 @@ memory and changes the data cursor. Compare like batches. `score` writes
 per-example measurements and text beside the checkpoint; reserve `--final`
 for confirmation on unused prompts and passages.
 
+For equal-time studies, estimate updates from each model's measured
+seconds per step. For example, `train read-base --schedule-steps 320000
+--until-step 40000` warms up for 6,400 updates and reaches the learning-rate
+floor at 320,000. It pauses at 40,000 for evaluation. Use the same
+`--schedule-steps` on every resume; it selects a separate
+`read-base-decay320000-s42-b3` directory. Both counts must be positive
+multiples of 500. Only `--until-step` stops a trial.
+
 `hierarchy` samples contextual states at positions 0, 4, 8, … and runs a
 two-pass core at 0, 16, 32, … . Each finer position gets the latest available
 coarse state plus its own skip path. The three `hierarchy-bow`,

@@ -180,7 +180,7 @@ def _notify(message: str) -> None:
             channel.sendto(message.encode(), address.replace('@', '\0', 1))
 
 
-def train(name: str, seed: int, batch: int, until: int) -> int:
+def train(name: str, seed: int, batch: int, until: int, schedule_steps: int | None) -> int:
     """Stop cooperatively at an explicitly requested validation boundary; keep all resume state."""
     variant = name.removesuffix('-timed')
     vocab_size = 65536 if variant == 'factor-64k' else 32768
@@ -193,6 +193,13 @@ def train(name: str, seed: int, batch: int, until: int) -> int:
     settings = PretrainSettings(model=MODELS[variant], seed=seed, batch_size=batch,
                                 eval_batches=60 // batch, pass_conditioning=variant != name,
                                 microbatch_rows=microbatch_rows)
+    if schedule_steps is not None:
+        # Convert a measured time budget to a reproducible schedule, independent of pauses.
+        if schedule_steps <= 0 or schedule_steps % settings.eval_interval:
+            raise ValueError('Schedule steps must be a positive multiple of the validation interval.')
+        tokens = schedule_steps * batch * settings.model.context_length
+        settings = replace(settings, pretrain_warmup_tokens=tokens // 50, pretrain_decay_end_tokens=tokens)
+        name = f'{name}-decay{schedule_steps}'
     if until <= 0 or until % settings.eval_interval:
         raise ValueError('Choose a positive multiple of the validation interval.')
     directory = ROOT / f'{name}-s{seed}-b{batch}'
@@ -335,6 +342,8 @@ def main() -> None:
              if not any(isinstance(layer, Parallel) for layer in model.block_schedule)]
     fit.add_argument('name', choices=[*MODELS, *timed])
     fit.add_argument('--until-step', type=int, required=True)
+    fit.add_argument('--schedule-steps', type=int,
+                     help='Use an isolated 2%% warmup/cosine schedule; does not determine when training stops.')
     fit.add_argument('--seed', type=int, choices=(42, 73), default=42)
     fit.add_argument('--batch', type=int, choices=(2, 3), default=3)
     test = actions.add_parser('score')
@@ -344,7 +353,7 @@ def main() -> None:
     if args.action == 'score':
         score(args.checkpoint, args.final)
     else:
-        raise SystemExit(train(args.name, args.seed, args.batch, args.until_step))
+        raise SystemExit(train(args.name, args.seed, args.batch, args.until_step, args.schedule_steps))
 
 
 if __name__ == '__main__':
