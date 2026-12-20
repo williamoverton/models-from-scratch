@@ -628,6 +628,18 @@ Adding slots cost 2.6% more time. Bypassing them after training hurt suffix loss
 
 One local took 2,147 active seconds. It trailed zero on the 128-token passages by 0.02216 [0.00881, 0.03615] and on the standard longer suffixes by 0.05055 [0.03892, 0.06243]. It repeated less on four lists but invented reptile names and switched from geckos to a code heading. Zero locals mostly emitted numbers; two switched to kitchen units and cats. No clear topic winner. Continue all three to distinguish early learning speed from later retrieval.
 
+### 20 December 00:52 UTC · Dense FFN result
+
+ReLU saved 16% of training time (1,775 vs 2,113 s), but validation was 3.91543 vs 3.88098. Suffix loss rose on all eight sources (+0.03217 [0.02296, 0.04165]). ReLU got 5/32 fact pairs and suggested “How will I eat a ball?” for a camping list. Property knowledge (48.05%), invented names (50.59%) and changing boxes (12.39%) were not convincingly better. Static box recall fell to 40.15% (difference −9.66 points [−17.05, −1.91]). Keep SwiGLU. ReLU may suit a compute-limited budget, but no evidence it buys more knowledge for our stored weights.
+
+### 20 December 00:52 UTC · When does a third pass help?
+
+Will proposed learned stopping after 1–4 passes. [Wu et al.](https://arxiv.org/html/2610.32246) found that training a mixture of depths can misrepresent actual exits. [Mishra et al.](https://arxiv.org/html/2610.09013) address missing KV entries and encourage varied depths with an aggregate budget. Waltzer would also need a policy for skipped convolutions' history. First measure the opportunity without a new head.
+
+Run the 12k three-pass checkpoint with one, two or three full passes on 512 development passages. Suffix NLL was 4.27279, 3.82998 and 3.49166 (last reproduces the normal score). Calibrate thresholds on 32 passages per source and evaluate on the other 32. On 16,384 predictions, pass three improved NLL by over 0.5 on 31.45% and worsened it by over 0.5 on 11.34%. By increasing quartiles of pass-two uncertainty, average reductions were 0.135, 0.262, 0.332 and 0.569 nats/token.
+
+Exit the most confident third after one pass, then the more confident half of remaining tokens after two. On the evaluation half, selecting these precomputed outputs averaged 1.990 passes with NLL 3.75617, better than forcing two (3.85529), worse than three (3.53173). This is **offline routing**, not a speedup: full prefixes, output projections and every depth were computed. Nor is forcing this checkpoint to stop early equivalent to training for two passes. No evidence yet it beats a two-pass specialist. Keep the per-token losses and uncertainties in `three-s42-b3/depth-12000.npz` for comparison at 42k.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
