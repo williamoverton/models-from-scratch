@@ -343,6 +343,7 @@ Seven warmed updates at 3 × 800, median preview speed over three warm samples a
 | Wide | 3.40345 | 3.41241 | 5,683 | 2.98835 | 0.36305 | 7 | 2.91% |
 | Read-conv | 3.38041 | 3.38915 | 7,393 | 2.96726 | 0.36349 | 9 | 6.43% |
 | Read-base | 3.37781 | 3.38652 | 7,608 | 2.95671 | 0.35846 | 12 | 0.58% |
+| Read-local | 3.38377 | 3.39273 | 7,483 | 2.97062 | 0.35359 | 6 | 0.89% |
 
 **More convolution:** still ahead of the original on each of the five latest validations, but the endpoint advantage shrank from 0.01982 to 0.00287. The 13 successful fact pairs came from only 32 correct decisions out of 64. Strict agreement 22/24, categories 7/24, comparisons 4/24, changed plans 1/24. Neither relation nor plan reversals survived both question directions on a single story. A reptile list drifted to dogs, faucets and meat. No clear reasoning breakthrough.
 
@@ -628,6 +629,7 @@ Adding slots cost 2.6% more time. Bypassing them after training hurt suffix loss
 | 28.8M | 128 | 3.92753 | 3.53201 | 0.27507 | 5.38% | 2.04% |
 | 28.8M | 64 + 128 | 3.89083 | 3.51682 | 0.28189 | 22.58% | 0.70% |
 | 100.8M | None | 3.38041 | 3.04332 | 0.29873 | 16.13% | 4.43% |
+| 100.8M | 128 | 3.38377 | 3.03858 | 0.30093 | 1.34% | 0.80% |
 | 100.8M | 64 + 128 | 3.37781 | 3.03215 | 0.29798 | 2.96% | 0.11% |
 
 One local took 2,147 active seconds. It trailed zero on the 128-token passages by 0.02216 [0.00881, 0.03615] and on the standard longer suffixes by 0.05055 [0.03892, 0.06243]. It repeated less on four lists but invented reptile names and switched from geckos to a code heading. Zero locals mostly emitted numbers; two switched to kitchen units and cats. No clear topic winner. Continue all three to distinguish early learning speed from later retrieval.
@@ -655,6 +657,12 @@ The better loss did not buy consistent reasoning. Agreement 22/24, categories 4/
 The 128-token NLL gap (two locals minus none) flipped from +0.00697 to −0.01116. Paired change −0.01814 [−0.03479, −0.00215] across the same passages. The standard suffix NLL also favours two (−0.01055 [−0.01855, −0.00258]). Cost: 215 s more, 2.9%. A difference in sensitivity to the swapped near prefix is not established (−0.00075 [−0.00965, +0.00787]). Better prediction is not proof of better retrieval.
 
 At 100.8M the two-local model repeated far less on these samples and started the camping list with “A sleeping bag”, but soon drifted into kitchen measurements. Reptiles became percentages or battery capacity. Agreement 23/24 and categories 8/24, but only 1/24 relations and 0/24 plan changes. Property 49.32%, invented name 49.12%, static box 39.77%, changed box 12.03%. No clear independent reasoning advantage. Treat `read-base` as a quality contender, not a settled result. Recheck at 182.4M.
+
+### 20 December 05:23 UTC · One local closes the early gap
+
+Compared with zero, the 128-token layer went from 0.02216 worse to 0.00474 better on near NLL (paired change −0.02690 [−0.04393, −0.00993]). The endpoint alone is inconclusive. Two locals remain better on longer passages by 0.01392 [0.00587, 0.02241] vs one. Both local layouts repeat less than zero on the current samples. The one-local camping list began “A sleeping bag” but switched to a truck; reptiles became cats and arithmetic. Property 48.63%, invented name 54.10%, static box 45.56%, changed box 14.80%. No reliable independent win. The two-local layout leads on prediction quality for now.
+
+Reconstructed 42k scheduled exposures using the same seed and masks. Median ordinary target counts: 491 (32K) and 174 (64K). New 64K merges: median 102, 6,056 below 50, 501 unseen, 3,648,190 of 100,565,093 valid targets. Compare to the earlier median of 29 when both resumed models finish.
 
 ## Research notes and hypotheses
 
