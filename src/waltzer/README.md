@@ -279,6 +279,15 @@ memory and changes the data cursor. Compare like batches. `score` writes
 per-example measurements and text beside the checkpoint; reserve `--final`
 for confirmation on unused prompts and passages.
 
+`hierarchy` samples contextual states at positions 0, 4, 8, … and runs a
+two-pass core at 0, 16, 32, … . Each finer position gets the latest available
+coarse state plus its own skip path. The three `hierarchy-bow`,
+`hierarchy-semantic` and `hierarchy-contrastive` trials add training-only
+predictions of the next 16 and 64 tokens at the respective scales. They use
+the same 32K packs. Targets stop before the document delimiter. Reported
+loss stays next-token-only. Periodic scoring also measures the change in
+suffix loss when each coarse message is zeroed independently.
+
 `factor-32k` and `factor-64k` keep the `read-conv` core at width 512
 and use one 256-wide token table for input and output. Separate linear
 layers expand the inputs and narrow the output states. `factor-64k`

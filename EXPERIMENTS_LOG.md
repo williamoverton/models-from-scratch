@@ -678,6 +678,23 @@ On the 357 continuations containing a new merge, 64K beat factorised 32K by 0.02
 
 64K got 10/24 semantic pairs, 5/32 fact swaps, and 45.61% on both distractor orders versus 39.55% for full-width 32K (difference +6.06 points [2.25, 9.96]). No clear basic property or state-tracking advantage. One towel answer mentioned evaporation, another denied it. Camping wandered from a bicycle to cats. Given the slight narrowing and transfer signal, queue 64K to 182.4M against `read-conv` before ruling it out. Keep full-width 32K as default.
 
+### 20 December 09:20 UTC · Does processing fewer positions encourage topic continuity?
+
+The width pyramid still produced one state per token and barely needed its 16-channel centre. Try the other axis: 800 contextual states → 200 phrases → 50 concepts → 200 → 800, all width 512. Three token blocks precede and follow the hierarchy. Sample contextual vectors starting at index zero at each 4× reduction. Two passes through six global attention blocks at the slowest rate. Add each normalised coarse message to its skip **from its anchor onward**, not backwards over its inputs. These are clocks, not annotated semantic boundaries. A fixed decode graph revisits the latest coarse attention slot between anchors; it does not skip that compute.
+
+Inspired by [H-Net](https://arxiv.org/abs/2507.07955) and [DLCM](https://arxiv.org/abs/2512.24617), but use fixed strides instead of a learned segmenter. [Future Summary Prediction](https://proceedings.iclr.cc/paper_files/paper/2026/file/693d7541bd31cca2dcb780abfd8d204c-Paper-Conference.pdf) tested substantially larger models. We do not know if that benefit transfers here.
+
+Four matched seed-42 trials to 12k (28.8M targets each), same 32K data, optimiser and initial trunk:
+
+- `hierarchy` (53,670,873): plain next-token control.
+- `hierarchy-bow` (54,197,209): predict the distribution of future token occurrences with the tied table. Repetitions count; no guessed stopword list.
+- `hierarchy-semantic` (54,197,209): cosine distance to the mean of detached current token embeddings. No external teacher. This is a lexical proxy, not a guarantee of semantics.
+- `hierarchy-contrastive` (54,197,209): identify that mean among the three batch rows at the same offset, temperature 0.1. Two possible negatives, sometimes fewer; no overlapping negatives from the same row.
+
+At phrase and concept anchors respectively, predict the next 16 and 64 shifted labels, each weighted 0.1. Skip windows extending beyond the row; exclude padding, the document delimiter and everything after it in a window. Targets never enter the causal path. Compare plain next-token loss, near and far passage scores, topic drift in paired samples, factual transfer and active time. Separately zero each bridge to check whether the model actually uses the slow path. Compare auxiliary variants with `hierarchy`, not just the older flat model.
+
+All 41 profiles round-tripped through JSON. CUDA Graph forward/backward and replay passed at batch 3 × 800 with finite gradients for the four new models, original and MTP. Initial token losses matched across all four. Checked masked, empty and short targets, gradients to both heads, and unchanged prefixes under suffix edits across anchor boundaries. Cached vs full logits: maximum absolute error 0.00269 across prompts of 1, 7, 16 and 783 tokens, including position 799. The first probe reused convolution history from warmup; fresh prefill before capture fixed the measurement. Released probe-only autograd references before capture as well. Queued immediately after `wide-edges` at 42k.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

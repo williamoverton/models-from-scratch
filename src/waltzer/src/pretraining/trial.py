@@ -21,6 +21,7 @@ from .coherence import evaluate
 from .config import PretrainConfig, PretrainSettings
 from .context_quality import context_quality
 from .draft import DraftConfig, build_model
+from .hierarchy import HierarchyConfig, HierarchyModel
 from .pretrain_checkpoint import LATEST
 from .pretrain_packs import inspect_bundle
 from .pretraining import run_pretraining
@@ -86,6 +87,10 @@ _MIDDLE_MODEL = replace(_BASE, embedding_dim=576, num_heads=9, feed_forward_dim=
 
 # Preserve the two global reads while changing the ratio of local attention to convolution.
 MODELS = {
+    'hierarchy': HierarchyConfig(),
+    'hierarchy-bow': HierarchyConfig(future_objective='bow'),
+    'hierarchy-semantic': HierarchyConfig(future_objective='semantic'),
+    'hierarchy-contrastive': HierarchyConfig(future_objective='contrastive'),
     'control': _BASE,
     'three': _core(_CORE.blocks, 3),
     'pyramid-16': _pyramid(16),
@@ -216,6 +221,8 @@ def train(name: str, seed: int, batch: int, until: int) -> int:
 def checkpoint_config(settings: dict) -> ModelConfig:
     """Separate model fields from training settings in a saved trial."""
     cls = DraftConfig if 'draft_weight' in settings else ModelConfig
+    if 'future_objective' in settings:
+        cls = HierarchyConfig
     return cls.from_mapping({f.name: settings[f.name] for f in fields(cls) if f.name in settings})
 
 
@@ -242,6 +249,12 @@ def score(path: Path, final: bool) -> None:
     eod = bundle.tokenizer.control_token_ids['<END_OF_DOCUMENT>']
     with autocast():
         quality = context_quality(model, splits.validation, eod, final=final)
+        if isinstance(model, HierarchyModel) and not final:
+            # Does the decoder rely on the slow stream, or simply follow the skip?
+            for name, bridge in [('concept', model.to_phrase), ('phrase', model.to_token)]:
+                with bridge.register_forward_hook(lambda module, args, output: torch.zeros_like(output)):
+                    altered = context_quality(model, splits.validation, eod)
+                quality[f'{name}_bypass_delta'] = altered['suffix_nll'] - quality['suffix_nll']
         for core in model.modules():
             if isinstance(core, ParallelCore) and not final:
                 for label, params in [('exchange', list(core.exchanges.values())),

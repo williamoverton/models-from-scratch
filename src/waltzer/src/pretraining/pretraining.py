@@ -23,6 +23,7 @@ from shared.sampling import SAMPLE_INTERVAL
 from .config import PretrainSettings
 from .draft import DraftModel, auxiliary_loss, build_model
 from .generation import create_pretraining_preview
+from .hierarchy import HierarchyModel
 from .loop_telemetry import observe_loops
 from .pretrain_citations import WikipediaCitationFilter
 from .pretrain_checkpoint import (
@@ -66,9 +67,10 @@ class _TrainingGraph:
     """Replay pretraining forward and backward with stable inputs and gradients."""
 
     def __init__(self, model: LanguageModel, batch: tuple[torch.Tensor, torch.Tensor],
-                 scaler: torch.amp.GradScaler, *, microbatch_rows: int | None = None) -> None:
+                 scaler: torch.amp.GradScaler, *, eod: int, microbatch_rows: int | None = None) -> None:
         self.batch = tuple(tensor.contiguous().clone() for tensor in batch)
         parameters = tuple(model.parameters())
+        future = isinstance(model, HierarchyModel) and model.future is not None
 
         def accumulated() -> tuple[torch.Tensor, tuple[torch.Tensor, ...]]:
             """Backpropagate each slice separately, weighting targets rather than slices."""
@@ -90,16 +92,20 @@ class _TrainingGraph:
 
         def forward_backward() -> tuple[torch.Tensor, tuple[torch.Tensor, ...]]:
             if microbatch_rows is not None and microbatch_rows < self.batch[0].size(0):
-                if isinstance(model, DraftModel):
+                if future or isinstance(model, DraftModel):
                     raise ValueError("Microbatching supports next-token loss only.")
                 return accumulated()
             with autocast():
-                if isinstance(model, DraftModel):
+                if future or isinstance(model, DraftModel):
                     inputs, targets = self.batch
-                    hidden = model.hidden(inputs)
+                    if future:
+                        hidden, auxiliary = model.supervised(inputs, targets, eod)
+                    else:
+                        hidden = model.hidden(inputs)
+                        auxiliary = model.draft_weight * auxiliary_loss(model, hidden, targets)
                     loss = F.cross_entropy(model.logits(hidden).flatten(0, 1), targets.flatten(),
                                            ignore_index=IGNORE_TARGET)
-                    objective = loss + model.draft_weight * auxiliary_loss(model, hidden, targets)
+                    objective = loss + auxiliary
                 else:
                     objective = loss = _loss(model, self.batch, "mean")
             # Report plain next-token loss even when optimizing a joint objective.
@@ -282,7 +288,8 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
         # A skipped update retries the same rows and learning rate.
         while not stop_event.is_set():
             if training_graph is None:
-                training_graph = _TrainingGraph(model, batch, scaler, microbatch_rows=config.microbatch_rows)
+                training_graph = _TrainingGraph(model, batch, scaler, microbatch_rows=config.microbatch_rows,
+                                                eod=bundle.tokenizer.control_token_ids["<END_OF_DOCUMENT>"])
             loss = training_graph(batch)
             loss_value = loss.item()
             if not isfinite(loss_value):
