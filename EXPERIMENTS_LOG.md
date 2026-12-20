@@ -738,6 +738,18 @@ All 43 profile configs round-tripped. Both new models and the original contrasti
 
 Will chose to spend the GPU time on combined models rather than repeating the no-read comparison. Removed `hierarchy-phrase` before it trained. `hierarchy-phrase-read` runs directly after `three`. Treat block attention residuals as the default for all new experiments, not as a proven benefit in every architecture. Existing checkpoint extensions retain their original weights and topology. The comparison with `hierarchy-contrastive` now tests moving compute and adding reads together; it cannot isolate their effects.
 
+### 20 December 15:52 UTC · Three passes at 100.8M
+
+Validation 3.37450 vs original 3.39388 and `read-base` 3.37781. Active time 9,378 vs 7,002 and 7,608 s. Against `read-base`, no clear real suffix advantage (+0.00641 [−0.00190, +0.01473]) or prefix gain (−0.00158). Both distractor orders 45.70% (+7.62 points [3.32, 12.01]), changed boxes 15.88% (+3.61 [0.60, 6.96], still below chance), properties 47.66%, 8/32 fact swaps, 2.20% repeat. Camping started with a sleeping bag and drifted to beds. Some encouraging transfer but little prediction gain over the two-pass reader for 23% more time.
+
+Within the three-pass checkpoint, evaluation-half loss at depths 1/2/3 was 3.67655/3.44187/3.00111. The offline entropy policy averaged 2.0003 passes and 3.24783. Third-pass gains by increasing second-pass uncertainty quartile: 0.160, 0.368, 0.456, 0.780. Useful allocation signal, not evidence for deploying early exits: full histories still available, no speed measurement and no improvement demonstrated over a separately trained two-pass model.
+
+### 20 December 16:13 UTC · Combined phrase recurrence and attention residuals
+
+`hierarchy-phrase-read` at 12k: 1,165 s vs 1,058 s for `hierarchy-contrastive`. Validation 3.99005 vs 3.99251, last-five mean 4.04012 vs 4.04971. Neither near nor far suffix prediction separated clearly (−0.00623 [−0.01851, 0.00589] and +0.00232 [−0.00778, 0.01219]). Removing phrase messages now costs 0.63495 instead of 0.19267; uniform reads cost 0.01888. Removing concept messages still costs just 0.00114.
+
+Repetition 0.67% and 4/32 fact swaps. Both distractor orders fell from 41.50% to 35.94% (−5.56 points [−9.96, −1.07]); changed boxes 14.80%. The reptile list became arithmetic. No clear early win. Extend both checkpoints to 42k before deciding, given the substantial learned reliance on phrase processing and small advantage in recent validation.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
