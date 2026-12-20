@@ -767,6 +767,21 @@ The combined model relies on phrases (+0.66679 vs +0.26790 suffix loss when remo
 
 All 43 configurations round-tripped. CUDA Graph replay passed with finite gradients. Split vs full loss 10.496719 vs 10.496729 including ignored labels. Causal prefix and cached decode through token 800 passed with max absolute logit error 0.00513. Queue after `no-conv`, before the MTP extension.
 
+### 20 December 18:25 UTC · Rank future large runs by learning per GPU hour
+
+Will prioritised quality reached within the same training time. Use active training seconds for the primary learning curves, report held-out transfer, topic continuity and generation alongside loss, and retain equal-target comparisons as a diagnostic. This is not the optimizer learning rate. Compare the nearest logged validation readings; time to 3.6 is the first of two consecutive validations below that value.
+
+| Model | ~20 min | ~36 min | ~60 min | Minutes to 3.6 |
+|---|---:|---:|---:|---:|
+| Original | 4.315 | 3.881 | 3.648 | 68.2 |
+| Two-local reader | 4.325 | 3.891 | 3.657 | 71.1 |
+| Wide | 4.067 | 3.775 | 3.574 | 56.6 |
+| Three passes | 4.698 | 4.082 | 3.766 | 88.2 |
+| Contrastive hierarchy | 3.936 | 3.686 | 3.504 | 46.3 |
+| Combined phrase reader | 3.975 | 3.718 | 3.537 | 50.1 |
+
+At one hour the hierarchy leads, but its advantage over the two-local reader has narrowed from 0.389 to 0.153. These pilot schedules decay by tokens, so the faster models reach a lower learning rate earlier. For finalist training, align warmup and decay fractions by active-time budget and compare at multiple time points. Do not extrapolate a constant advantage to multi-day runs.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
