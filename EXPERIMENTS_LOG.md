@@ -726,6 +726,14 @@ Compare contrastive at 24,500 updates (2,158 s) with `read-base` at 12,000 (2,17
 
 Both distractor orders improved to 47.66% (+6.64 points [2.34, 10.94]), but basic properties 44.63%, changed boxes 14.32%, fact swaps 4/32, semantics 3/24, relations 0/24. Repetition 2.47%; camping switched to calories after a sleeping bag. Removing the concept message cost 0.00341 vs 0.22570 for phrases. The weak conceptual path remains a concern. Extend to 42k and 76k: test whether the wall-time advantage survives later training and reaches tasks other than word prediction.
 
+### 20 December 14:09 UTC · Spend the loop where the model actually reads
+
+`pyramid-16` finished 100.8M targets in 6,172 s, validation 3.41769. Disabling the centre cost just 0.00116 suffix loss, up from 0.00072 at 12k. Against `read-base`, suffix loss was higher on every source (+0.04059 [0.03206, 0.04892]); no extra prefix benefit. 24/24 agreement but 5/24 semantics, 1/24 discourse, 8/32 fact swaps, 14.56% changed boxes. Camping produced a succession of bags. Stop this width pyramid.
+
+For sequence compression the contrastive 4× message mattered much more than the 16× one. Move four of six repeated global blocks to phrase rate **after** adding the concept message. Keep two passes at both scales, six shared blocks overall, all six outer token blocks and both auxiliary targets. This also introduces a second reentry gate. Compare `hierarchy-phrase` (54,199,258) to the existing contrastive result, then isolate two block reads inside that phrase loop with `hierarchy-phrase-read` (54,200,282). Queue both to 12k after the 42k contrastive stage. Look for improved prediction per token without losing the earlier advantage per hour, more consistent topic use and better transfer. No change to production defaults.
+
+All 43 profile configs round-tripped. Both new models and the original contrastive model passed CUDA training-graph replay, finite gradients, target masking, prefix causality and cached decode checks through position 799. Max absolute cached logit error 0.00293. Both phrase variants started at identical next-token loss 10.50106.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

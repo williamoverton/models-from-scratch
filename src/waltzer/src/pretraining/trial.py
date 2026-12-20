@@ -85,12 +85,26 @@ _MIDDLE = Loop(('convolution', 'convolution', 'global') * 2, 2)
 _MIDDLE_MODEL = replace(_BASE, embedding_dim=576, num_heads=9, feed_forward_dim=960,
                         block_schedule=(*_BASE.block_schedule[:3], _MIDDLE, *_BASE.block_schedule[4:]))
 
+def _phrase_hierarchy(*, reads: bool) -> HierarchyConfig:
+    """Move four of six shared blocks to the phrase stream after concept injection."""
+    config = HierarchyConfig(future_objective='contrastive')
+    schedule = config.block_schedule
+    phrase = Loop(('global',) * 4, passes=2)
+    if reads:
+        phrase = BlockReads(phrase.blocks, phrase.passes, (512,) * 4, (2, 4), False)
+    return replace(config, block_schedule=(
+        *schedule[:4], Loop(('global',) * 2, passes=2), schedule[5], phrase, *schedule[6:],
+    ))
+
+
 # Preserve the two global reads while changing the ratio of local attention to convolution.
 MODELS = {
     'hierarchy': HierarchyConfig(),
     'hierarchy-bow': HierarchyConfig(future_objective='bow'),
     'hierarchy-semantic': HierarchyConfig(future_objective='semantic'),
     'hierarchy-contrastive': HierarchyConfig(future_objective='contrastive'),
+    'hierarchy-phrase': _phrase_hierarchy(reads=False),
+    'hierarchy-phrase-read': _phrase_hierarchy(reads=True),
     'control': _BASE,
     'three': _core(_CORE.blocks, 3),
     'pyramid-16': _pyramid(16),

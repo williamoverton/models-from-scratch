@@ -49,7 +49,7 @@ class HierarchyModel(LanguageModel):
 
     def _levels(self, vectors, states=None, step=None):
         """Return token, phrase and concept states, never reading a future group."""
-        first, conv, last, down, loop, up, out_conv, out_attn, finish = self.blocks
+        first, conv, last, down, loop, up, *phrase_loops, out_conv, out_attn, finish = self.blocks
         for block in (first, conv, last):
             vectors = _apply_block(block, vectors, states, step)
         phrases, phrase_step = _anchor(vectors, states, step)
@@ -62,6 +62,8 @@ class HierarchyModel(LanguageModel):
         if step is None:
             message = message.repeat_interleave(4, dim=1)[:, :phrases.size(1)]
         phrases = _apply_block(up, phrases + message, states, phrase_step)
+        for phrase_loop in phrase_loops:
+            phrases = phrase_loop._run_passes(phrases, states, phrase_step)
         message = self.to_token(phrases)
         if step is None:
             message = message.repeat_interleave(4, dim=1)[:, :vectors.size(1)]
