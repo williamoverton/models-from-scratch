@@ -110,6 +110,7 @@ MODELS = {
     'pyramid-64': _pyramid(64),
     'deep-64': _pyramid(64, extra_pairs=2),
     'read-base': _reads(_BASE, (2, 4, 6, 8)),
+    'read-three': _reads(_core(_CORE.blocks, 3), (2, 4, 6, 8)),
     'read-base-carry': _reads(_BASE, (2, 4, 6, 8), carry=True),
     'read-conv': _READ_CONV,
     'read-relu': replace(_READ_CONV, feed_forward_type='relu', feed_forward_dim=1536),
@@ -183,11 +184,11 @@ def train(name: str, seed: int, batch: int, until: int) -> int:
     """Stop cooperatively at an explicitly requested validation boundary; keep all resume state."""
     variant = name.removesuffix('-timed')
     vocab_size = 65536 if variant == 'factor-64k' else 32768
-    # Bound branch activation memory without changing targets per update.
+    # Bound activation memory without changing targets per update.
     microbatch_rows = None
     if variant in {'branch-12', 'branch-mixed', 'branch-mixed-read'}:
         microbatch_rows = 1
-    elif variant == 'branch-integrated':
+    elif variant in {'branch-integrated', 'read-three'}:
         microbatch_rows = 2
     settings = PretrainSettings(model=MODELS[variant], seed=seed, batch_size=batch,
                                 eval_batches=60 // batch, pass_conditioning=variant != name,

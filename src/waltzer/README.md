@@ -346,6 +346,10 @@ the whole narrow stack.
 `no-conv` replaces all short convolutions with 64- or 128-position local
 attention. Global layers and cross-loop history are unchanged.
 
+`read-three` runs the same core and depth reads as `read-base` for three
+passes. With batch size three it accumulates gradients over two rows then
+one, preserving the number of supervised targets per update.
+
 `read-base`, `read-16` and `read-deep` let each token revisit groups of
 earlier updates on the channels that survive the narrowest block. They
 match the original, Pyramid-16 and Deep-64 trunks, respectively.

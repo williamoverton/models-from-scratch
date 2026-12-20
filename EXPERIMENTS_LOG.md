@@ -761,6 +761,12 @@ Moving the blocks and adding reads cost 10% more time for a small validation imp
 
 The combined model relies on phrases (+0.66679 vs +0.26790 suffix loss when removed), barely on concepts (+0.00131 vs +0.00303). Uniform reads cost 0.00785. Reentry gates are near zero (concept 0.00096, phrase 0.01109); this does not disable first-pass attention. Both hierarchies trail `read-base` by about 0.12 suffix loss at equal targets. Extend the combined checkpoint to 76k too: projected 7,360 s vs 7,608 s for the flat reader at 42k. That comparison should show whether faster learning per hour still outweighs lower quality per token.
 
+### 20 December 18:21 UTC · Does a third pass help the strongest flat reader?
+
+`read-three` combines the original three-pass trial with the four within-pass residual reads of `read-base`. Keep the two local layers, 512 width and 32K token table, 53,686,733 parameters. The third pass improved some transfer scores without reads at 42k. Screen at 12k against `read-base` and `three` before spending more: look for better suffix prediction and knowledge, not just a cheaper early exit. Training the earlier three-pass model left only 814 MiB free mid-run. Split each batch of three into 2+1 rows with a common valid-target denominator for gradient accumulation. Timing includes that cost.
+
+All 43 configurations round-tripped. CUDA Graph replay passed with finite gradients. Split vs full loss 10.496719 vs 10.496729 including ignored labels. Causal prefix and cached decode through token 800 passed with max absolute logit error 0.00513. Queue after `no-conv`, before the MTP extension.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
