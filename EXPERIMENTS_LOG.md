@@ -734,6 +734,10 @@ For sequence compression the contrastive 4× message mattered much more than the
 
 All 43 profile configs round-tripped. Both new models and the original contrastive model passed CUDA training-graph replay, finite gradients, target masking, prefix causality and cached decode checks through position 799. Max absolute cached logit error 0.00293. Both phrase variants started at identical next-token loss 10.50106.
 
+### 20 December 15:04 UTC · Default to attention residuals in new experiments
+
+Will chose to spend the GPU time on combined models rather than repeating the no-read comparison. Removed `hierarchy-phrase` before it trained. `hierarchy-phrase-read` runs directly after `three`. Treat block attention residuals as the default for all new experiments, not as a proven benefit in every architecture. Existing checkpoint extensions retain their original weights and topology. The comparison with `hierarchy-contrastive` now tests moving compute and adding reads together; it cannot isolate their effects.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

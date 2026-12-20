@@ -85,13 +85,13 @@ _MIDDLE = Loop(('convolution', 'convolution', 'global') * 2, 2)
 _MIDDLE_MODEL = replace(_BASE, embedding_dim=576, num_heads=9, feed_forward_dim=960,
                         block_schedule=(*_BASE.block_schedule[:3], _MIDDLE, *_BASE.block_schedule[4:]))
 
-def _phrase_hierarchy(*, reads: bool) -> HierarchyConfig:
+
+def _phrase_hierarchy() -> HierarchyConfig:
     """Move four of six shared blocks to the phrase stream after concept injection."""
     config = HierarchyConfig(future_objective='contrastive')
     schedule = config.block_schedule
-    phrase = Loop(('global',) * 4, passes=2)
-    if reads:
-        phrase = BlockReads(phrase.blocks, phrase.passes, (512,) * 4, (2, 4), False)
+    phrase = BlockReads(('global',) * 4, passes=2, widths=(512,) * 4,
+                        read_after=(2, 4), across_passes=False)
     return replace(config, block_schedule=(
         *schedule[:4], Loop(('global',) * 2, passes=2), schedule[5], phrase, *schedule[6:],
     ))
@@ -103,8 +103,7 @@ MODELS = {
     'hierarchy-bow': HierarchyConfig(future_objective='bow'),
     'hierarchy-semantic': HierarchyConfig(future_objective='semantic'),
     'hierarchy-contrastive': HierarchyConfig(future_objective='contrastive'),
-    'hierarchy-phrase': _phrase_hierarchy(reads=False),
-    'hierarchy-phrase-read': _phrase_hierarchy(reads=True),
+    'hierarchy-phrase-read': _phrase_hierarchy(),
     'control': _BASE,
     'three': _core(_CORE.blocks, 3),
     'pyramid-16': _pyramid(16),

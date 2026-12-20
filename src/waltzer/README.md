@@ -288,10 +288,10 @@ the same 32K packs. Targets stop before the document delimiter. Reported
 loss stays next-token-only. Periodic scoring also measures the change in
 suffix loss when each coarse message is zeroed independently.
 
-`hierarchy-phrase` keeps contrastive supervision but moves four of the
+`hierarchy-phrase-read` keeps contrastive supervision but moves four of the
 six repeated blocks from the 50-position concept stream to the 200-position
-phrase stream after adding the concept message. `hierarchy-phrase-read`
-also lets the phrase loop reweight residuals after its second and fourth blocks.
+phrase stream after adding the concept message. The phrase loop reweights
+residuals after its second and fourth blocks.
 
 `factor-32k` and `factor-64k` keep the `read-conv` core at width 512
 and use one 256-wide token table for input and output. Separate linear
