@@ -750,6 +750,17 @@ Within the three-pass checkpoint, evaluation-half loss at depths 1/2/3 was 3.676
 
 Repetition 0.67% and 4/32 fact swaps. Both distractor orders fell from 41.50% to 35.94% (−5.56 points [−9.96, −1.07]); changed boxes 14.80%. The reptile list became arithmetic. No clear early win. Extend both checkpoints to 42k before deciding, given the substantial learned reliance on phrase processing and small advantage in recent validation.
 
+### 20 December 17:30 UTC · Combined hierarchy at 100.8M targets
+
+| Model | Active seconds | Validation | Suffix | Prefix gain | Swaps /32 | Both distractor orders | Static / changed boxes |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `hierarchy-contrastive` | 3,695 | 3.49728 | 3.07905 | 0.35190 | 1 | 46.78% | 30.89 / 15.40% |
+| `hierarchy-phrase-read` | 4,068 | 3.49331 | 3.07729 | 0.35358 | 6 | 41.41% | 35.91 / 13.72% |
+
+Moving the blocks and adding reads cost 10% more time for a small validation improvement. The real suffix differences are unresolved: −0.00176 [−0.00968, +0.00618] on longer passages and +0.00411 [−0.00771, +0.01558] nearby. The combined model won five more swapped pairs but lost 5.37 points [−9.57, −1.37] on both distractor orders and got just 1/24 semantic pairs. The camping list started with a tent but wandered into serving suggestions. Repetition rose from 1.10% to 1.84%.
+
+The combined model relies on phrases (+0.66679 vs +0.26790 suffix loss when removed), barely on concepts (+0.00131 vs +0.00303). Uniform reads cost 0.00785. Reentry gates are near zero (concept 0.00096, phrase 0.01109); this does not disable first-pass attention. Both hierarchies trail `read-base` by about 0.12 suffix loss at equal targets. Extend the combined checkpoint to 76k too: projected 7,360 s vs 7,608 s for the flat reader at 42k. That comparison should show whether faster learning per hour still outweighs lower quality per token.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
