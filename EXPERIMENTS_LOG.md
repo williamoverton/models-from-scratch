@@ -782,6 +782,12 @@ Will prioritised quality reached within the same training time. Use active train
 
 At one hour the hierarchy leads, but its advantage over the two-local reader has narrowed from 0.389 to 0.153. These pilot schedules decay by tokens, so the faster models reach a lower learning rate earlier. For finalist training, align warmup and decay fractions by active-time budget and compare at multiple time points. Do not extrapolate a constant advantage to multi-day runs.
 
+### 20 December 19:55 UTC · Neither removing convolution nor adding a third reader pass pays off
+
+`no-conv` reached sustained 3.6 loss in 80.1 minutes vs 65.3 for `more-conv`. At 100.8M targets, validation 3.41104 in 7,767 s. Worse real suffix prediction on all eight sources (+0.02320 [0.01527, 0.03154]) and less help from the true prefix (−0.01106 [−0.01763, −0.00392]). 6/32 fact swaps; reptiles turned into fractions. Keep convolution.
+
+`read-three` used its learned reads (uniform preferences cost 0.19237) but reached sustained 4.0 loss in 48.7 minutes vs 30.3 for `read-base`. At 12k validation 3.93306 in 3,046 s vs 3.89083 in 2,178 s. Near suffix difference uncertain (+0.00538), longer suffix worse (+0.03932 [0.02742, 0.05211]), prefix gain lower (−0.02173 [−0.03346, −0.01086]). 8/32 fact swaps; static boxes 28.96% vs 41.70%; changed boxes 16.25%, still below chance. No extension. This rejects the present cost/quality tradeoff, not the possibility of a late crossover. Split-batch overhead is included.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
