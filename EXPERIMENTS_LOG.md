@@ -618,6 +618,16 @@ The 32,768 extra merges accounted for 1,047,094 of 28,731,890 valid targets (3.6
 
 Adding slots cost 2.6% more time. Bypassing them after training hurt suffix loss (+0.04781), yet training with them also hurt versus the matched control (+0.01673 [0.00717, 0.02607]). Box recall fell 8.88 points [−14.82, −2.36] when nothing moved. Tracking changes was inconclusive (−1.32 points [−4.03, +1.53]). No comparisons or changed plans survived both question directions. Repeated four-grams fell in lists (31.72% to 17.47%) but rose elsewhere (0.75% to 2.85%). The camping list cycled through types of “bag”. Do not add slots to the leader. The original-trunk memory extension remains an independent check for later gains.
 
+### 20 December 00:21 UTC · Early topic continuity
+
+| Targets | Dedicated locals | Validation | Near NLL ↓ | Near gain ↑ | Lists repeat | Other repeat |
+|---|---|---:|---:|---:|---:|---:|
+| 28.8M | None | 3.88098 | 3.50985 | 0.28621 | 31.72% | 0.75% |
+| 28.8M | 128 | 3.92753 | 3.53201 | 0.27507 | 5.38% | 2.04% |
+| 28.8M | 64 + 128 | 3.89083 | 3.51682 | 0.28189 | 22.58% | 0.70% |
+
+One local took 2,147 active seconds. It trailed zero on the 128-token passages by 0.02216 [0.00881, 0.03615] and on the standard longer suffixes by 0.05055 [0.03892, 0.06243]. It repeated less on four lists but invented reptile names and switched from geckos to a code heading. Zero locals mostly emitted numbers; two switched to kitchen units and cats. No clear topic winner. Continue all three to distinguish early learning speed from later retrieval.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
