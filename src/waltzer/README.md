@@ -521,6 +521,55 @@ direction. `both_correct` requires the preferred answer to flip correctly,
 a higher bar. Compare within categories and read the cases. Reused sentence
 patterns make these diagnostics, not independent benchmark questions.
 
+### Can the model track who has what?
+
+Start two independent, in-memory adaptations of the same frozen 32K base.
+Each short scene has two people and two objects. Swap who holds which
+object and ask about each person. `paired` presents the four versions in
+one update. `shuffled` spreads the same examples across updates, with
+identical exposure by the midpoint and end.
+
+```sh
+lab=trained-models/waltzer-rd-20261218
+snapshot="$lab/read-base-s42-b3/snapshot-76000.pt"
+uv run --locked python scripts/waltzer_assistant/bindings.py "$snapshot" paired --steps 512
+uv run --locked python scripts/waltzer_assistant/bindings.py "$snapshot" shuffled --steps 512
+```
+
+Use a positive even step count. The scripts write `bindings-{order}-{steps}.json`
+beside the snapshot and never save adapted weights. `margin` is the logit
+of the correct object minus the other object's logit. Check whether **all
+four** margins for a scene are positive. `hit` is stricter: the model must
+prefer the answer over every other vocabulary item. Compare unfamiliar
+names and objects, reworded statements and questions, longer gaps, and
+keeping versus trading possessions. The last two distinguish remembering
+the original association from updating it. The same reports include
+`context_pairs` and `transfer` from the regular development prompts. Check
+these for transfer outside the exercise before inferring a broader gain.
+
+### Does choosing between descriptions help with real tool calls?
+
+`intent.py` takes single-call examples from the assistant experiment's
+**training split only**. It pairs different requests from the same catalog,
+shows just the two relevant descriptions, and trains on a one-token ` A`
+or ` B` answer. Every pair appears with both label assignments and both
+display orders. It reserves 128 training schemas for this exercise's
+assessment, separate from the standard assistant evaluation.
+
+```sh
+lab=trained-models/waltzer-rd-20261218
+snapshot="$lab/read-base-s42-b3/snapshot-76000.pt"
+uv run --locked python scripts/waltzer_assistant/intent.py "$snapshot" "$lab/assistant-32k" "$lab/choices-read-base-76000" --steps 512
+uv run --locked python scripts/waltzer_assistant/adapt.py "$lab/choices-read-base-76000/adapted.pt" "$lab/assistant-32k" "$lab/adapt-intent-read-base-76000" --until-step 1500
+```
+
+Read `report.json` beside `adapted.pt` for choice accuracy. To test
+transfer, compare the second command with a fresh `adapt.py` run starting
+from the **original** snapshot at the same 1,500 assistant updates.
+The choice intervention costs additional training time. Neither picking
+a letter nor producing valid call syntax establishes that the right tool
+was selected.
+
 ### Inspect loop behaviour
 
 At each validation, the trainer uses the first fixed batch from each source

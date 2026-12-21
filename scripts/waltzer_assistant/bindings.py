@@ -1,0 +1,246 @@
+"""Compare grouped and shuffled next-token updates on two-person possession stories."""
+
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+from random import Random
+from time import perf_counter
+from typing import NamedTuple
+
+from model_tokenizer import Tokenizer
+import torch
+
+from adapt import DEVICE, SETTINGS, update
+from pretraining.coherence import _probes, transfer
+from pretraining.train_tokenizer import TOKENIZER
+from pretraining.trial import build_model, checkpoint_config
+from shared.precision import autocast
+from tool_calling.batching import IGNORE_TARGET
+from tool_calling.prepare_data import _sha256
+from tool_calling.settings import ADAMW_OPTIONS
+
+
+TRAIN_NAMES = 'John Mary Peter Susan George David Paul James Sarah Jane Anna Tom Robert Rose Jack Lisa'.split()
+TEST_NAMES = 'Henry Grace Daniel Emma Alice Charles Helen William Laura Frank Michael Kate'.split()
+TRAIN_WORDS = 'book ball cup pen bag key box hat watch phone coin card ring knife map glass bottle stick camera brush plate shoe'.split()
+TEST_WORDS = 'paper stone letter ticket flag gun guitar drum sword shield basket chain rope mirror bell clock pencil toy radio flower'.split()
+STORIES = (
+    '{a} has the {x}. {b} has the {y}.',
+    '{a} picked up the {x}, and {b} picked up the {y}.',
+    '{a} took the {x} while {b} took the {y}.',
+    '{a} is holding the {x}. {b} is holding the {y}.',
+)
+FILLER = (
+    'It was a warm day in early summer.',
+    'A few people were waiting outside the building.',
+    'The sun was still high in the sky.',
+    'There was a small park across the road.',
+    'The air was quiet and the streets were empty.',
+    'A light wind came in through the open window.',
+    'Music was playing somewhere in the distance.',
+    'It was nearly time to leave for home.',
+    'The sound of traffic could be heard from the room.',
+    'A train passed by on its way to the city.',
+)
+SPLITS = ('unseen', 'syntax', 'question', 'long', 'trade', 'keep')
+BATCH = 16
+
+
+class Row(NamedTuple):
+    """Only the input prefix goes into the model."""
+    prefix: list[int]
+    answer: int
+    alternative: int
+
+
+def objects(tokenizer, words):
+    """Keep distinct, single-token continuations after an article."""
+    choices = {}
+    for word in words:
+        ids = tokenizer.encode(' ' + word)
+        if len(ids) == 1:
+            choices[ids[0]] = word
+    if len(choices) < 2:
+        raise ValueError('Too few single-token objects.')
+    return list(choices.items())
+
+
+def scenes(rng, count, names, choices):
+    """Draw scene details once so held-out interventions share the same pairs."""
+    for _ in range(count):
+        yield (rng.sample(names, 2), rng.sample(choices, 2), rng.choice(STORIES),
+               rng.sample(FILLER, len(FILLER)))
+
+
+def rows(tokenizer, scene, split):
+    """Vary assignment first, then query each person in mention order."""
+    names, pair, template, filler = scene
+    if split == 'syntax':
+        template = 'the {x} was given to {a}, whereas the {y} went to {b}.'
+    middle = filler[0]
+    if split == 'long':
+        for sentence in filler[1:]:
+            middle += ' ' + sentence
+            if len(tokenizer.encode(' ' + middle)) >= 64:
+                break
+    elif split in ('trade', 'keep'):
+        verb = 'traded' if split == 'trade' else 'kept'
+        middle += f' Then {names[0]} and {names[1]} {verb} their items.'
+
+    for assigned in (pair, pair[::-1]):
+        # The first name, like the second and the query, starts after a space.
+        story = 'After lunch, ' + template.format(a=names[0], b=names[1], x=assigned[0][1], y=assigned[1][1])
+        context = f'{story} {middle}'
+        if split == 'long' and not 64 <= len(tokenizer.encode(context)) - len(tokenizer.encode(story)) <= 100:
+            raise ValueError('Distractor outside requested gap.')
+        for query, name in enumerate(names):
+            question = f'What does {name} have? The' if split == 'question' else f'Now {name} has the'
+            prompt = f'{context} {question}'
+            prefix = tokenizer.encode(prompt)
+            correct = 1 - query if split == 'trade' else query
+            for token, word in assigned:
+                if tokenizer.encode(prompt + ' ' + word) != prefix + [token]:
+                    raise ValueError(f'Not a one-token continuation: {word}')
+            yield Row(prefix, assigned[correct][0], assigned[1 - correct][0])
+
+
+def digest(items):
+    """Hash a canonical sequence of token rows or row indices."""
+    return sha256(json.dumps(items, separators=(',', ':')).encode()).hexdigest()
+
+
+def batches(records, order, context_length):
+    """Use a common padded width per split, independent of batch membership."""
+    width = max(len(row.prefix) for row in records)
+    if width > context_length:
+        raise ValueError(f'Prompt length {width} exceeds context {context_length}.')
+    width = min(context_length, (width + 15) // 16 * 16)
+    for start in range(0, len(order), BATCH):
+        inputs, labels, alternatives = [], [], []
+        for index in order[start:start + BATCH]:
+            prefix, answer, alternative = records[index]
+            padding = width - len(prefix)
+            inputs.append(prefix + [0] * padding)
+            labels.append([IGNORE_TARGET] * (len(prefix) - 1) + [answer] + [IGNORE_TARGET] * padding)
+            alternatives.append(alternative)
+        yield torch.tensor(inputs, device=DEVICE), torch.tensor(labels, device=DEVICE), alternatives
+
+
+def choice_scores(model, groups, group_size):
+    """Compare each target to its alternative and to the entire vocabulary."""
+    metrics = []
+    for tokens, targets, alternatives in groups:
+        keep = targets != IGNORE_TARGET
+        with autocast():
+            logits = model.scores(tokens, model.hidden(tokens), keep).float()
+        answer = targets[keep]
+        index = torch.arange(len(answer), device=DEVICE)
+        margin = logits[index, answer] - logits[index, alternatives]
+        hit = logits.argmax(dim=1) == answer
+        metrics.append(torch.stack((margin, hit), dim=1))
+    values = torch.cat(metrics).reshape(-1, group_size, 2).tolist()
+    return [[{'margin': margin, 'hit': bool(hit)} for margin, hit in group] for group in values]
+
+
+@torch.inference_mode()
+def evaluate(model, tokenizer, held_out):
+    """Return four scores per scene, ordered by assignment then queried person."""
+    model.eval()
+    scores = {split: choice_scores(model, groups, 4) for split, groups in held_out.items()}
+    # The existing numeric and language probes have no possession training templates.
+    with autocast():
+        pairs = list(_probes(model, tokenizer, DEVICE, final=False))
+        language = transfer(model, tokenizer, final=False)
+    model.train()
+    return scores, pairs, language
+
+
+def training_copy(snapshot, tokenizer_path):
+    """Load the snapshot into an independent FP32 model with a fresh assistant optimizer."""
+    base = torch.load(snapshot, map_location='cpu', weights_only=True, mmap=True)
+    metadata = base['metadata']
+    config = checkpoint_config(metadata['settings'])
+    tokenizer = Tokenizer.load(tokenizer_path)
+    if not (metadata['vocab_size'] == tokenizer.vocab_size == 32768
+            and _sha256(tokenizer_path) == metadata['tokenizer_sha256']):
+        raise ValueError('Expected the frozen 32K trial tokenizer.')
+    if any(t.is_floating_point() and t.dtype != torch.float32 for t in base['model'].values()):
+        raise ValueError('Expected an FP32 model snapshot.')
+    torch.manual_seed(SETTINGS.seed)
+    model = build_model(tokenizer.vocab_size, config,
+                        pass_conditioning=metadata.get('pass_conditioning', False)).to(DEVICE)
+    model.load_state_dict(base['model'], strict=True)
+    del base
+    optimizer = torch.optim.AdamW(model.parameters(), lr=SETTINGS.learning_rate_for_update(1),
+                                  **ADAMW_OPTIONS)
+    return metadata, tokenizer, model, optimizer, torch.amp.GradScaler('cuda')
+
+
+def run(snapshot, order, steps):
+    """Adapt in memory with a fresh optimizer and fixed held-out probes."""
+    metadata, tokenizer, model, optimizer, scaler = training_copy(snapshot, TOKENIZER)
+    context_length = metadata['settings']['context_length']
+    seed = SETTINGS.seed
+    train = scenes(Random(seed), steps * (BATCH // 4), TRAIN_NAMES, objects(tokenizer, TRAIN_WORDS))
+    records = [row for scene in train for row in rows(tokenizer, scene, 'train')]
+    indices = list(range(len(records)))
+    if order == 'shuffled':
+        # Match the examples seen by halfway as well as at the final measurement.
+        rng = Random(seed + 1)
+        half = len(indices) // 2
+        indices = rng.sample(range(half), half) + rng.sample(range(half, len(indices)), half)
+    test = list(scenes(Random(seed + 2), 64, TEST_NAMES, objects(tokenizer, TEST_WORDS)))
+    held_out, hashes = {}, {}
+    for split in SPLITS:
+        examples = [row for scene in test for row in rows(tokenizer, scene, split)]
+        hashes[split] = digest(examples)
+        held_out[split] = list(batches(examples, range(len(examples)), context_length))
+    report = dict(base_sha256=_sha256(snapshot), tokenizer_sha256=metadata['tokenizer_sha256'],
+                  order=order, steps=steps, seed=seed, batch_size=BATCH, content_sha256=digest(records),
+                  order_sha256=digest(indices), evaluation_sha256=hashes, evaluations=[])
+    stream = batches(records, indices, context_length)
+    seconds = 0.0
+    for step in range(steps + 1):
+        if step:
+            started = perf_counter()
+            optimizer.param_groups[0]['lr'] = SETTINGS.learning_rate_for_update(step)
+            tokens, targets, _ = next(stream)
+            loss = update(model, optimizer, scaler, (tokens, targets))
+            seconds += perf_counter() - started
+        if step in (0, steps // 2, steps):
+            torch.cuda.synchronize()
+            started = perf_counter()
+            scores, pairs, language = evaluate(model, tokenizer, held_out)
+            report['evaluations'].append(dict(step=step, training_seconds=seconds,
+                                              evaluation_seconds=perf_counter() - started,
+                                              last_loss=loss if step else None, splits=scores,
+                                              context_pairs=pairs, transfer=language))
+            print(f'{order} step={step} training_seconds={seconds:.2f}', flush=True)
+    return report
+
+
+def main():
+    """Write one exclusive report beside the immutable snapshot."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('snapshot', type=Path)
+    parser.add_argument('order', choices=('paired', 'shuffled'))
+    parser.add_argument('--steps', type=int, required=True)
+    args = parser.parse_args()
+    if args.steps <= 0 or args.steps % 2:
+        parser.error('--steps must be positive and even')
+    if not args.snapshot.is_file():
+        parser.error('Expected a snapshot file')
+    path = args.snapshot.parent / f'bindings-{args.order}-{args.steps}.json'
+    if path.exists() or path.is_symlink():
+        parser.error(f'Report already exists: {path}')
+    if not torch.cuda.is_available():
+        parser.error('CUDA is required')
+    report = run(args.snapshot, args.order, args.steps)
+    text = json.dumps(report, allow_nan=False)
+    with path.open('x') as output:
+        output.write(text + '\n')
+
+
+if __name__ == '__main__':
+    main()

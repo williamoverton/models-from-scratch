@@ -1055,6 +1055,18 @@ Test isolated 76k copies of `read-base` and `hierarchy-phrase-read`. Both get th
 
 Two other ideas remain hypotheses. [Token weighting](https://aclanthology.org/2025.findings-naacl.79/) and [LongCE](https://arxiv.org/abs/2410.23771) suggest modestly upweighting positions where older context helps prediction. Check new versus repeated tokens separately to avoid rewarding copying alone. For hierarchical training, use distractor continuations with the same characters and topic but different events. Coarse representations that can spot the wrong **event**, rather than just the wrong subject, might be more useful.
 
+### 21 December 10:10 UTC · Can the tool corpus teach intent without call syntax?
+
+Of 30,000 sampled v3 training interactions, 18,016 have multiple offered tools and a single call. Matching by schema and the **set of descriptions** rather than temporary tool names gives 2,053 groups across 925 schemas with at least two different requested actions. Only 23 catalogs recurred with identical names, order and parameter spellings but different actions. A random example is unlikely to show Waltzer the comparison directly.
+
+For `read-base` 76k, take two real requests from one catalog and just their two relevant descriptions. Cross both requests, label assignments (A/B) and orders. Train only the answer letter, 512 updates × 16. This is extra work before the same 1,500 assistant updates, not an equal-compute comparison or a new base candidate. Compare against ordinary adaptation on the same snapshot. No execution of model outputs.
+
+- Training: 1,024 pairs from 633 schemas. Choice evaluation only: 128 pairs from 128 other training schemas. No shared descriptions or requests. These schemas are reserved **only** for this exercise, not for subsequent assistant training. Use the regular 12 unseen schemas for transfer.
+- Checked all 9,216 formatted rows against the original call and offered catalog, both label tokenizations, absence of tool controls, no clipping (maximum 210 tokens), training hash and insufficient-data rejection.
+- Baseline: sum `log((D+1)/(document_frequency+1))` over distinct lowercase `[a-z]+` words common to request and description, using the D unique training descriptions. On the 256 questions, 194 right and 19 ties. Both requests strictly correct for 76/128. Compare model success across **all eight** versions to that baseline. A model that only exploits overlapping words may never learn to route tools under paraphrase.
+
+[Run the choice and transfer studies](src/waltzer/README.md#does-choosing-between-descriptions-help-with-real-tool-calls). The [possession exercise](src/waltzer/README.md#can-the-model-track-who-has-what) uses the same single-token training code. Verified 8,192 possession rows, disjoint training and evaluation names and objects, all 1,536 answers under six conditions, and matching exposure at 256 and 512 steps. Report both the trained exercise and transfer to unrelated numeric facts and language questions.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
