@@ -352,6 +352,21 @@ hf download BabyLM-community/BabyLM-2026-Strict-Evals --repo-type dataset \
 uv run --locked python -m pretraining.knowledge trained-models/waltzer-rd-20261218/three-s42-b3/pretrain-latest.pt
 ```
 
+For a separate long-range check, run:
+
+```sh
+uv run --locked python -m pretraining.distant_context trained-models/waltzer-rd-20261218/read-base-s42-b3/snapshot-12000.pt
+```
+
+It scores the last 64 tokens of 192 continuous 640-token passages. Replace
+the prefix with text from the same source, leaving 32, 192 or 384 preceding
+tokens intact. Also remove the prefix entirely at the 384-token distance.
+A higher loss on unrelated text alone could mean the splice was confusing.
+Check whether the full text also beats the shorter version. `kind` in the
+saved arrays marks whether the next ID appeared earlier with the true
+prefix (1), with the most distant swap (2), both (3) or neither (0).
+`--final` uses a separate set of passages.
+
 `memory` maintains eight 64-channel traces per pass. Each token chooses what
 to write, how long to retain it, and how to mix the traces back into the
 residual stream. `read-conv-memory` inserts the same slots immediately

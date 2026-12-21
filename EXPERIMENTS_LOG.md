@@ -921,6 +921,23 @@ The pointer took 45.1% of probability mass, still 28.3% when the target was new 
 
 Separate decode-only intervention: keep full prompt copy scores but return some of the mass on **generated** positions to the vocabulary. Full strength reproduced 24/24 samples. At full / half / zero self-copy, prose repetition was 0.95 / 0.43 / 0%, lists 15.59 / 1.61 / 0%. No short answers. Without self-copy, the camping list still went from a bag to “a high bowl” and the reptile list wandered into a math problem. Not a coherence fix. Keep the original decoder for ranking. Follow both prediction and assistant performance at longer exposure.
 
+### 21 December 02:54 UTC · Does a long prefix help beyond copying it?
+
+The fast `hierarchy-copy` reached 3.85879 at 12k in 1,187 s vs 3.99005 in 1,165 for `hierarchy-phrase-read`. At nearly the same time the flat pointer scored 4.053 (6,500 steps, 1,193 s). At equal targets the flat pointer still wins. On the ordinary 256-token test the hierarchical pointer improved every source (−0.14348 [−0.16430, −0.12337]); novel/distant-only/recent changes +0.286/−0.494/−0.279. Static box tracking improved 29.34 → 40.54% but changed boxes fell 14.80 → 11.31%. 7/32 fact swaps. Repeated 4-grams 1.02% prose and 9.14% lists. Halving self-copy reduced prose repeats to 0.16% but lists were still 9.81%. The yeast prompt produced “The yeast is a small yeast that connects your bakers from the dough”.
+
+New [distant context diagnostic](src/waltzer/src/pretraining/distant_context.py): 24 passages per source on unused rows, 640 tokens each. Score the last 64 while replacing the initial portion with unrelated text from the same source. The column headings are the **untouched** preceding tokens. The last column removes the initial 192 rather than replacing them. Positive = the real longer context helped.
+
+| 12k checkpoint | Real NLL ↓ | 32 | 192 | 384 | Drop first 192 |
+|---|---:|---:|---:|---:|---:|
+| Full reader | 3.296 | 0.445 | 0.116 | 0.032 | 0.033 |
+| Full + copy | 3.077 | 0.649 | 0.205 | 0.064 | 0.056 |
+| Phrase reader | 3.383 | 0.474 | 0.125 | 0.033 | 0.036 |
+| Phrase + copy | 3.185 | 0.670 | 0.209 | 0.064 | 0.059 |
+
+For the full reader, the extra gain at 384 with a pointer was +0.03142 [0.02003, 0.04269]. But only 322/12,288 target positions had the token available in the real history and **not** in the swapped one. Those 2.62% of positions account for 79.7% of the full pointer's total far-context gain and 79.3% of the hierarchical pointer's. The 2,790 targets absent in both histories do not benefit on average. This is retrospective grouping by the target, not evidence that every copied token is trivial or that the model has no topical understanding. It is evidence against equating this prefix metric with reasoning.
+
+Verified strict prior-only matching at every suffix position, full and cropped likelihoods vs dense CUDA scores, no row overlap or EOD breaks across all splits and both vocabularies, and identical 512 reference text hashes and original context scores. No confirmation model scores. All four 12k distance evaluations completed.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

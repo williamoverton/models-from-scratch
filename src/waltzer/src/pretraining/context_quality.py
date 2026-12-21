@@ -10,7 +10,7 @@ from .draft import DraftModel
 from .pretrain_mix import SOURCES
 
 
-def _excerpts(split, source_index: int, eod: int, final: bool) -> np.ndarray:
+def _excerpts(split, source_index: int, eod: int, final: bool, *, distant: bool = False) -> np.ndarray:
     """Reserve disjoint rows for development and confirmation, outside routine validation."""
     if split.windows_per_row != 1 or split.context_length != 800:
         raise ValueError("These probes require one 800-token window per packed row.")
@@ -20,6 +20,8 @@ def _excerpts(split, source_index: int, eod: int, final: bool) -> np.ndarray:
         rng = np.random.default_rng([seed, source_index, 0, 1])
         reserved.update(rng.choice(len(split), 60, replace=False))
     rng = np.random.default_rng([6104, source_index])
+    # The distance study skips both ordinary 64-row splits before taking longer spans.
+    skip, length, count = (128, 640, 24) if distant else (0, 256, 64)
     excerpts = []
     for row in rng.permutation(len(split)):
         if row in reserved:
@@ -27,15 +29,19 @@ def _excerpts(split, source_index: int, eod: int, final: bool) -> np.ndarray:
         shard = int(split.ends.searchsorted(row, side='right'))
         start = split.ends[shard - 1] if shard else 0
         ids = split.shards[shard][row - start, :800]
-        # Find a continuous 256-token span without crossing a document break.
+        # Find a continuous span without crossing a document break.
         cuts = np.r_[-1, np.flatnonzero(ids == eod), len(ids)]
         gaps = np.diff(cuts) - 1
-        if gaps.max() >= 256:
-            index = int(gaps.argmax())
-            first = cuts[index] + 1 + rng.integers(gaps[index] - 255)
-            excerpts.append(ids[first:first + 256])
-        if len(excerpts) == 128:
-            return np.stack(excerpts[64:] if final else excerpts[:64])
+        index = int(gaps.argmax())
+        if skip and gaps[index] >= 256:
+            skip -= 1
+            continue
+        if gaps[index] < length:
+            continue
+        first = cuts[index] + 1 + rng.integers(gaps[index] - length + 1)
+        excerpts.append(ids[first:first + length])
+        if len(excerpts) == 2 * count:
+            return np.stack(excerpts[count:] if final else excerpts[:count])
     raise ValueError(f'Insufficient held-out passages for {SOURCES[source_index]}')
 
 
