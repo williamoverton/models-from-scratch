@@ -1652,6 +1652,28 @@ The [underlying architecture study](https://arxiv.org/html/2607.18363#Sx4.T3) is
 
 [Pletenev](https://aclanthology.org/2026.aap-1.6.pdf) compared instruction-tuned 270M backbones on the same tool examples: 38.8% vs 12.1% exact calls for encoder-decoder vs decoder-only, yet the encoder-decoder completed just 2% of the held-out multistep conversations. [Lee et al.](https://aclanthology.org/2026.acl-long.948/) improved tool use by renaming unfamiliar schema components. For Waltzer, try **one named parameter at a time**, with the name supplied by the runtime, typed legal values and a way to ask for clarification. Compare that against the same tool descriptions in our positional protocol on rewordings, changed destinations and no-tool questions. Don't count an externally supplied argument as the model getting it right.
 
+### 21 December 22:33 UTC · Some loops only appear after the preview ends
+
+Extended the same 12 prompts × two sampling seeds from 96 to 384 generated tokens, stopping at end-of-document. Verified matching prompt identities, sampling settings, checkpoint and continuation prefixes for all eleven 76k models and both extra 42k flat controls. “Late” counts new occurrences of repeated four-token spans from token 97 on, including matches to the first 96. The word metric uses all generated text in the ten non-list prompts, ignoring punctuation and case.
+
+| 76k base | Late repeats, prose | Late repeats, lists | Repeated four words in prose | Reached 384 /24 |
+|---|---:|---:|---:|---:|
+| Original | 1.71% | 5.96% | 0.23% | 16 |
+| Standard | 2.01% | 24.13% | 0.48% | 18 |
+| Standard + copy | 5.75% | 58.88% | 0.66% | 17 |
+| One local | 3.51% | 4.86% | 0.42% | 15 |
+| No local | 1.88% | 30.83% | 0.33% | 17 |
+| Earlier conv-heavy | 1.80% | 17.66% | 0.34% | 14 |
+| Wide | 4.52% | 7.72% | 0.60% | 18 |
+| Earlier contrastive hierarchy | 1.93% | 15.27% | 0.30% | 17 |
+| Phrase loop | 4.51% | 6.37% | 0.51% | 19 |
+| Phrase loop + copy | **13.30%** | **51.13%** | **6.15%** | 22 |
+| Factorized 64K (different tokenizer) | 1.30% | 45.66% | 0.24% | 14 |
+
+Standard's prose improved from 5.92% late repeats at 42k; its two list prompts did not. A list had “Snacks” nine times and the flat pointer repeated `- 1` 33 times. Wide generated dates in 1999 instead of continuing a story. For the phrase pointer, a 0.65% early prose repeat rate hid “Canadian Commission for Conservation” and “National Theatre for Music” cycling in separate generations. Three of 20 prose and four of four list continuations had at least 25% late repeats. This is enough to **demote the current hierarchical pointer**, despite its recall and training speed. Two list prompts can't establish fine rankings elsewhere.
+
+Operations: the 10-minute watchdog fired in the last 42k generation check because a string of successful offline evaluations didn't send training updates. Resumed only that unfinished check and added a heartbeat at each actual stage transition. Verified 24 matching prefixes, advancing watchdog timestamp and assistant training resuming at 1,500. No training step lost.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
