@@ -524,6 +524,34 @@ with the same three paths as `adapt.py`. This compares five wordings at
 each station while holding the catalog, requested reading and result fixed.
 No training or tool execution is involved.
 
+### Can the model use a familiar toolbox?
+
+From the workspace root, after the assistant reaches a saved evaluation:
+
+```sh
+uv run --locked python scripts/waltzer_assistant/toolbox.py "$lab/read-base-s42-b3/snapshot-76000.pt" "$lab/assistant-32k" "$lab/adapt-read-base-76000"
+```
+
+This tests four familiar weather tools on 24 new stations. Change the
+wording, correct a station or requested measurement, and reverse the catalog.
+Compare `call_exact` (free choice through the execute marker) with
+`legal_call` (force the call marker and constrain the name to the four
+offered, but not the argument). Neither dispatches a call. Check
+`false_call` separately on requests to abstain, unsupported readings and
+direct answers. `results` uses two conflicting observations per station
+with the reference call, as in the general assistant evaluation.
+
+The development report also replays the saved sampler cursor. `low_exposure`
+uses only undrawn requests for declarations that occurred in at least four
+distinct drawn rows, with at least one new argument value. This measures
+transfer within the training distribution, not generalization to new
+schemas. Do not reuse the sample after further training. Reports are
+`toolbox-validation-STEP.json` in the adaptation directory. Only run
+`--confirmation` after the ordinary confirmation evaluation on a frozen
+candidate. It uses new stations and wording, without the low-exposure sample.
+
+### Assistant wire-format controls
+
 Two separate adaptation controls use `prepare.py --variant spaced` or
 `--variant rebind`. Use a **fresh** data directory and adaptation directory
 for each. `spaced` prefixes each argument with one wire-format space so the

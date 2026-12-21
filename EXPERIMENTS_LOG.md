@@ -1,6 +1,6 @@
 # Waltzer nano-model experiments
 
-**Question:** Which two looping base models below 60 million trainable parameters should we try on a larger GPU? They must work on the RTX 2080, use context well and learn tool use and short conversations. We are comparing architectures, not delivering a finished assistant.
+**Question:** Which two general-purpose looping base models below 60 million trainable parameters should we try on a larger GPU? They must work on the RTX 2080. Judge language across domains, coherence, reasoning, use of changing context and learning per hour. Test whether separate copies can learn to use unfamiliar tools from their definitions. We're not training a fixed toolbox into the base or delivering a finished chat model.
 
 **Window:** 18 December 2026 22:47 to 22 December 2026 12:25 UTC (revised cutoff). Local data and checkpoints stay out of Git. Matched runs use the existing eight-source 32K packs; 64K has separate packs and matched-text evaluation. No external training or judging service.
 
@@ -1673,6 +1673,18 @@ Extended the same 12 prompts × two sampling seeds from 96 to 384 generated toke
 Standard's prose improved from 5.92% late repeats at 42k; its two list prompts did not. A list had “Snacks” nine times and the flat pointer repeated `- 1` 33 times. Wide generated dates in 1999 instead of continuing a story. For the phrase pointer, a 0.65% early prose repeat rate hid “Canadian Commission for Conservation” and “National Theatre for Music” cycling in separate generations. Three of 20 prose and four of four list continuations had at least 25% late repeats. This is enough to **demote the current hierarchical pointer**, despite its recall and training speed. Two list prompts can't establish fine rankings elsewhere.
 
 Operations: the 10-minute watchdog fired in the last 42k generation check because a string of successful offline evaluations didn't send training updates. Resumed only that unfinished check and added a heartbeat at each actual stage transition. Verified 24 matching prefixes, advancing watchdog timestamp and assistant training resuming at 1,500. No training step lost.
+
+### 21 December 22:47 UTC · Generalist base, not a tool specialist
+
+Will clarified that the base should stay general-purpose. Tool use is a **transfer test**. Train the base on the eight-source mix, not on weather or a predefined set of tools. Adapt a separate copy, then ask it to use unfamiliar actions given definitions at runtime. No base change, no new training examples, no change to the schedule. General chat fluency after a small assistant pilot isn't a selection requirement.
+
+**Control for familiarity, not a target.** I ran `scripts/waltzer_assistant/toolbox.py` on the existing 76k standard model's 6k assistant copy. Its 36,000 training draws include 24,312 distinct rows. The first calls in the bundled tasks span 1,198 schemas and 6,806 distinct positive names. All 228 multi-tool development requests belong to 12 held-out schemas; none of the required names were offered in the drawn bundled catalogs. By contrast, each of the four weather actions had 947–993 training draws.
+
+- With all four familiar actions, 24 new stations × four measurements × two catalog orders, an unseen literal request got **192/192 names but 80/192 complete calls**. The same requests rephrased without the measurement name: 53 names, 19 calls. Correct a station mid-request: 14 correct calls. Correct the measurement: 3. A direct request not to look it up still triggered a call in 48/48 cases. Supplying paired observations for 24 requests got both numeric values right at all 24 stations, both grounded answers at 21, and the original call too at only 10.
+- The same assistant got 100/256 exact on unused rows with a familiar declaration and a new value, but only **6/228 on unseen schemas**. Not a controlled estimate of familiarity: 251/256 familiar cases have one argument vs just 61/228 unseen cases. Even among those 61 the correct name supplied only yields 11 exact argument sequences.
+- Independently replayed the saved sampler one batch at a time. Verified distinct questions, fresh argument tuples, at least one unseen value and four or more distinct prior rows with the exact declaration. Both vocabularies selected the same indices and fit all 1,408 examples (maximum 255/250 tokens). A mismatched cursor was rejected. The existing question rewording check used the shared assistant loader and reproduced the original prompts.
+
+Stopped the extra familiar-tool sweep after this one diagnostic. A correct call on a rehearsed task would greatly overstate general tool use. Keep the unseen declarations, parametric order swaps, counterfactual results and irrelevant-tool controls for comparisons. The copy-head adaptation saved at update 346 and resumed from that cursor without resetting.
 
 ## Research notes and hypotheses
 

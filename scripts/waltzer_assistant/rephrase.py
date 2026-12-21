@@ -6,9 +6,8 @@ from pathlib import Path
 
 import torch
 
-from adapt import inputs
+from adapt import load_assistant
 from assess import evaluate
-from pretraining.trial import build_model, checkpoint_config
 from shared._checkpoint_io import lock_run
 from tool_calling.batching import Record
 from tool_calling.framing import format_record
@@ -41,25 +40,16 @@ def encode(case, tokenizer):
 
 def run(snapshot: Path, data: Path, adapted: Path):
     """Assess an isolated assistant on all development wordings, never confirmation."""
-    metadata = torch.load(snapshot, map_location='meta', weights_only=True, mmap=True)['metadata']
-    config = checkpoint_config(metadata['settings'])
-    tokenizer, splits, identity = inputs(snapshot, data, metadata, config.context_length)
-    state = torch.load(adapted / 'latest.pt', map_location='cpu', weights_only=True, mmap=True)
-    if state['identity'] != identity or state['step'] <= 0:
-        raise ValueError('Expected a trained assistant from this corpus and base snapshot')
-    step = state['step']
+    model, tokenizer, splits, step, _ = load_assistant(snapshot, data, adapted)
     path = data / 'structured/validation.jsonl'
     if _sha256(path) != splits['validation']['structured_sha256']:
         raise ValueError('Development split changed')
     cases = [row for row in map(json.loads, path.read_text().splitlines()) if row['execution']['schema_id'] == 'probe/tool']
-    model = build_model(metadata['vocab_size'], config, pass_conditioning=metadata.get('pass_conditioning', False))
-    model.load_state_dict(state['model'])
-    model.cuda().eval()
     results = {}
     for key, template in QUESTIONS.items():
         variant = [rephrase(case, template) for case in cases]
         records = [encode(case, tokenizer) for case in variant]
-        if max(len(record.tokens) for record in records) > config.context_length + 1:
+        if max(len(record.tokens) for record in records) > model.embeddings.context_length + 1:
             raise ValueError('Question exceeds context length')
         scores = evaluate(model, tokenizer, records, variant, generate=True)
         results[key] = scores

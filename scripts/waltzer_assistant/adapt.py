@@ -60,6 +60,19 @@ def inputs(snapshot, data, metadata, context_length):
     return tokenizer, splits, identity
 
 
+def load_assistant(snapshot: Path, data: Path, adapted: Path):
+    """Load an isolated assistant and its sampling cursor for offline diagnostics."""
+    metadata = torch.load(snapshot, map_location='meta', weights_only=True, mmap=True)['metadata']
+    config = checkpoint_config(metadata['settings'])
+    tokenizer, splits, identity = inputs(snapshot, data, metadata, config.context_length)
+    state = torch.load(adapted / 'latest.pt', map_location='cpu', weights_only=True, mmap=True)
+    if state['identity'] != identity or state['step'] <= 0:
+        raise ValueError('Expected a trained assistant from this corpus and base snapshot')
+    model = build_model(metadata['vocab_size'], config, pass_conditioning=metadata.get('pass_conditioning', False))
+    model.load_state_dict(state['model'])
+    return model.cuda().eval(), tokenizer, splits, state['step'], state['batcher_rng']
+
+
 def assess(model, tokenizer, data, output, splits, name, step, stop):
     """Write a complete assessment of a frozen update, once per split."""
     destination = output / f'{name}-{step}.json'
