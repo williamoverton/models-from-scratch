@@ -14,6 +14,13 @@ Loss has been falling, but at 168M targets the sample about Nottinghamshire drif
 
 ## How to read the trials
 
+The short names below are experiment IDs, not model families. **“Reader” means a model with attention residuals.** It does not mean an encoder, a retrieval system or a separate component that reads documents.
+
+- **Attention residuals (`read-`):** normal attention asks which earlier *tokens* matter. Attention residuals ask which earlier *layers* matter at this position. For example, `read-base` groups the eight shared blocks in pairs. After each pair, the model can put extra weight on updates from particular groups completed so far. It keeps the ordinary gated residual path. `read-base-carry` also offers the previous pass’s groups.
+- **Standard, or flat:** the loop runs at every token position. `read-base`, `read-local` and `read-conv` have two, one and zero dedicated local attention layers per pass. All three keep cross-loop attention.
+- **Hierarchical:** the model also works on shorter sequences of contextual representations. `hierarchy-phrase-read` uses attention residuals in its phrase loop. A “phrase” here is a position updated every four tokens, not necessarily a grammatical phrase.
+- **Copy head, or pointer (`-copy`):** an extra way to predict the next token by selecting an earlier occurrence. It changes output probabilities. Attention residuals instead change the internal representation.
+
 **Selection priority (19 December, Will):** prefer better language capability and faster learning over raw generation speed. Judge useful continuations, consistency when facts change, and prediction on unseen text together. Check how quickly each run reaches the same quality in targets **and** in active training time. Do not promote a fast model that loses the thread more often, or rule out a stronger model just because it decodes more slowly. Use inference speed to break close quality ties, especially when its gain costs little or nothing. No single validation number, repetition rate or synthetic question set measures intelligence.
 
 - Keep the tokenizer, 800-token context, data order, seed, batch, learning-rate schedule, and validation rows fixed for matched runs. Compare both **same number of targets** and **same active training time**. Time includes validation and checkpointing. Extra loops cost real time even when they barely change the parameter count.
@@ -1027,6 +1034,12 @@ A deliberately simple control: find the longest suffix of the prompt that appear
 `read-conv` 42k → 76k: validation 3.38041 → 3.19832, suffix −0.17323 across all eight sources, near suffix −0.19051. Near prefix benefit grew by 0.01174 [0.00509, 0.01820], but no clear improvement at 256 tokens. Changed boxes 12.88%, fact pairs 9 → 6 of 32. Prose repeats fell 4.43 → 0.32%, yet Anna still picked up the piano instead of the violin. Better writing statistics do not imply better tracking.
 
 Verified the archive hash, all development conditions and BPE boundaries in both vocabularies, oversized-input rejection and no overwrites. On CUDA, independent unpadded gold-prefix replay agreed on all 144 greedy outcomes across the reader, pointer, phrase reader and 64K models; max word loss difference 0.011 nats in mixed precision. Training resumed from the local-attention cursor. [Reproduction instructions](src/waltzer/README.md#compare-architectures).
+
+### 21 December 09:02 UTC · One versus zero local attention layers at 182.4M positions
+
+`read-local` reached 3.19956 validation in 13,532 active seconds, `read-conv` 3.19832 in 13,371. One local layer helped on 256-token passages between 42k and 76k (−0.17832 nats/token), but so did continuing without one. Comparing the two at 76k, one minus zero: +0.00545 [−0.00489, +0.01572] on 128-token passages, −0.00172 [−0.00953, +0.00678] at 256 and −0.00450 [−0.01746, +0.00843] at 640. Far prefix benefit differed by only +0.00095 [−0.00345, +0.00548].
+
+On stories, one local layer was more sensitive to shuffling (+0.114 nats/word), **not** better at the intact task: 578 vs 572 endings, including 4 vs 5 without a prior mention. One local still gave Anna the wrong instrument, turned the reptile list into a mix of numbers and names, and put the bread yeast in an eggplant. Changed boxes 13.72%, fact pairs 7/32. Both snapshots have optimizer state, 24 samples and 512 paired passage measurements. Wait for the two-layer model before deciding.
 
 ## Research notes and hypotheses
 
