@@ -1,6 +1,8 @@
-"""Isolate question-dependent routing with interchangeable weather tool names."""
+"""Isolate tool selection from spelling names and formatting arguments."""
 
-from itertools import combinations, permutations, product
+from collections import defaultdict
+from itertools import batched, combinations, permutations, product
+from math import isfinite
 
 import torch
 from torch.nn.utils.rnn import pad_sequence
@@ -84,4 +86,89 @@ def evaluate_routing(model, tokenizer, split: str) -> list[dict]:
             delta if alias == _ALIASES[0] else -delta
             for alias, delta in zip(record['aliases'], deltas, strict=True)
         ]
+    return rows
+
+
+def _requests(cases):
+    """Match a second request to a different action, not to a temporary alias."""
+    by_action = defaultdict(list)
+    catalogs = []
+    for index, case in enumerate(cases):
+        schema = case['execution']['schema_id']
+        tools, messages = case['tools'], case['messages']
+        if (schema.startswith(('probe/', 'stack-exchange/')) or len(tools) < 2
+                or messages[0]['role'] != 'user' or 'tool_call' not in messages[1]):
+            continue
+        names = [t['name'] for t in tools]
+        if len(set(names)) != len(names):
+            raise ValueError('Ambiguous tool name in catalog')
+        gold = names.index(messages[1]['tool_call']['name'])
+        actions = [(schema, t['description'], len(t['parameters'])) for t in tools]
+        catalogs.append((index, gold, actions))
+        if actions.count(actions[gold]) == 1:
+            by_action[actions[gold]].append(index)
+
+    for index, gold, actions in catalogs:
+        choices = [(j, k) for k, action in enumerate(actions) if k != gold and actions.count(action) == 1
+                   for j in by_action[action] if cases[j]['messages'][0] != cases[index]['messages'][0]]
+        requests = [(index, gold)]
+        if choices:
+            requests.append(choices[index % len(choices)])
+        yield index, requests
+
+
+def _branches(tokenizer, tools, question, gold):
+    """Only score positions where two legal names diverge along the gold path."""
+    controls = tokenizer.control_token_ids
+    prefix = format_prompt(tokenizer, question, tools)
+    prefix.append(controls['<TOOL_CALL>'])
+    # A terminator makes even a name that prefixes another name unambiguous.
+    names = [tokenizer.encode(t['name']) + [controls['<DELIMETER>' if t['parameters'] else '<EXECUTE>']]
+             for t in tools]
+    target = names[gold]
+    decisions = []
+    for offset, token in enumerate(target):
+        alternatives = {n[offset] for n in names if n[:offset] == target[:offset]} - {token}
+        for other in sorted(alternatives):
+            decisions.append((len(prefix) + offset - 1, token, other))
+    last = decisions[-1][0] + 1
+    return prefix + target[:last - len(prefix)], decisions
+
+
+@torch.inference_mode()
+def evaluate_catalogs(model, tokenizer, cases):
+    """Would greedy decoding restricted to offered names choose the requested action?"""
+    rows = []
+    prompts = []
+    for index, requests in _requests(cases):
+        tools = cases[index]['tools']
+        row = dict(index=index, requests=[j for j, _ in requests])
+        rows.append(row)
+        for key, catalog in (('original', tools), ('reversed', tools[::-1])):
+            row[key] = [None] * len(requests)
+            for i, (j, gold) in enumerate(requests):
+                question = cases[j]['messages'][0]['content']
+                ids, decisions = _branches(tokenizer, catalog, question, catalog.index(tools[gold]))
+                if len(ids) > model.embeddings.context_length:
+                    raise ValueError('Tool selection prompt exceeds the context length')
+                prompts.append((torch.tensor(ids), decisions, row[key], i))
+
+    # A strict win at every fork is equivalent to selecting the entire name.
+    prompts.sort(key=lambda p: len(p[0]))
+    margins = []
+    with autocast():
+        for batch in batched(prompts, 12):
+            tokens = pad_sequence([p[0] for p in batch], batch_first=True).cuda()
+            comparisons = [(j, *d) for j, (_, decisions, _, _) in enumerate(batch) for d in decisions]
+            row, position, correct, other = torch.tensor(comparisons, device='cuda').T
+            logits = model.scores(tokens, model.hidden(tokens), (row, position))
+            ids = torch.arange(len(comparisons), device='cuda')
+            margins.append(logits[ids, correct].float() - logits[ids, other].float())
+    if prompts:
+        values = iter(torch.cat(margins).tolist())
+        for _, decisions, result, i in prompts:
+            scores = [next(values) for _ in decisions]
+            if not all(map(isfinite, scores)):
+                raise FloatingPointError('Non-finite tool selection margin')
+            result[i] = min(scores)
     return rows

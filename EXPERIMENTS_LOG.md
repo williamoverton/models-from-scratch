@@ -1242,6 +1242,22 @@ Checked the actual **2,400 windows replaced in each arm**, not proxies drawn els
 
 The replacement removes **456,966** positions with at least 256 prior tokens from the same document, about 4.76 percentage points across the full 9.6M-position pilot. It gives more practice with explicit problems *and* more local repetition. A loss improvement might not mean better thinking. Check the same long-prefix, story-ending and change-of-state measures as in the architecture screen. If we later change the main mix, consider matching document lengths, or pairing more solved problems with longer worked examples. No results from these branches yet.
 
+### 21 December 13:21 UTC · Is the assistant choosing badly or just misspelling the name?
+
+Run a second, restricted choice on the **already adapted assistants**. Supply `<TOOL_CALL>` and only allow tokens that keep an offered name possible, including the boundary when one name prefixes another. The correct name wins if its token strictly beats every legal competitor at every fork. Repeat with catalog order reversed. No argument or answer supervision here.
+
+105/228 real multi-tool catalogs also contain an action for a different request in the same validation split. Match by schema, unique description and parameter count. Change only the user text, keeping *this* catalog’s aliases and order. Require both requests correct in **both** orders. 80 alternate requests reused across 11 schemas, not 105 independent tasks. Some new questions ask for different types of arguments, so this is easier than the interchangeable weather aliases.
+
+| 42k base + 6k assistant updates | Open name /228 | Restricted /228 | Also right reversed /228 | Both requests /105 | Both requests in both orders /105 |
+|---|---:|---:|---:|---:|---:|
+| Standard + attention residuals | 63 | 71 | 36 | 4 | 1 |
+| Same + copy head | 50 | 56 | 30 | 0 | 0 |
+| Most distinct lowercase words shared by description and request, ties fail | — | 168 | 168 | 58 | 58 |
+
+Uniform random selection from the offered names would average 78.87 correct on the first question. Both assistants mostly started calls (212 and 207 of 228). Just supplying the marker and guarding the spelling doesn't make them use the request reliably. A practical baseline for the larger training run: check that the model can beat simple word matching **before** asking it to resolve paraphrases. Keep both unknown-tool and no-tool cases. Never execute these predictions.
+
+`adapt.py` writes `catalogs` for future positive endpoints. Separate `catalogs-6000.json` beside the two older reports. Checked 666 prompts under both tokenizers, including 40 with multiple branch positions, plus a shorter name that needs a terminator. All 112 independent unpadded greedy checks agreed across four CUDA copies; rerunning standard reproduced the previous 400 rows and alias routing exactly. An open hit needn't be a strict restricted win in a different FP16 batch: on two earlier 500-step copies three such differences had margins of 0 or −0.0078125. Don’t rank by one or two calls. Resumed hierarchical pretraining at 28,429.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

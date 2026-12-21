@@ -499,6 +499,17 @@ description gets each digit and which appears first. Both margins must
 be positive to answer both requests correctly. Check literal questions
 and paraphrases separately. This tests selection, not free generation.
 
+`catalogs` asks a related question on the bundled multi-tool requests:
+given the call marker, would greedy decoding **restricted to the offered
+names** pick the correct tool? A positive margin means the right token
+won at every branch, including where one name ends and another continues.
+`original` and `reversed` give the margins in each catalog order. The
+first request is the original. Where possible, the second asks for a
+different tool from the same catalog, matched by schema, description and
+parameter count, not alias. Require all four margins to be positive for
+a reliable switch. This neither chooses whether to call nor supplies any
+arguments. Compare with `name_exact` and `call_exact` from free decoding.
+
 For a development-only wording check, run `scripts/waltzer_assistant/rephrase.py`
 with the same three paths as `adapt.py`. This compares five wordings at
 each station while holding the catalog, requested reading and result fixed.
