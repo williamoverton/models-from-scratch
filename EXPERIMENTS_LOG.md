@@ -971,7 +971,7 @@ The 2080 ran out of memory during pointer adaptation between 5,900 and 6,000. Th
 | Pointer 1,500 | 48 / 10 / 4 | 8 | 0 | 0 | 11 / 5 | 16 |
 | Pointer 6,000 | 50 / 14 / 4 | 1 | 4 | 8 | 10 / 4 | 5 |
 
-The pointer predicted unseen tool text better (0.480 vs 0.523 bits/byte at 6k), but completed **fewer** real multi-tool calls (−2.19 percentage points [−4.33, −0.44] across 12 schemas). Some informal replies contained the destination without answering the question, e.g. “You're next to Moss Basin.” Both missed the blind routing test. The reader preferred `read_2` in every placement; the pointer usually picked the last listed tool. No model got both requests right across all reorders at any station. Base-language suffix loss after adaptation rose by 0.126 reader and 0.109 pointer. Verified 36,000 matched draws, base and data identities on both saved runs.
+The pointer predicted unseen tool text better (0.480 vs 0.523 bits/byte at 6k), but matched **fewer** first calls in the multi-tool test (−2.19 percentage points [−4.33, −0.44] across 12 schemas). Some informal replies contained the destination without answering the question, e.g. “You're next to Moss Basin.” Both missed the blind routing test. The reader preferred `read_2` in every placement; the pointer usually picked the last listed tool. No model got both requests right across all reorders at any station. Base-language suffix loss after adaptation rose by 0.126 reader and 0.109 pointer. Verified 36,000 matched draws, base and data identities on both saved runs.
 
 Now change **only the question** at the 6k endpoints. Correct station, measurement and unit in 48 supplied-result replies:
 
@@ -984,6 +984,31 @@ Now change **only the question** at the 6k endpoints. Correct station, measureme
 | Same, with “for” instead of “at” | 46 | 48 |
 
 The unchanged questions reproduced every original decision. Even the station-first condition contained the correct station in the supplied tool call. A leading space helped, but matching how the model saw a place **used** helped more. Across all five wordings the pointer did win more complete weather interactions (+9.2 points [2.5, 16.7], paired by station), but no station had a correct call across all five for either model. This looks like fragile copying, not proof of understanding. Don’t promote based on a favorite template or lowest loss.
+
+### 21 December 05:24 UTC · A token boundary can dominate the weather task
+
+After 6k updates, compare the same 24 stations × five questions. The first call is shared between two possible results. “Args” supplies the correct name. “Complete” requires a correct call **and** the grounded reply given the reference result. No tool ran.
+
+| 42k base / argument format | Name /120 | Args /120 | Exact call /120 | Complete /240 | Unseen multi-tool calls /228 |
+|---|---:|---:|---:|---:|---:|
+| Reader / plain | 75 | 22 | 14 | 16 | 9 |
+| Reader / spaced | 63 | 82 | 41 | 65 | 13 |
+| Pointer / plain | 100 | 27 | 24 | 38 | 4 |
+| Pointer / spaced | 88 | 94 | 70 | 135 | 2 |
+
+The spaced pointer's improvement in complete weather interactions was 40.4 percentage points [25.0, 55.0] across stations, but depends on how the question is written. For station-first prompts it supplied the correct arguments **0/24** times given the name. Adding one leading space to the same user text made that **22/24**, and the remaining three phrasings were **24/24 each**. Neither model completed a call consistently across all five phrasings at any station. More copyable arguments also did not teach which tool to pick.
+
+Across 132 **other** multi-tool prompts whose arguments newly became literal token spans, exact arguments given the name stayed 12/132 for the reader and 11/132 for the pointer. The reader's extra calls were entirely on numeric cases. Don't change the main protocol yet. For future assistant training, standardize word boundaries on **both** sides, retain the original untrimmed payload, include names at the beginning as well as inside the request and vary the mapping from descriptions to tool names. Test argument order separately from copying.
+
+### 21 December 05:57 UTC · New aliases reduced bias without teaching reliable routing
+
+The two rebind adaptations each drew 1,905 renamed weather observations, with all 16 alias/reading combinations represented (81–162 draws each). At 6k, unseen multi-tool exact calls changed 9 → 9 for the reader and 4 → 5 for the pointer. Correct weather calls **plus** grounded replies stayed at 4/48 and 8/48. Neither rebind model picked both requested readings correctly for any `read_1`/`read_2` catalog in the primary literal or paraphrase test (96 placements each). The same-seed training cursors, data identities and all unchanged weather decisions checked out across the six adaptations.
+
+Maybe the problem is unfamiliar names. Cross `read_` vs `measure_` with `1/2` vs `3/4`, two intents, both catalog and alias orders, all 24 stations, four wordings including the exact training question pattern. The trained `measure_3` and `measure_4` appeared together in 1,111 training draws. Even on that pair with training wording, the reader got 97/192 choices and the pointer 101/192, near a fixed-choice strategy's 96. Across all four name sets, neither achieved a single station with both answers correct in every order for any wording. Different batching changed some near-tie margins (at most 0.015625); use the primary run for exact counts.
+
+With `measure_3/4` and a literal held-out request, average absolute preference fell from 1.70 to 0.16 for the reader and 0.67 to 0.13 for the pointer. Less confidence in an arbitrary alias did not produce better decisions. A better next curriculum would contrast different requests **under the same catalog** and insist on the right switch. The counterfactual examples here varied results, not the requested reading under a fixed catalog. Don't assume a larger pretraining allocation fixes that supervision gap.
+
+Replayed the exact seeded 76k sampler and citation filtering ahead of the late vocabulary comparison. From 42k to 76k, ordinary IDs never targeted fall 105 → 77 (32K) and 647 → 484 (64K). The added 32,768 IDs in the 64K vocabulary have a median 186 targets each; 6,816 still get fewer than 100. Counted exposure is not evidence of learning, and the remaining late model runs have not finished.
 
 ## Research notes and hypotheses
 
