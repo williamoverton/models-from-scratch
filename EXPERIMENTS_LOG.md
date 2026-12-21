@@ -891,6 +891,20 @@ Audit: all 228 multi-tool validation prompts use names never offered by the samp
 
 At 1,500 adaptation updates, the 42k `read-base` chose the **last tool for all 384 prompts**. Correct shift in 43/96 literal and 47/96 paraphrased pairs, both choices right in 0. Multi-tool: 64/228 names, 16/228 argument strings after supplying the name, 3/228 complete calls. Weather: 10/48 calls with grounded answers. Corrected destinations 1/12 vs remembering 11/12. It can copy well before it can select. Don't mistake 50% forced choice for understanding. Verified digit encoding and argument order/stop/error cases at both vocabularies, 24 distinct stations per split, resumed CUDA evaluation, finite logits and full permutation grids. No confirmation predictions made.
 
+### 21 December 01:46 UTC · More thinking after compression
+
+`hierarchy-refine` used 1,975 s for 12k, vs 1,510 routed and 1,165 fixed. Validation 3.98189, 3.99461 and 3.99005 respectively. At about 20 active minutes, 4.29306, 4.13274 and 3.97505. The extra looping **did** improve long suffix prediction at equal tokens vs routed (−0.01412 [−0.02468, −0.00346]), but reliance on real long prefixes fell (−0.00998 [−0.01896, −0.00124]). No clear near suffix gain. Compression 3.85× then 3.92× without single-anchor collapse, yet one math passage went 133 tokens without another phrase. Removing concept updates still costs only 0.00107, vs 0.435 at the phrase level.
+
+Both distractor placements correct 43.26% vs 32.13% routed; static tracking 36.68% vs 29.34%, but **changed** boxes 10.47% vs 15.64%. 5/32 numeric swaps. Repeated 4-grams 1.10% in prose, 15.05% in lists. The camping continuation included “An outdoor sauce” and “Battery butter.” More layers helped some tests; they did not make the model a more reliable tracker of changing information. Don't extend this variant over the faster fixed hierarchy.
+
+### 21 December · Decision criteria before the extended assistant tests
+
+[Zeng et al.](https://arxiv.org/html/2504.12491v2) found perplexity a poor predictor of adapted performance among 50 similarly sized 1B models. [Han et al.](https://arxiv.org/html/2602.11137v2) showed pretraining regularization can reverse the ranking after fine-tuning. Different regimes; no change to the common training recipe here. Measure actual transfer.
+
+Compare matched 1,500 and 6,000 successful adaptation updates (9,000 and 36,000 draws), including earlier flat snapshots near the active training time of the 76k hierarchies. Look for generalization across unseen tool schemas, correct weather calls **and** answers, use of corrected chat state and restraint on ordinary questions. Separate unseen names, supplied names, counterfactual results, literal requests and paraphrases. Measure general-text loss again after adaptation. For paired uncertainty group multi-tool cases by schema, weather by station and chat by destination. These intervals capture example variation, not training-seed variation.
+
+Require two working looping models below 60M, with strong language prediction on real text, useful context, tolerable repetition and credible assistant learning. Check results per token and per hour, as well as late gains. A win on easy copies alone is not enough. Prefer quality and learning rate over decode speed. Give the second run to a credible alternative, not a duplicate marginal tweak. Freeze choices before evaluating confirmation splits.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
