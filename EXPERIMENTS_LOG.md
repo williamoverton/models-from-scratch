@@ -1207,6 +1207,26 @@ At 42k, adding the standard copy head raised ending scores 931 → 1,188. On the
 
 Checks: verified CSV identities, answer boundaries with both tokenizers, the move assignments and all 300 counterfactuals. The 32K tokenizer splits “ drawer”; the 64K one doesn't. Checked 96 margins against unpadded independent FP32 reductions on the 2080 (maximum difference 0.0168 nats, no changed choices, 72/72 greedy checks agree). Wrong base for an assistant and overwrite attempts rejected. Paused and resumed the active copy-head trial at update 13,938.
 
+### 21 December 13:02 UTC · “Actually change it” vs “I considered it”
+
+**This is a post-training study, not a test of an untrained assistant.** Start from the same standard copy-head model after 42k pretraining and 6k assistant updates, using the spaced argument format. Its 18/48 complete weather interactions made it a useful starting point. `corrections.py` makes two further in-memory copies. Give both 8,192 requests in 512 steps, supervising **only** the argument and execution marker. No tool runs. Both orders of the same station pair, same readings, catalogs, station answer counts, order and 27,986 supervised tokens. One lesson always accepts the proposed change. In the other, half the requests reject it. Sentences and input lengths necessarily differ (633,228 vs 636,310 tokens).
+
+A group succeeds only if the assistant writes the exact station argument and stop **for both decisions in both mention orders**, given the correct tool name. The two-proposal test requires all eight combinations. Unseen stations throughout. These 24 groups reuse locations and sentence templates.
+
+| Complete groups /24 | Before | Changes only | Accept and reject |
+|---|---:|---:|---:|
+| Familiar wording | 0 | 0 | 24 |
+| New wording | 10 | 0 | 18 |
+| “Please change it to …” vs “Please do not change it to …” | 0 | 0 | 0 |
+| Mention alternative before original | 0 | 0 | 0 |
+| Accept or reject twice | 0 | 0 | 0 |
+
+The change-only lesson taught “copy the last station”: 48/48 changes and 0/48 rejections with new wording. The balanced lesson got 42 changes and 48 rejections right, but on the negation pair it always kept the original. If a change was accepted and the next one rejected it never gave the correct middle station. Requiring the right tool name as well reduced the balanced lesson's new-wording result from 18 to **8** complete groups, up from 4 before.
+
+**Don't ship this as a standalone finishing lesson.** On the usual validation questions both retained 18/48 complete weather interactions. Balanced left chat content at 26/48 but exact replies fell 17 → 12, and multi-tool bits/byte worsened 0.427 → 0.464 (paired change +0.037 [0.023, 0.052] across 12 schemas). Include decisions that go both ways, negated requests and corrections in a broader mix, then check unseen phrasing and action sequences. A tool should never be dispatched simply because a proposed value appeared last.
+
+Checked all train and evaluation labels, station separation, argument masks, hashes, identical initial scores, positive-step and overwrite guards. Training took 50.7 and 51.4 seconds on the 2080. The isolated lesson weights were discarded. The base trial resumed from update 17,759.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

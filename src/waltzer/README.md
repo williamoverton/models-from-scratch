@@ -631,6 +631,32 @@ The paired and swapped questions are local controls, not paper scores.
 Compare common, invented and unlikely objects separately. A high score
 on one ending per story can reflect recency rather than object tracking.
 
+### Should a proposed station change take effect?
+
+Compare two **in-memory** copies of the 42k `read-copy` model after 6,000
+assistant updates on the `spaced` argument format. The commands expect
+`assistant-spaced-32k` and `adapt-spaced-read-copy-42000` under the lab
+directory. No external tool is called.
+
+```sh
+uv run --locked python scripts/waltzer_assistant/corrections.py changes --steps 512
+uv run --locked python scripts/waltzer_assistant/corrections.py balanced --steps 512
+```
+
+Both see the same station pairs, readings and catalogs in both mention
+orders and predict the same number of each argument. `changes` teaches
+only confirmed corrections. `balanced` rejects half the suggestions.
+Only argument tokens and the execution marker receive loss. The two
+exercises use different words, not contradictory labels on identical text.
+
+Read `corrections-<condition>-512/report.json` for before/after margins
+on unseen places, negations, reversed roles and two successive proposals.
+`margin` compares the correct argument against the best alternative given
+the reference tool. `argument` requires that exact argument and stop,
+and `call` requires the whole call including the tool name. Check both
+decisions for each mention order. Compare `validation-512.json` with the
+original assistant's `validation-6000.json` for losses on ordinary usage.
+
 ### Does choosing between descriptions help with real tool calls?
 
 `intent.py` takes single-call examples from the assistant experiment's
