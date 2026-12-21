@@ -592,6 +592,45 @@ Both include exactly the plain and varied 512-update datasets above.
 `mixed` shuffles all rows together. Compare at the **end**: halfway through,
 only the staged run has seen all the plain examples.
 
+### Does it know where an object ended up?
+
+Use the [Drożdż and Heilbron narrative study](https://aclanthology.org/2026.emnlp-main.2231/)
+as a diagnostic, not as training data. The commands below fetch the authors'
+public Pythia prompts and MIT license at a pinned revision, not model weights
+or executable code. `locations.py` checks each CSV against its SHA256.
+
+```sh
+lab=trained-models/waltzer-rd-20261218
+data="$lab/entity-tracking-emnlp"
+src=https://raw.githubusercontent.com/karolinadrozdz/entity_tracking_EMNLP/8bd6c7832e6a3caa87727f6c5cae92493593d037
+mkdir -p "$data"
+curl -fL "$src/LICENSE" -o "$data/LICENSE"
+tables="$src/model_results/results_pythia/results_pythia"
+curl -fL "${tables}_standard/pythia-70m_implicit.csv" -o "$data/standard.csv"
+curl -fL "${tables}_pseudo/pythia-70m_pseudo_implicit.csv" -o "$data/pseudo.csv"
+curl -fL "${tables}_improbal/pythia-70m_improbable_implicit.csv" -o "$data/improbable.csv"
+snapshot="$lab/read-base-s42-b3/snapshot-76000.pt"
+uv run --locked python scripts/waltzer_assistant/locations.py "$snapshot"
+```
+
+Append `--adapted "$lab/adapt-read-base-76000"` to score its latest assistant
+copy on the same plain stories. No chat wrapper or generation is involved.
+Read `locations-<step>.json` beside the weights:
+
+- `ending_margin` compares both full continuations. They change **two**
+  locations. `location_margin` isolates just the location the object was
+  picked up from. Positive values favour the correct choice.
+- `pair` asks about the first and second objects in the **same** story.
+  Require both margins positive. `hit` additionally tests whether greedy
+  decoding would give every subword of the correct location.
+- `swapped_moves` reverses which object goes to which destination in the
+  100 two-object stories per file. The introduction, location order and
+  questions stay fixed. Require all four answers across both versions.
+
+The paired and swapped questions are local controls, not paper scores.
+Compare common, invented and unlikely objects separately. A high score
+on one ending per story can reflect recency rather than object tracking.
+
 ### Does choosing between descriptions help with real tool calls?
 
 `intent.py` takes single-call examples from the assistant experiment's

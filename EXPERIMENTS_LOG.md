@@ -1181,6 +1181,32 @@ Removing the four-token path at evaluation cost 0.807 nats/token, compared with 
 
 On actual changes, standard got 24.3% when choosing one object and 16.2% for lists. Uniform guessing is 20%. Even choosing the list whose least recently mentioned item occurs latest in the story gets 35.3% with ties split. **Getting the most box questions right among these models is not evidence of reliably following the moves.**
 
+### 21 December 12:54 UTC · Following an object through a story
+
+**What the recent papers actually show.**
+
+- [Kim & Schuster](https://aclanthology.org/2023.acl-long.213/) separate boxes that are operated on from ones that aren't. It's easy to look competent on tasks where the answer is often unchanged or empty. We already exclude choices with “nothing”; now also distinguish net changes above.
+- [Vaira et al., Tables 3–5](https://aclanthology.org/2026.babylm-main.33.pdf) compared Britannica and BabyLM. Closest to us: 58M, no distillation. At 10M source words the encyclopaedia's advantage was +2.97 or **−6.49** points depending on seed. At 37M it was +5.49 and +12.23. For one seed Britannica actually dropped from 26.11 to 22.22 as the budget increased. Different document continuity, style, tokenizers and token exposure; **not evidence that storing trivia teaches reasoning**.
+- [Drożdż & Heilbron](https://aclanthology.org/2026.emnlp-main.2231/) asked where an object ended up. Preferring a plausible continuation and producing the location on request are different abilities. An instruction-tuning gain in the latter needn't reflect a better internal model of a story. Their “implicit” task is a choice of endings, not direct access to internal knowledge.
+- [Tang et al.](https://proceedings.mlr.press/v306/tang26ah.html) found evidence for retrieving relevant events when the question arrives, not simulating every state in order. [Oh & Demberg](https://aclanthology.org/2026.emnlp-main.1238/) found a swap can redirect *which original object* gets read. Their causal interventions were on much larger models. A fixed number of passes over a sequence in Waltzer isn't the same as an update for each event. [StateBench](https://arxiv.org/abs/2611.03094) distinguishes writing a new value from applying an operation to the old value. For tools, handling “actually, use York instead” is useful even if swaps remain hard.
+
+**Check the controls before celebrating an accuracy.** Cached the [public implicit prompts](https://github.com/karolinadrozdz/entity_tracking_EMNLP/tree/8bd6c7832e6a3caa87727f6c5cae92493593d037/model_results/results_pythia) with MIT license, not weights or human data. In the standard 550 Pythia-70M examples the released results have 294 wins and 80 ties counted as misses. The two endings differ in **both** where an object was picked up and where it goes next. Picking the most recently mentioned candidate source, ignoring the queried object, gets 400/550. This is a shortcut in these stimuli, not a claim about how any published model works. Don't rank Waltzer against their rounded scores.
+
+For each of common, invented and improbable objects, `locations.py` scores all 550 endings and isolates just the first location word. In 450 stories, also hold the story fixed, ask separately about the first two objects and require different correct choices. In the 100 two-object stories, keep the setup and destination order fixed but **swap the objects named in the moves**. Now require the same model to get all four choices right. These are new development diagnostics.
+
+| Base at 76k | Full ending /1,650 | Location only /1,650 | Both locations mentioned /1,171 | Both objects right /1,350 | Both objects before and after swap /300 |
+|---|---:|---:|---:|---:|---:|
+| Original | 974 | 994 | 552 | 63 | 0 |
+| Standard + attention residuals | 1,002 | 1,013 | 580 | 69 | 0 |
+| Hierarchical control | 978 | 981 | 550 | 126 | 0 |
+| Hierarchical + phrase-loop attention residuals | 942 | 934 | 535 | 84 | 0 |
+
+Standard's 61.4% single-location score becomes **49.5%** when both locations actually appear and **34.4%** when the correct one is less recent. It preferred the same location for both objects in 1,256/1,350 stories. There is a tiny effect underneath this bias: average correct-minus-wrong margin across the four controlled prompts is positive in 231/300 stories, but only +0.0185 nats on average against a median absolute individual preference of 1.512. The hierarchical control has a larger shift (+0.0760), still insufficient to consistently change the answer. These are paired diagnostics, not an available decoding trick for one real user question.
+
+At 42k, adding the standard copy head raised ending scores 931 → 1,188. On the location-only task it chose correctly every time the alternative was absent from the story (479/479 vs 384/479) but solved only one of 300 complete swap cases. Ordinary 6k assistant training took complete cases back to zero. The score for both objects also fell from 80 to 48. Don't mistake a copy preference for tracking state.
+
+Checks: verified CSV identities, answer boundaries with both tokenizers, the move assignments and all 300 counterfactuals. The 32K tokenizer splits “ drawer”; the 64K one doesn't. Checked 96 margins against unpadded independent FP32 reductions on the 2080 (maximum difference 0.0168 nats, no changed choices, 72/72 greedy checks agree). Wrong base for an assistant and overwrite attempts rejected. Paused and resumed the active copy-head trial at update 13,938.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
