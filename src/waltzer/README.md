@@ -301,6 +301,16 @@ six repeated blocks from the 50-position concept stream to the 200-position
 phrase stream after adding the concept message. The phrase loop reweights
 residuals after its second and fourth blocks.
 
+`hierarchy-routed` uses the same blocks and 32K tokenizer, but learns
+phrase and concept boundaries from the cosine distance between successive
+projected states. Like [H-Net](https://arxiv.org/abs/2507.07955), it
+selects contextual states and smooths each returned message according to
+boundary confidence. A training penalty targets one boundary per four inputs
+at each level. A one-position cooldown limits each level to half its input
+length. CUDA graphs process padded buffers, so fewer boundaries do not
+automatically mean fewer operations. Future targets follow the original
+token positions of the learned boundaries.
+
 `factor-32k` and `factor-64k` keep the `read-conv` core at width 512
 and use one 256-wide token table for input and output. Separate linear
 layers expand the inputs and narrow the output states. `factor-64k`

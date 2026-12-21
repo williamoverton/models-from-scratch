@@ -808,6 +808,20 @@ Started the two-local `read-base` reference at seed 42, 320,000 schedule steps (
 
 Audited all 18 extended research snapshots: 42k validation and score steps match, tokenizer hashes match their reports, optimizer states present and strict model loading on meta succeeds. Parameter range 45,554,877–54,724,782. Proceed with the three local-attention counts, two hierarchies, 64K and the two faster flat controls at 76k. Keep confirmation data closed.
 
+### 21 December 00:36 UTC · Learn both compression boundaries
+
+Started `hierarchy-routed` (54,331,354 parameters) at seed 42 for 12k updates. Compare with `hierarchy-phrase-read`. Same tokenization, two passes at both coarse scales, phrase residual reads and contrastive objectives. [H-Net §2.2](https://arxiv.org/html/2507.07955#S2.SS2) learns where to select contextual vectors, not how to average a fixed window. Here two independent 64-wide query/key projections score adjacent states at each scale. Keep the first position, then accept cosine distance scores ≥0.5 on the paper's [0,1] scale, with one input of cooldown. Each selected vector updates a confidence-weighted causal moving average. Straight-through confidence supplies gradients even at skipped positions. Add 0.03 times each fourfold ratio loss. Future labels start at the actual underlying token.
+
+Unlike the paper we still have BPE, and the cooldown bounds graph storage without dropping the tail. The maximum buffers are 400/200 rather than 200/50. The GPU processes padding, so measure actual time. Report both compression ratios and fractions collapsing to one anchor on paired validation passages. The earlier `read-conv` trial resumes after this screen.
+
+CUDA checks passed: scan vs serial interpolation for lengths 1–800, ragged packing, cooldown, fixed/routed auxiliary alignment, EOD and padding, gradients and 3×800 graph replay (2,291 MiB allocated peak). Changing future tokens left prefixes unchanged. Cached graph logits vs full forward differed by at most 0.00293 for both routed and fixed phrase models at four prompt lengths through position 799. All 44 configurations round-tripped.
+
+### 21 December · Why some vocabulary IDs receive no targets
+
+Reconstructed the exact 42k schedule including ignored labels. Of 32,756 ordinary 32K IDs, 105 had zero targets: 13 impossible UTF-8 bytes, 27 other bytes, 37 intermediate and 28 terminal merges. Of 65,524 ordinary 64K IDs, 647 had zero: 13 impossible bytes, 23 other bytes, 257 intermediate and 354 terminal merges. Eleven reserved control IDs per vocabulary are separate. An intermediate merge can be absorbed into a longer one; terminal zeros need another explanation. We measured targets, not whether a row ever supplied an input or received a softmax gradient.
+
+The original tokenizer used 8,000 stratified 4,096-ID excerpts from the old 8K packs. More representative samples may improve merge ranking, but cannot guarantee more exposures to rare pieces. Compare on the same held-out text before changing tokenization or packs.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

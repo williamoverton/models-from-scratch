@@ -19,19 +19,26 @@ class FutureTargets(nn.Module):
         self.concept = nn.Sequential(nn.LayerNorm(dim), nn.Linear(dim, dim, bias=False))
 
     def forward(self, phrases: torch.Tensor, concepts: torch.Tensor, targets: torch.Tensor,
-                token_weight: torch.Tensor, eod: int) -> torch.Tensor:
-        phrase = self._loss(self.phrase, phrases, targets, token_weight, eod, stride=4)
-        concept = self._loss(self.concept, concepts, targets, token_weight, eod, stride=16)
+                token_weight: torch.Tensor, eod: int, phrase_positions=None, concept_positions=None) -> torch.Tensor:
+        phrase = self._loss(self.phrase, phrases, targets, token_weight, eod, 4, phrase_positions)
+        concept = self._loss(self.concept, concepts, targets, token_weight, eod, 16, concept_positions)
         return 0.1 * (phrase + concept)
 
     def _loss(self, head: nn.Module, states: torch.Tensor, targets: torch.Tensor,
-              token_weight: torch.Tensor, eod: int, stride: int) -> torch.Tensor:
+              token_weight: torch.Tensor, eod: int, stride: int, positions: torch.Tensor | None) -> torch.Tensor:
         width = 4 * stride
         if targets.size(1) < width:
             # Keep both heads connected to autograd even for short contexts.
             return head(states[:, :0]).float().sum()
 
-        windows = targets.unfold(1, width, stride)
+        if positions is None:
+            windows = targets.unfold(1, width, stride)
+        else:
+            # Ignore padded anchors and partial windows just as for the fixed stride.
+            last = targets.size(1) - width
+            starts = positions.clamp(0, last)
+            windows = targets.unfold(1, width, 1).gather(1, starts.unsqueeze(-1).expand(-1, -1, width))
+            windows.masked_fill_(((positions < 0) | (positions > last)).unsqueeze(-1), IGNORE_TARGET)
         keep = (windows == eod).cumsum(-1) == 0
         keep &= windows != IGNORE_TARGET
         ids = windows.masked_fill(~keep, 0).long()
