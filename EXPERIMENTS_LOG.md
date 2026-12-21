@@ -1010,6 +1010,24 @@ With `measure_3/4` and a literal held-out request, average absolute preference f
 
 Replayed the exact seeded 76k sampler and citation filtering ahead of the late vocabulary comparison. From 42k to 76k, ordinary IDs never targeted fall 105 → 77 (32K) and 647 → 484 (64K). The added 32,768 IDs in the 64K vocabulary have a median 186 targets each; 6,816 still get fewer than 100. Counted exposure is not evidence of learning, and the remaining late model runs have not finished.
 
+### 21 December 07:25 UTC · Can Waltzer finish a story when copying is not enough?
+
+[Paperno et al. (ACL 2016)](https://aclanthology.org/P16-1144/) selected stories where human readers could guess the last word with the story but not with the last sentence alone. Used the authors' [original lowercase text](https://zenodo.org/records/2630551), CC BY 4.0. All 4,869 development passages, including two duplicate lines. Reserve the 5,153 test passages from different novels for **after** selection. We have not established that this public material is absent from all pretraining sources.
+
+Measure the log loss of the word including its leading space. A greedy hit requires all its BPE pieces in order, not a following boundary. Compare the intact story with (a) only the final 12 whitespace fields before the target, and (b) shuffling earlier fields, retaining the first and last 12. Shuffling preserves the token multiset here, but also makes text unnatural. Not an official score or a test of narrative generation. Paired intervals group repeated answers, not novels (no novel IDs in this file).
+
+| Base / step | Full hits /4,869 | Local | Shuffled | Previous two-word phrase /1,304 | Word only /2,739 | New word /826 |
+|---|---:|---:|---:|---:|---:|---:|
+| Reader 42k | 459 | 17 | 25 | 413 | 44 | 2 |
+| Pointer 42k | 780 | 22 | 51 | 655 | 123 | 2 |
+| Conv reader 76k | 572 | 17 | 40 | 488 | 79 | 5 |
+
+A deliberately simple control: find the longest suffix of the prompt that appeared earlier, break ties by recency and take the following word. No match counts as wrong. **704/4,869** with no model. Of the pointer's 780 hits, 465 overlap this lookup and 315 do not. It improves hit rate by 6.59 points [5.68, 7.51] over the matched reader, but on words absent from the story it increases loss by 0.133 nats [0.042, 0.228]. Use these splits, not the headline number, when judging the longer runs. An unseen word here can still share subword pieces with the prefix.
+
+`read-conv` 42k → 76k: validation 3.38041 → 3.19832, suffix −0.17323 across all eight sources, near suffix −0.19051. Near prefix benefit grew by 0.01174 [0.00509, 0.01820], but no clear improvement at 256 tokens. Changed boxes 12.88%, fact pairs 9 → 6 of 32. Prose repeats fell 4.43 → 0.32%, yet Anna still picked up the piano instead of the violin. Better writing statistics do not imply better tracking.
+
+Verified the archive hash, all development conditions and BPE boundaries in both vocabularies, oversized-input rejection and no overwrites. On CUDA, independent unpadded gold-prefix replay agreed on all 144 greedy outcomes across the reader, pointer, phrase reader and 64K models; max word loss difference 0.011 nats in mixed precision. Training resumed from the local-attention cursor. [Reproduction instructions](src/waltzer/README.md#compare-architectures).
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

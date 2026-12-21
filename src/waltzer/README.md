@@ -367,6 +367,29 @@ saved arrays marks whether the next ID appeared earlier with the true
 prefix (1), with the most distant swap (2), both (3) or neither (0).
 `--final` uses a separate set of passages.
 
+For human-selected story endings, use [Paperno et al.'s LAMBADA
+dataset](https://aclanthology.org/P16-1144/) ([archive](https://zenodo.org/records/2630551),
+CC BY 4.0). Use the original lowercase development and test files, not
+the detokenized version. The scorer verifies the files before use.
+
+```sh
+lab=trained-models/waltzer-rd-20261218
+mkdir -p "$lab/lambada"
+curl -fL 'https://zenodo.org/records/2630551/files/lambada-dataset.tar.gz?download=1' |
+  tar -xz -C "$lab/lambada" lambada_development_plain_text.txt lambada_test_plain_text.txt
+uv run --locked python -m pretraining.narrative "$lab/read-conv-s42-b3/snapshot-76000.pt"
+```
+
+The three score columns use the full story, just the last 12 whitespace
+fields before the answer, and the full story with earlier fields shuffled
+except the opening field. The shuffled control retains the answer if it
+appears earlier. `bucket` distinguishes absent (0), earlier only (1), and
+recent (2) target words. `nll` sums loss over the final word, not the
+whole story. `hit` requires every target token to be the greedy choice
+through the known target length; it does not check the next word boundary.
+This is a diagnostic, not an official LAMBADA score. Reserve `--final` for
+the chosen snapshots: the test passages come from different novels.
+
 `memory` maintains eight 64-channel traces per pass. Each token chooses what
 to write, how long to retain it, and how to mix the traces back into the
 residual stream. `read-conv-memory` inserts the same slots immediately
