@@ -962,6 +962,29 @@ For both variants, adapt the same 42k flat pair, same update endpoints and sampl
 
 The 2080 ran out of memory during pointer adaptation between 5,900 and 6,000. The batch at 5,905 had 642 padded positions × 6 and 901 supervised labels. Above 3,072 padded positions, now accumulate smaller row groups normalized by the **whole** batch's supervised count, then take one optimizer step. No truncated turns or dropped draws. CUDA split vs unsplit gradient cosine 0.999998 on unequal label counts; worst-length, most-label and joint-heavy batches on both pointer encodings and factorized 64K passed, at most 4,231 MiB allocated by PyTorch. Resumed from the 5,500 cursor, not a fresh seed. Earlier updates used unsplit batches; FP16 rounding can differ.
 
+### 21 December 04:52 UTC · First matched transfers at 42k pretraining
+
+| Flat model / SFT updates | Name / given-name args / full call of 228 | Distractor QA false calls /32 | Weather full calls /24 requests | Call + grounded reply /48 results | Recall / correction (each /12) | Unwanted chat calls /48 |
+|---|---:|---:|---:|---:|---:|---:|
+| Reader 1,500 | 64 / 16 / 3 | 11 | 9 | 10 | 11 / 1 | 7 |
+| Reader 6,000 | 63 / 17 / 9 | 2 | 4 | 4 | 5 / 1 | 1 |
+| Pointer 1,500 | 48 / 10 / 4 | 8 | 0 | 0 | 11 / 5 | 16 |
+| Pointer 6,000 | 50 / 14 / 4 | 1 | 4 | 8 | 10 / 4 | 5 |
+
+The pointer predicted unseen tool text better (0.480 vs 0.523 bits/byte at 6k), but completed **fewer** real multi-tool calls (−2.19 percentage points [−4.33, −0.44] across 12 schemas). Some informal replies contained the destination without answering the question, e.g. “You're next to Moss Basin.” Both missed the blind routing test. The reader preferred `read_2` in every placement; the pointer usually picked the last listed tool. No model got both requests right across all reorders at any station. Base-language suffix loss after adaptation rose by 0.126 reader and 0.109 pointer. Verified 36,000 matched draws, base and data identities on both saved runs.
+
+Now change **only the question** at the 6k endpoints. Correct station, measurement and unit in 48 supplied-result replies:
+
+| Wording | Reader | Pointer |
+|---|---:|---:|
+| “Alder Basin: current visibility, please.” | 0 | 0 |
+| Same, with a space before “Alder” | 10 | 17 |
+| “At Alder Basin: current visibility, please.” | 46 | 48 |
+| “Can you look up the visibility at Alder Basin?” | 48 | 48 |
+| Same, with “for” instead of “at” | 46 | 48 |
+
+The unchanged questions reproduced every original decision. Even the station-first condition contained the correct station in the supplied tool call. A leading space helped, but matching how the model saw a place **used** helped more. Across all five wordings the pointer did win more complete weather interactions (+9.2 points [2.5, 16.7], paired by station), but no station had a correct call across all five for either model. This looks like fragile copying, not proof of understanding. Don’t promote based on a favorite template or lowest loss.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
