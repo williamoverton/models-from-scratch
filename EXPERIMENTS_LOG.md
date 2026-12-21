@@ -1393,6 +1393,25 @@ Before the late 64K snapshot, intersected the replayed **pretraining target** co
 
 For the 42k → 76k comparison, keep these four suffix groups fixed: no added merge (155); all added merges already seen ≥100 times at 42k (197); at least one below 100 at 42k but all now ≥100 (123); at least one still below 100 at 76k (37). Initial 64K minus full-width 32K gaps were +0.0265, +0.0271, +0.0220 and +0.0482 bits/byte. Compare *change in the paired gaps*. The 100 cut is descriptive, not a threshold for learning. The score covers whole passages, including other tokens. The context may include added merges even when the suffix doesn't. Changing vocabulary and projection width together also precludes isolating a vocabulary effect.
 
+### 21 December 16:34 UTC · Are we simply short of compute?
+
+Separate **longer training**, **more passes per token** and **more parameters**. They're different interventions. This is a same-seed comparison of 100.8M → 182.4M nominal targets in the six attention-residual runs with both sets of results so far. More data and the later stage of the learning-rate decay come together. Single training seed, several comparisons, no independent replication.
+
+| Architecture | Suffix loss change ↓ | Net changes correct /805 | Of those, misleading recent mention /482 |
+|---|---:|---:|---:|
+| Standard, two local layers | −0.1724 | 97 → 158 | 40 → 69 |
+| One local layer | −0.1783 | 118 → 109 | 56 → 40 |
+| No dedicated local layer | −0.1733 | 99 → 100 | 46 → 40 |
+| Hierarchy with phrase residuals | −0.1668 | 109 → 99 | 54 → 41 |
+| Same + copy | −0.1428 | 103 → 87 | 44 → 40 |
+| Contrastive hierarchy | −0.1674 | 121 → 118 | 52 → 47 |
+
+All six became better text predictors. **Only standard showed a clear increase on changed boxes**, +7.6 points [4.8, 10.5] resampling scenes. It's not solely an increased bias for recently mentioned objects. Rank an option by the *earliest* last mention among the objects it lists. Where the correct option loses to that shortcut, standard rose by 6.0 points [2.8, 9.3]. Still only 14.3% on those items. The full 158/805 barely approaches uniform guessing (20%), and the simple recency rule gets 35.3% including shared credit for ties. Standard also fell 12 → 6/32 on the smaller swapped names-and-numbers probe. Don't infer general reasoning, or extrapolate a straight line.
+
+[Haller et al., BabyLM 2026, §§5.2–5.4](https://aclanthology.org/2026.babylm-main.57.pdf) found more recurrent cycles helped **a model trained directly on permutations**. Five → eight fast cycles at inference raised exact 128-step sequence accuracy from 0.34 to 0.75, but adding cycles didn't help their grammar benchmark. Their mixer and supervision differ from ours. They also found the “nothing” option leaked the answer on 28.5% of an official tracking set. Our split already excluded that option; verified all 1,090 development questions have five separately scored, equally tokenized options (3, 6 or 9 tokens) in **both** vocabularies.
+
+[Hoffmann et al.](https://arxiv.org/abs/2203.15556) studied dense models starting at 70M parameters. A token/parameter rule from that work is not a proven optimum for a shared loop. At 182M positions we're around 3.4 nominal targets per parameter. A future check at 250M, 500M and 1B with matched assistant adaptation would discriminate continued improvement from language-only improvement without changing model size. That's a proposal, not authorization to start a cloud run.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
