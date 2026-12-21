@@ -4,6 +4,17 @@
 
 **Window:** 18 December 2026 22:47 to 22 December 2026 12:25 UTC (revised cutoff). Local data and checkpoints stay out of Git. Matched runs use the existing eight-source 32K packs; 64K has separate packs and matched-text evaluation. No external training or judging service.
 
+## Find an experiment
+
+The notebook is chronological. To follow one question across several days:
+
+- **What changed in the loop?** [Pass conditioning](#19-december-0329-utc--keep-the-existing-gates-drop-extra-conditioning), [working memory](#20-december-1226-utc--working-memory-at-1008m-targets), [two versus three passes](#20-december-1955-utc--neither-removing-convolution-nor-adding-a-third-reader-pass-pays-off), [attention residuals](#20-december-1504-utc--default-to-attention-residuals-in-new-experiments) and [MTP](#20-december-2122-utc--verified-mtp-speed-at-1008m).
+- **Where should the parameters go?** [Narrow centres](#19-december-0433-utc--more-small-layers-helped-context-not-yet-coherent-output), [wider edges](#20-december-0942-utc--wider-edges-at-1008m), [parallel branches](#19-december-2203-utc--close-the-parallel-comparison) and [convolution versus local attention](#21-december-1049-utc--the-original-and-all-three-local-attention-counts-at-76k).
+- **Does compression buy better thinking?** [Four-token versus sixteen-token states](#20-december-1058-utc--the-hierarchy-uses-phrases-much-more-than-concepts), [same time versus same data](#21-december-1148-utc--the-hierarchy-is-still-ahead-by-time-not-by-exposure) and [the fresh equal-hour comparison](#21-december-1227-utc--pre-register-an-equal-hour-comparison).
+- **How much text fits?** [Training a tokenizer on more text](#21-december-0046-utc--eight-times-the-tokenizer-sample), [the larger vocabulary after more training](#21-december-1746-utc--did-the-larger-vocabulary-just-need-more-exposure), [4K context on the 2080](#21-december-1921-utc--can-we-actually-use-4k-on-this-rtx-2080) and [browser download sizes](#21-december-1738-utc--what-would-a-browser-download-weigh).
+- **Does the model track what happened?** [Story endings](#21-december-0725-utc--can-waltzer-finish-a-story-when-copying-is-not-enough), [moving objects](#21-december-1056-utc--a-model-can-retrieve-the-object-yet-ignore-the-trade), [changing plans](#21-december-1302-utc--actually-change-it-vs-i-considered-it) and [copying inside the hierarchy](#21-december-1448-utc--the-copy-enabled-hierarchy-at-1824m-targets).
+- **Can it learn to be an assistant?** [What we measure](#21-december--decision-criteria-before-the-extended-assistant-tests), [choosing versus spelling a tool name](#21-december-1321-utc--is-the-assistant-choosing-badly-or-just-misspelling-the-name), [problem-solving data](#21-december-1549-utc--more-qa-and-maths-improved-those-sources-not-tool-use) and [why tool order matters](#21-december-1710-utc--the-first-description-can-pull-the-pointer-towards-the-second-name).
+
 ## Starting point · 18 December
 
 At `39a5cf9b9a`, the original run had reached step 76,000 (182.4M nominal targets, validation loss 3.20707, 29 skipped FP16 attempts, no service restarts). I copied both the full optimizer checkpoint and best weights to `trained-models/waltzer-rd-20261218/baseline/start-{latest,best}.pt`. Both describe step 76,000. The original run remains separate from the trials.
@@ -1564,6 +1575,12 @@ Instead, keep one complete causal forward to the hidden states. Score 512 positi
 At 4K the model distinguishes the real history from a splice, but it is worse than if we simply **removed** the extra context. The 1K improvement is concentrated in arXiv. Intervals resample passages within source, not training seeds. Don't ship a 4K claim on extrapolation alone.
 
 [Salhan et al., Table 6](https://aclanthology.org/2025.babylm-main.10.pdf) found OPT-125M entity tracking went from 26.15 to 40.23 at 1K → 4K with warmup, but 26.27 → 17.03 without. Batch tokens and LR also varied. [Liu](https://arxiv.org/abs/2611.04169) distinguishes long neutral filler from competing values; [Hu et al.](https://arxiv.org/abs/2611.40623) distinguish stable attention from actually selecting the evidence. Next long-context test should include wrong-but-plausible values, not just an isolated string in easy filler.
+
+### 21 December 19:36 UTC · Two training ideas from the nearest public models
+
+[Monad](https://huggingface.co/PleIAs/Monad) is a useful comparison: 56M, 64 layers, ~8K vocabulary. English instructions, questions about passages and other synthetic tasks from the start. The [paper](https://arxiv.org/abs/2609.37891) reports 180B tokens; the card rounds to 200B. **No multi-turn support.** On 500 seed entities the paper found 16.3% of extracted claims supported, 21.7% contradicted, the rest inconclusive. Using the authors' “uncertain” versus “confident” markers made no difference to this model's macro precision. The controlled web-versus-synthetic comparison was at **600M**, not 56M. The idea worth testing here is to vary questions, evidence and appropriate corrections or refusals around the same source, not to copy the total budget or the chain-of-thought format.
+
+[KLM's warm-up](https://huggingface.co/MinimaLabs/KLM-1.6) differs from our hierarchy. It temporarily averages consecutive embeddings and predicts the *unordered* contents of the next group, then returns to ordinary next-token training. No new inference layer. [Peng et al., Table 1](https://arxiv.org/pdf/2605.06546) report a 270M model reaching 3.142 rather than 3.212 loss in 34 B200-hours, using six-token groups for 30% of steps. It consumed 105B raw tokens instead of 42B. [Shao et al.](https://arxiv.org/abs/2407.12665) independently tested this at 370M and up. Neither establishes an advantage at 54M. If GPU hours constrain us more than raw text, test it as an isolated training schedule, measuring ordinary language and correction handling **after** recovery. Don't change the two controlled clocks mid-comparison.
 
 ## Research notes and hypotheses
 
