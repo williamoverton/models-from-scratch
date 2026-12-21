@@ -16,7 +16,8 @@ from model_tokenizer import Tokenizer
 import torch
 
 from assess import evaluate
-from routing import evaluate_catalogs, evaluate_routing
+from routing import evaluate_catalogs, evaluate_routing, relevance_cases
+from pretraining.knowledge import evaluate as score_choices
 from pretraining.trial import _notify, build_model, checkpoint_config
 from shared._checkpoint_io import atomic_save, lock_run
 from shared.precision import autocast
@@ -78,6 +79,7 @@ def assess(model, tokenizer, data, output, splits, name, step, stop):
     with torch.inference_mode():
         cases = [json.loads(line) for line in structured.read_text().splitlines()]
         result = evaluate(model.eval(), tokenizer, records, cases, generate=step > 0)
+        result['relevance'] = score_choices(model, tokenizer, relevance_cases(cases, name))
         if step > 0:
             result['routing'] = evaluate_routing(model, tokenizer, name)
             result['catalogs'] = evaluate_catalogs(model, tokenizer, cases)

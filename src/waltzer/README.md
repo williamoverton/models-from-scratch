@@ -510,6 +510,15 @@ parameter count, not alias. Require all four margins to be positive for
 a reliable switch. This neither chooses whether to call nor supplies any
 arguments. Compare with `name_exact` and `call_exact` from free decoding.
 
+`relevance` is also available at **step 0**, before assistant training.
+Score each description separately followed by a blank line and the same
+request. A positive margin means the request was more likely after the
+correct description than after any other. Pair `original` and `alternate`
+by `group` (the catalog index). `literal` and `paraphrase` pair two weather
+requests per station. This tests text matching without names, syntax or
+arguments. It costs a separate sequence per candidate and doesn't test
+whether to call a tool.
+
 For a development-only wording check, run `scripts/waltzer_assistant/rephrase.py`
 with the same three paths as `adapt.py`. This compares five wordings at
 each station while holding the catalog, requested reading and result fixed.

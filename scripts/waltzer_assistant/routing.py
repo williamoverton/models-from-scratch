@@ -117,6 +117,29 @@ def _requests(cases):
         yield index, requests
 
 
+def relevance_cases(cases, split):
+    """Rank descriptions by how well each predicts the same plain-text request."""
+    for index, requests in _requests(cases):
+        descriptions = [tool['description'] for tool in cases[index]['tools']]
+        for j, gold in requests:
+            question = cases[j]['messages'][0]['content']
+            # The continuation scorer expects the gold prefix first. No tool syntax.
+            ordered = [descriptions[gold], *descriptions[:gold], *descriptions[gold + 1:]]
+            choices = [(d + '\n\n', question) for d in ordered]
+            yield 'original' if j == index else 'alternate', j, index, choices
+
+    for place, readings in _stations(split):
+        for i, (name, reading, *_) in enumerate(readings):
+            questions = {
+                'literal': _QUESTIONS[split][0].format(reading=reading, place=place),
+                'paraphrase': _PARAPHRASES[split][name].format(place=place),
+            }
+            for style, question in questions.items():
+                yield style, name, place, [
+                    (f'Current {readings[j][1]} at a station.\n\n', question) for j in (i, 1 - i)
+                ]
+
+
 def _branches(tokenizer, tools, question, gold):
     """Only score positions where two legal names diverge along the gold path."""
     controls = tokenizer.control_token_ids

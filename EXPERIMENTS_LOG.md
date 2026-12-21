@@ -1268,6 +1268,30 @@ Against the same hierarchy with phrase-loop attention residuals, adding copying 
 
 Halving copying **only from generated tokens** cut hierarchy repetition from 0.86% to 0.16% in prose and 10.75% to 0.81% in lists. No short outputs and 24/24 full-strength replays matched. Yet one reptile list still contained goats and cats, and the camping list said to mix ingredients into pieces of glass. This addresses a symptom, not the underlying topic error. Retain the same sampler for all main comparisons.
 
+### 21 December 13:53 UTC · What can the base already match without assistant training?
+
+**Question:** Does it fail to relate a request to an action, or to turn that relationship into a call? Inspired by [Zhuang et al. on query likelihood](https://aclanthology.org/2023.findings-emnlp.590/), try each description on its own, a blank line, then the same user request. Sum log probabilities **only for the request**. Every candidate has the same target, so length normalization cannot change the ranking. No tool aliases, IDs, argument declarations, role markers or instructions. No catalog ordering effects. This costs one sequence per candidate and assumes some tool is suitable. It cannot decide when to abstain.
+
+| 42k pretraining | Correct description /228 | Both requests /105 | Both literal readings /24 | Both paraphrased /24 |
+|---|---:|---:|---:|---:|
+| Distinct lowercase words in common | 168 | 58 | 24 | 0 |
+| BM25 | 198 | 79 | 24 | 0 |
+| Standard + attention residuals | 168 | 56 | 23 | 12 |
+| Same after 6k assistant steps | 164 | 59 | 23 | 7 |
+| Standard + copy | 196 | 75 | 24 | 3 |
+| Same after 6k assistant steps | 183 | 63 | 24 | 1 |
+| Hierarchy + phrase-loop attention residuals | 176 | 54 | 24 | 6 |
+| Hierarchy + copy | 184 | 66 | 24 | 8 |
+| Factorized 64K | 163 | 51 | 24 | 10 |
+
+Use `[a-z]+` after lowercasing, no stop-word removal, strict ties fail. BM25 uses distinct query terms, k1=1.2, b=0.75, `log((N+1)/(df+0.5))` and the 12,178 unique training descriptions for document frequencies and mean length. The 24 weather pairs reuse only four question templates per style, e.g. “How damp is the air at {place}?” for humidity. Don't extrapolate these counts to arbitrary users.
+
+The adapted standard copy model matches **both** descriptions in 63 catalogs but emits the correct restricted name for both requests in **zero**, even before reversing the catalog. Example: validation requests 7 and 17 ask for percentage of target stock vs time until stock is exhausted. The correct descriptions led by 14.04 and 11.88 nats, yet both calls preferred the stockout tool, in both catalog orders. There is useful text-matching signal. It doesn't follow that the same computation occurs inside a single forward pass, nor that the model can bind an action to a name. Copying beats raw word overlap, not BM25 (−0.88 points [−4.8, +3.49] across 12 schemas). Its weak paraphrase result is a warning.
+
+**Implications for later training.** Keep the action, spelling and argument measures separate. [Pletenev](https://aap-inlg.github.io/pdfs/7_small-encoder-decoders-tool-calling.pdf) found encoder-decoder advantages at 270M, but 24% of decoder training prompts were truncated, and even the 270M encoder-decoder completed just 2% of the out-of-domain multi-turn dialogues. [Ok and Lee](https://aclanthology.org/2026.findings-acl.1921/) found options benefit from seeing the context first in causal multiple choice. Try presenting the request before the options during a matched **post-training** experiment. [Lee](https://arxiv.org/abs/2608.13959v2) shows the importance of separating format and abstention; [Chen’s attention study](https://arxiv.org/abs/2606.16364v2) warns that evidence of looking at the right tool isn't enough to establish selection. Neither tested a 54M Waltzer. No change to the main training recipe.
+
+`relevance` now appears in new assistant reports, including step 0. Checked 1,282 token boundaries in each vocabulary and all task labels. Seven 2080 evaluations, peak 1,772 MiB allocated. All 65 independent unpadded choices agreed (maximum margin discrepancy 0.0445 nats). The standard step-0 replay matched every previous field (it predated `arguments_given_name`). The 6k copy replay reproduced all discrete results, floating differences ≤0.000002. Training resumed at 45,603. No confirmation performance inspected.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
