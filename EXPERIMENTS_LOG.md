@@ -1499,6 +1499,28 @@ In the middle row, the difference with **only the last 12 words** was −0.080 [
 
 **Some positive signals.** 64K beat its matched core on ordinary property choices (54.2 vs 49.4%), both invented-name variants (44.0 vs 39.7%) and net-changed boxes (129 vs 100/805). Against the stronger standard two-local model, no clear advantage on either property test and **29 fewer** changed boxes [−6.4, −0.7 points]. The 64K model shifted its location preferences in the expected direction in 291/300 stories vs 231 for standard, but both solved 0/300 swaps and both picked the two correct locations in only 69/1,350 originals. Generated Anna picked up Ben's piano; the reptile list turned into equations. Keep the common assistant test before selection.
 
+### 21 December 18:00 UTC · Would a 4K window buy us long examples?
+
+Yes, sometimes. Sampled 1,024 groups of four adjacent training rows per source (32K, seed 4571, uniform without replacement among complete groups within shards). Checked that each join shares exactly its boundary token and took each row's first 1,024 IDs, in order. These are potential 4K inputs **before** the in-batch Wikipedia citation filter. We needn't retokenize or store a second copy of the corpus. The current loader rejects contexts longer than the stored width, so it would need to join rows **before** shuffling, respecting source and split.
+
+| No EOD marker in the interior | 1,024 | 2,048 | 4,096 |
+|---|---:|---:|---:|
+| arXiv | 95.6% | 91.3% | 82.5% |
+| YouTube | 82.2% | 69.5% | 50.5% |
+| Wikipedia | 65.2% | 45.1% | 25.5% |
+| FineWeb-Edu | 39.8% | 24.2% | 13.3% |
+| FineWeb | 30.5% | 16.8% | 8.9% |
+| Swallow Math | 17.4% | 8.8% | 5.3% |
+| Q&A | 8.1% | 2.6% | 0.8% |
+| PrimeIntellect Math | 4.0% | 0.2% | 0% |
+| Current update mix | 53.7% | 41.1% | 29.7% |
+
+At 4,096, **40.2%** of input positions have at least 1,024 earlier tokens in the same document and window. Only 8.6% have at least 3,072. Neither figure measures how often using those tokens is necessary.
+
+**Estimate, not a benchmark.** With RoPE, no extra weights. Five full-history FP16 K/V caches at width 512 cost 10 → 40 MiB per sequence from 1K → 4K. Seven global attention computations (two re-read first-pass caches) cost about 7 × 2 × 512 × (length + 1) forward FLOPs per token. Compare ~149M from 22 blocks of projections, SwiGLU and the 32K output, plus ~1.3M from local attention. This predicts ~14% more arithmetic at equal total tokens, not a speed or peak-memory guarantee. The activations and training logits scale with positions per batch. A single 4K row already has 71% more positions than 3 × 800.
+
+**Proposed, not adopted:** compare a late 4K phase with continued 1K training at equal GPU time. Use long coherent passages and tool histories, test corrections at distance and recheck short examples. More unrelated documents in the same window can be a distraction. [Position interpolation](https://arxiv.org/abs/2306.15595) is an option if the existing rotations generalize poorly. All ongoing architecture comparisons stay at 800.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
