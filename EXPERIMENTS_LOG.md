@@ -1311,6 +1311,28 @@ Two shared concept passes, attention residuals, 54,266,395 trainable parameters.
 
 Keep this as a time-efficient contender, not an automatic winner. Look for transfer to unseen tools, knowing *not* to call, and following changed instructions. No tuning on reserved examples.
 
+### 21 December 15:20 UTC · Matched assistant copies of original Waltzer and both fast hierarchies
+
+**Prediction loss and action choice diverged.** Same 76k pretraining exposure, not the same pretraining time. Verified base hashes and equivalent training draws (9,000 → 36,000 examples). All results on development data; no real tools executed.
+
+| After 1,500 → 6,000 assistant steps | Original | Hierarchy, phrase residuals | Same + copy |
+|---|---:|---:|---:|
+| Correct name /228 | 74 → 68 | 74 → 72 | 61 → 49 |
+| Exact call /228 | 3 → 9 | 4 → 7 | 3 → 7 |
+| Both requests, both catalog orders /105 | 0 → 0 | 2 → 4 | 0 → 1 |
+| Weather: exact call and grounded reply /48 | 10 → 14 | 4 → 4 | 0 → 4 |
+| Unwanted calls on Q&A with tools /32 | 11 → 1 | 11 → 1 | 5 → 1 |
+| Unwanted calls in chat /48 | 16 → 11 | 13 → 4 | 5 → 0 |
+| Chat: required details **and** no initial call /48 | 20 → 19 | 22 → 20 | 20 → 25 |
+| Of those, followed corrected destination /12 | 8 → 5 | 5 → 8 | 2 → 7 |
+| 6k assistant training seconds | 810 | 536 | 583 |
+
+A chat example can have a wrong tool call at the start but a correct final answer from **reference** conversation history. At 6k original Waltzer answered 11/12 changed destinations correctly this way, only 5/12 if we also require no initial tool call. The stricter count is a conjunction of probes, *not* an interactive chat rollout. Weather likewise tests the final answer using the supplied result. Across five phrasings, original had the advantage (70 vs 22 vs 22/240 complete); none succeeded for any station across all five phrasings. Don't treat 240 as independent.
+
+At 6k, adding copying to the hierarchy improves multi-tool bits/byte from 0.524 to 0.475 and Q&A from 1.477 to 1.455. Of the 2.83 nats saved per multi-tool example, 1.88 came from the **answer** and 0.74 from teacher-forced name tokens. Yet open name accuracy dropped 10.1 points [−17.2, −3.9] by schema, and constrained accuracy fell 83 → 60/228. The model can put more probability on the right name without ranking it first. On the 61 two-tool cases, renormalizing just at the one fork, copy cut the number of **>90% confident mistakes** from 10 to 2, yet won only 19 choices rather than 27. Both binary log losses (0.912 and 1.133) were worse than giving both actions 50% (0.693).
+
+Both hierarchies lost about 0.16 nats/token on ordinary suffix prediction after adaptation. The copy model still solved just 5/300 paired location swaps after training. A faster pretraining architecture and cheaper adaptation are useful, but no clear winner yet on the behavior that matters. Compare to the standard model with residuals, and test the plain-language choice lesson separately.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
