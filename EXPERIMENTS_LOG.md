@@ -1610,6 +1610,40 @@ These are derived from the saved first-call scores, not new model runs. Force th
 
 **Next diagnostic:** some stock questions give quantity then usage, but the stock tool accepts either `current_stock, daily_usage` or `daily_usage, current_stock` depending on the declaration in that example. Test the 150 two-argument requests in 10 schemas with their original declarations and again with just the two parameter labels swapped. Keep both values, the question, catalog order and correct tool name fixed. Measure whether the preferred value flips at the first token that distinguishes the arguments, then compare the probability of both complete orders and check strict greedy output. Verified 600 aligned scoring paths in each tokenizer. This is a development diagnostic, not another selection split.
 
+### 21 December 22:25 UTC · The copy head wins language loss but loses changed state
+
+Final matched flat comparison: identical 182.4M target positions, 229.5 vs 231.3 active minutes. Adding the pointer costs 66,113 parameters. It leads on validation (3.1329 vs 3.1900), and on all eight sources in the passage test. Its average improvement there shrinks from 0.1350 nats at 12k to 0.0719 at 42k to **0.0540 [0.0435, 0.0648]** at 76k.
+
+| What the model needs to do | Standard | Standard + copy |
+|---|---:|---:|
+| Predict a token absent from the preceding text, loss ↓ | 4.9595 | 5.0332 |
+| Predict a token present earlier but not recently, loss ↓ | 2.0878 | 1.9235 |
+| Predict a recent token, loss ↓ | 1.2779 | 1.1881 |
+| Complete a story with a previously seen final word /4,043 | 538 | 801 |
+| Complete one with a new final word /826 | 2 | 3 |
+| Choose the correct location when both appear, answer is more recent /703 | 419 | 497 |
+| Same, answer is less recent /468 | 161 | 161 |
+| Get all four location choices under swaps /300 | 0 | 1 |
+| Identify the correct contents of a changed box /805 | 158 | 98 |
+
+In the story test, **263 of the 264 additional hits** are on previously seen words. Of these, 179 had even appeared after the same preceding word. The pointer beats our simple previous-phrase lookup (804 vs 704) but gains *less* from correct story order than standard (1.372 vs 1.576 nats per answer). On the separate 640-token passage test, the pointer improves average loss by 0.084 but costs 0.101 [0.058, 0.143] on targets absent from both contexts. The box deficit is 7.5 points [4.5, 10.6], mostly on examples where recency would help. Neither model reliably updates state.
+
+The gate sends an average 33.1% of probability to copying. Fitting a slope and offset on alternate passages and scoring the other half improves loss by just 0.00009 [−0.00009, +0.00027]. Turning it off entirely costs 0.457 nats as the vocabulary and pointer have learned different jobs. Decode-only full / half / zero copying from generated positions: four-gram repeats 0.22 / 0.40 / 0.05% in prose and 9.58 / 2.57 / 0% in lists. The unchanged control reproduced 24/24 continuations. With self-copy off, the reptile list still gave numbers and “Fever”. Don't mistake non-repetition for coherence.
+
+### 21 December 22:26 UTC · When is a small trial informative?
+
+Nine 32K architectures have complete 12k, 42k and 76k records. Compare all 36 pairs, averaging the last five validation readings at each milestone. The older original checkpoint has only the endpoint on these probes. Exclude 64K because token losses aren't directly comparable.
+
+| How often the winner switched | 12k → 76k | 42k → 76k |
+|---|---:|---:|
+| Validation loss | 9/36 | 1/36 |
+| Passage loss | 10/36 | 1/36 |
+| Correct vs shuffled prefix gain | 8/36 | 4/36 |
+| Sampled four-gram repetition | 16/36 | 13/36 |
+| Active minutes | 0/36 | 0/36 |
+
+Among pairs separated by at least 0.01 nats at both ends, **none** reversed between 42k and 76k for validation (29 pairs) or passage loss (28). The 28.8M-position screen was useful to discard very weak designs, not to rank close ones. About 100M positions gave a substantially more reliable language comparison *for these survivors*. Few prompts and shared training runs mean these aren't independent trials. The numbers don't establish performance at billions of tokens. [Shen et al.](https://arxiv.org/abs/2607.16097) report predictive pretraining losses under fixed downstream conditions; [Lourie et al.](https://arxiv.org/abs/2507.00885) describe how often downstream extrapolation fails. Check the actual assistant behavior and new learning-rate schedules separately.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
