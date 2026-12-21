@@ -1227,6 +1227,21 @@ The change-only lesson taught “copy the last station”: 48/48 changes and 0/4
 
 Checked all train and evaluation labels, station separation, argument masks, hashes, identical initial scores, positive-step and overwrite guards. Training took 50.7 and 51.4 seconds on the 2080. The isolated lesson weights were discarded. The base trial resumed from update 17,759.
 
+### 21 December 13:07 UTC · Problem-heavy text also changes the context budget
+
+Checked the actual **2,400 windows replaced in each arm**, not proxies drawn elsewhere. The hashes match the two planned runs. Reset the count at every window and end-of-document marker. A previously seen token means the same BPE ID appeared earlier in this document fragment. It needn't be a name or even a whole word.
+
+| Within the changed 20% | General web and video | Q&A and math |
+|---|---:|---:|
+| Windows mentioning “problem”, “question”, “solution” or “answer” | 28.8% | 86.7% |
+| Windows with a connective like “because” or “therefore” | 59.2% | 57.8% |
+| Positions with ≥256 earlier tokens in the same document | 56.2% | 32.4% |
+| Positions with ≥512 earlier tokens in the same document | 25.6% | 8.8% |
+| Positions repeating an ID in the last 64 tokens | 37.7% | 50.1% |
+| Positions whose most recent match is >256 tokens back | 3.81% | 1.29% |
+
+The replacement removes **456,966** positions with at least 256 prior tokens from the same document, about 4.76 percentage points across the full 9.6M-position pilot. It gives more practice with explicit problems *and* more local repetition. A loss improvement might not mean better thinking. Check the same long-prefix, story-ending and change-of-state measures as in the architecture screen. If we later change the main mix, consider matching document lengths, or pairing more solved problems with longer worked examples. No results from these branches yet.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
