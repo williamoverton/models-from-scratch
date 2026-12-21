@@ -1582,6 +1582,20 @@ At 4K the model distinguishes the real history from a splice, but it is worse th
 
 [KLM's warm-up](https://huggingface.co/MinimaLabs/KLM-1.6) differs from our hierarchy. It temporarily averages consecutive embeddings and predicts the *unordered* contents of the next group, then returns to ordinary next-token training. No new inference layer. [Peng et al., Table 1](https://arxiv.org/pdf/2605.06546) report a 270M model reaching 3.142 rather than 3.212 loss in 34 B200-hours, using six-token groups for 30% of steps. It consumed 105B raw tokens instead of 42B. [Shao et al.](https://arxiv.org/abs/2407.12665) independently tested this at 370M and up. Neither establishes an advantage at 54M. If GPU hours constrain us more than raw text, test it as an isolated training schedule, measuring ordinary language and correction handling **after** recovery. Don't change the two controlled clocks mid-comparison.
 
+### 21 December 20:39 UTC · Width caught the hierarchy on the clock
+
+The 640-wide, four-block × two-pass reference (`wide`, 53,897,005 parameters) is a serious speed comparison. At the hierarchy's 122.7-minute endpoint, it had already edged ahead on validation loss: **3.3122 vs 3.3214**. At 90 minutes it had still trailed 3.4233 vs 3.3969. The two-local standard model's loss at 122.7 minutes was 3.3905. By the time Wide finished (171.3 minutes), it led standard by 0.0489, across all eight sources. Standard was still improving faster over the previous 30 minutes (0.133 vs 0.090 nats/hour); Wide was much further into LR decay. Don't extrapolate either slope.
+
+| 182.4M positions | Standard + attention residuals | Wide | Phrase loop + attention residuals |
+|---|---:|---:|---:|
+| Active minutes | 229.5 | 171.3 | 122.7 |
+| Validation loss | 3.1900 | 3.2199 | 3.3214 |
+| Passage loss | 2.7843 | 2.8123 | 2.9105 |
+| Net-changed boxes /805 | 158 | 118 | 99 |
+| Story endings /4,869 | 540 | 493 | 509 |
+
+Wide trails standard on passages by 0.0280 [0.0202, 0.0353], very similar to +0.0316 at 42k. It gets less benefit from correct story order (−0.156 nats per ending [−0.195, −0.117]). Its deficit on boxes shrinks to 9/482 when simple recency would be wrong. It does better on some other details: 202 vs 161 correct when both possible locations appear but the answer is less recent. Still 0/300 complete location swaps. Camping became a list of “timers”, Anna didn't choose the violin in either sample. This is the earlier layout without attention residuals, **not** a clean width-only ablation. Check assistant transfer before drawing a conclusion from speed.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
