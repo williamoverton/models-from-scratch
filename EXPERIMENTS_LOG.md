@@ -1532,6 +1532,39 @@ There isn't a smallest “useful” size independent of the job. These are **rel
 
 **Target for later post-training:** use a small, familiar toolbox on unfamiliar requests. For “Weather in York” followed by “Actually, New York”, select the weather tool with the corrected city and report the temperature the tool actually returned. Test same-format distractors and cases needing no call. Don't equate legal syntax, an isolated assistant response given the correct history, and a successful end-to-end interaction.
 
+### 21 December 19:19 UTC · What did the convolution-heavy core give up?
+
+`more-conv` (53,679,293 parameters) replaces both local layers and predates attention residuals. The extra run is a reference, not a return to that default. At 207.6 active minutes it reached 76k, validation 3.20748. By interpolation at that same time `read-conv` was at 70,785 and 3.21208, `read-base` at 68,713 and 3.21064. Only a tiny loss advantage given its faster steps. Schedules were at different points: 0.000035 vs 0.000045 and 0.000051.
+
+At **equal positions**, adding attention residuals to the same six-convolution, two-global core improved validation by 0.00916 and 256-token passage loss by 0.00919 [0.00152, 0.01699]. LAMBADA hits rose 500 → 572 of 4,869, almost entirely repeats. No clear 640-token prefix benefit. Net-changed boxes 118 → 100/805 (unclear), static 101 → 109/259, both invented-name variants 43.55% → 39.75%. Without residuals the camping list repeated “Counters”, Anna chose a guitar and the towel explanation became about a cold spring. The standard two-local model beat this faster core by 0.01895 [0.01084, 0.02680] on passage loss and 40 net-changed boxes at equal positions. No 42k knowledge file for this older arm; no early→late inference on that test.
+
+### 21 December 19:21 UTC · Can we *actually* use 4K on this RTX 2080?
+
+**Small isolated experiment, not a trainer change.** `read-base` at 76k, no change to any checkpoint or scheduled window. Both 4 × 1,024 and 1 × 4,096 ran out of memory during the ordinary backward pass with ~5.4 GiB available. The last attempted allocation was 512 MiB, the size of one full float32 4,096 × 32,768 matrix.
+
+Instead, keep one complete causal forward to the hidden states. Score 512 positions at a time, accumulating output-layer gradients including the tied table. Concatenate the hidden-state gradients and backpropagate through the full sequence once. At 2,048 positions the loss matched to 0.00000024 and the relative gradient norm error vs unchunked was 0.0965%. Same 4,096 shifted targets per timing, independent model copies, two warm-ups then median of five CUDA Graph training steps including mixed precision and fused AdamW. No optimizer skips.
+
+| Batch | Step ms | Positions/s | Peak allocated MiB |
+|---|---:|---:|---:|
+| 4 × 1,024 | 256.94 | 15,941 | 4,397 |
+| 2 × 2,048 | 263.71 | 15,532 | 4,400 |
+| 1 × 4,096 | 277.09 | 14,782 | 4,405 |
+
+**7.3% less throughput at 4K** than 1K. These runs all had an allocator retry, reserved ~5,290 MiB and left ~530 MiB free. That isn't a recommendation to run unattended: no concurrent validation, preview, I/O or checkpoint writes in this measurement.
+
+**Did the 800-trained model benefit just from lifting the limit?** Sampled 16 uninterrupted passages each from arXiv, FineWeb, YouTube and Wikipedia (32K train streams, seed 73028). Excluded all rows accessed in this model's 76k training updates. Checked each join; no EOD in any selected window, no citation filtering. Not guaranteed unique documents. Identical last 128 targets per passage. “Swapped” replaces only the part beyond the last 800 inputs with a different example from the same source.
+
+| Inputs | Real loss | Swapped loss | Real minus 800 [paired 95%] |
+|---|---:|---:|---:|
+| 800 | 3.05857 | — | — |
+| 1,024 | 3.04789 | 3.06851 | −0.01068 [−0.02097, −0.00198] |
+| 2,048 | 3.06949 | 3.10550 | +0.01092 [+0.00068, +0.02175] |
+| 4,096 | 3.10825 | 3.16381 | +0.04968 [+0.03593, +0.06477] |
+
+At 4K the model distinguishes the real history from a splice, but it is worse than if we simply **removed** the extra context. The 1K improvement is concentrated in arXiv. Intervals resample passages within source, not training seeds. Don't ship a 4K claim on extrapolation alone.
+
+[Salhan et al., Table 6](https://aclanthology.org/2025.babylm-main.10.pdf) found OPT-125M entity tracking went from 26.15 to 40.23 at 1K → 4K with warmup, but 26.27 → 17.03 without. Batch tokens and LR also varied. [Liu](https://arxiv.org/abs/2611.04169) distinguishes long neutral filler from competing values; [Hu et al.](https://arxiv.org/abs/2611.40623) distinguish stable attention from actually selecting the evidence. Next long-context test should include wrong-but-plausible values, not just an isolated string in easy filler.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
