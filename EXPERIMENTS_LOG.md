@@ -830,6 +830,24 @@ A 783-token cache check exposed a real issue: during routed prompt prefill, padd
 
 The research cutoff has moved to **22 December 00:24 UTC**. The original two 16-hour schedules no longer fit. Preserve the eight 76k studies and use remaining time for a shorter matched-hour comparison, calibrating fresh schedules from measured throughput. Keep the earlier 500-step calibration separate; never compress a schedule mid-run.
 
+### 21 December 00:46 UTC · Eight times the tokenizer sample
+
+Fit 65,268 BPE merges on 64,000 stratified training excerpts (262,144,000 old IDs, 555,309,529 text bytes); take the 32K prefix and relocate the controls. Same eight-source proportions, leading spaces and single-digit rules. 216 s CPU, 1.76 GiB peak. No GPU interruption or active pack changes. Procedure, source selections, hashes and counts: `trained-models/waltzer-rd-20261218/tokenizer-study/{procedure,comparison}.json` and adjacent matrices. Both new merge-prefix and artifact digest checks passed.
+
+Independent 48,000-block exposure sample excludes blocks in either fit. These are not the scheduled target counts above.
+
+| Ordinary IDs | Zero uses | Of those, terminal merges | 1–9 uses | 1–99 uses |
+|---|---:|---:|---:|---:|
+| 32K original → larger fit | 89 → 57 | 26 → 4 | 166 → 118 | 1,200 → 862 |
+| 64K original → larger fit | 635 → 155 | 367 → 19 | 1,379 → 526 | 16,239 → 14,398 |
+
+On the 512 periodic validation excerpts the new 32K saved 0.209% [0.105–0.317%] of tokens, 64K saved 0.338% [0.237–0.444%]. On 918 routine validation rows: 0.206% and 0.406%. All four tokenizers round-tripped 146,651 fragments each. More samples substantially reduce slots spent on extremely rare merges, especially at 64K. They barely change sequence length. Prefer the larger fit for a new tokenizer trial; no measured improvement in model capability yet. Changing vocabulary identities needs new packs and new weights, not a swap into a running checkpoint.
+
+### 21 December 00:47 UTC · Selection target: future assistant
+
+Will wants **two tested base architectures** for larger-GPU runs, not a finished training run here. Spend the remaining comparison time on architecture and post-training response. Do not select on prose loss alone. The existing v3 code masks tools, user messages, host-supplied `<ASSISTANT>` and results. It trains call names, ordered arguments, terminators and answers. The standard loader assumes a flat FP32 release and the prepared local bundles have 8K IDs. Retokenize sampled structured interactions with the actual trial tokenizer and initialize isolated copies using their own architecture. Never run generated calls.
+
+[BFCL multi-turn](https://gorilla.cs.berkeley.edu/blogs/13_bfcl_v3_multi_turn.html) motivates separating tool use from deciding not to call. [FunctionGemma](https://huggingface.co/google/functiongemma-270m-it) targets further task-specific training even at 270M parameters. Neither establishes that our sub-60M model can transfer. Test argument accuracy, changed tool results, direct replies with distractors and corrections to earlier messages. Separate a supplied correct call from the model producing the call itself.
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
