@@ -1353,6 +1353,31 @@ A tie can win `argmax` but is not a strict choice. Conditional log loss between 
 
 The paired comparisons are useful as a measurement. If we revisit teaching this skill, train on **the actual decision**, switching requests in the same catalog and including cases where neither action qualifies. A letter game followed by regular training isn't an adequate substitute at this budget.
 
+### 21 December 15:49 UTC · More Q&A and maths improved those sources, not tool use
+
+**Keep the existing mix for architecture selection.** This tested one 9.6M-position continuation, not a full curriculum. Starting weights `a25eeb8c`, both row-plan hashes as specified, all eight source counts, optimizer settings, tokenizer, manifest, output hashes and model tensor shapes verified. Runtime 333 vs 331 seconds, no overflow skips. Two independent assistant copies, 9,000 matched draws each. No ordinary run was changed.
+
+| Measure | Control | Problems |
+|---|---:|---:|
+| Validation loss, original weights | 3.4268 | 3.4339 |
+| Same losses, problem-heavy weights | 3.2117 | 3.2055 |
+| Equal-source suffix loss | 3.0098 | 2.9962 |
+| Story word hits, all /4,869 | 476 | 498 |
+| Boxes with net changes /805 | 102 | 90 |
+| After adaptation: name /228 | 79 | 71 |
+| Arguments given name /228 | 12 | 15 |
+| Entire call /228 | 5 | 5 |
+| Weather call and grounded answer /48 | 6 | 6 |
+| No-tool Q&A, unwanted calls /32 | 6 | 6 |
+| Chat, required details and no initial call /48 | 21 | 21 |
+| Of those, corrected destination /12 | 2 | 2 |
+
+**Why even the sign changes.** The same 256-prefix examples look 0.0136 nats better [0.0100, 0.0174] with each source worth 1/8. PrimeIntellect alone accounts for 0.0102 of that gain and is normally only 0.5% of training. Reweight the very same examples by the original mix and the delta is +0.0027 [−0.0002, +0.0054]. No clear gain on the unchanged sources or distant context. The continuation's fresh optimizer and cooldown matter: the starting loss was 3.4933 and the uninterrupted run at step 46k was 3.4614. Comparing the intervention only to that run would misattribute an improvement also achieved by the control.
+
+Most of the story gain came from earlier words. Loss on the 826 absent endings rose by 0.042 [0.021, 0.065] nats/word. In both reptile samples the intervention drifted into strings of single digits. List repetition rose from 4.3% to 11.6% (only four lists). Neither arm solved any of 300 strict location swaps before or after assistant tuning. The adjusted mix did improve Q&A response likelihood (−0.006 bits/byte [−0.007, −0.004]), but not the decisions above. Both answered both weather aliases correctly in 0/96 configurations for either wording. Of 105 two-request catalogs, 0 vs 1 worked in both orders.
+
+**Next data priority:** keep long examples, change the *state* or *requested action* within them, and show how it changes the answer. A source containing “question” or “solution” doesn't tell us whether the next token requires following a correction. This short test doesn't rule out curated worked examples or a different pretraining mix from scratch.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
