@@ -1125,6 +1125,22 @@ A complete scene requires the right object in the two-way comparison for both pe
 
 A better assistant exercise would include multiple ways to request the same action, changes that cancel each other out, and questions about either the original **or** final state. Reserve different paraphrases and longer chains to test actual transfer. Do not add this narrow exercise to general pretraining on this evidence. Verified the old three row/order hashes, new permutations, split identities, base hash and argument guards. Resumed pretraining at 45,767 with its own optimizer.
 
+### 21 December 11:48 UTC · The hierarchy is still ahead by time, not by exposure
+
+`hierarchy-contrastive`, the 54,197,209-parameter hierarchy **without** phrase-loop attention residuals, reached 76k in 111.4 active minutes. Validation loss interpolated at common times:
+
+| Model | 30 min | 60 min | 90 min | 111.4 min | At 76k |
+|---|---:|---:|---:|---:|---:|
+| Original | 3.991 | 3.648 | 3.495 | 3.412 | 3.207 |
+| Standard with attention residuals | 4.003 | 3.661 | 3.504 | 3.425 | 3.190 |
+| Hierarchical, contrastive | 3.755 | 3.505 | 3.370 | 3.321 | 3.321 |
+
+The hierarchy still leads on every source at 111.4 minutes. But its lead over standard with attention residuals shrank from 0.248 to 0.104. Over the last common half hour, least-squares improvement was 0.159 vs 0.224 nats/hour. The faster model was near the floor of its decay (LR 3.53e−5 vs 1.94e−4). **This does not identify a crossover or a ceiling.** On the larger GPU, measure each architecture’s actual speed and align the decay with the planned hours.
+
+- Even against the **later** standard 42k snapshot (126.8 minutes), the hierarchy did better on real 256-token passages (−0.04509 [−0.05595, −0.03419]) and story hits (547 vs 459). No clear gain on target words absent from the story.
+- Against the **same exposure** standard 76k snapshot (229.5 minutes), it did worse on those passages (+0.12735 [0.11866, 0.13602]) and absent story words (+0.345 nats/word [0.270, 0.422]). Similar exact counts hide the difference. Just 4/826 absent words correct. Both relied similarly on the most distant 192 positions in the 640-token probe.
+- Disabling the four-token path cost 0.363 nats/token vs 0.268 at 42k. Disabling the sixteen-token path cost just 0.0077 vs 0.0030. More reliance on compression does not imply more reliable state tracking: 14.68% on changed boxes vs 19.37%, zero complete numeric scenes. Anna picked up a violin, then played “her piano”. Jack got his boots back, but an unexplained Nick appeared immediately. Check the phrase-loop residuals and copy head before selecting a speed candidate.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
