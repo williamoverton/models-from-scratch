@@ -547,6 +547,15 @@ the original association from updating it. The same reports include
 `context_pairs` and `transfer` from the regular development prompts. Check
 these for transfer outside the exercise before inferring a broader gain.
 
+For a separate curriculum comparison, append `--varied` to the `shuffled`
+command. This keeps the people, objects and row order but also varies the
+sentence and question, and teaches some single trades and keeps. Its
+`bindings-shuffled-varied-512.json` includes the same six checks plus
+untrained synonyms and all four two-event sequences. Getting **both**
+“trade, then keep” and “trade, then trade” right rules out relying on the
+first event alone. This intervention changes several training features
+together and uses more input tokens, not more supervised answers.
+
 ### Does choosing between descriptions help with real tool calls?
 
 `intent.py` takes single-call examples from the assistant experiment's

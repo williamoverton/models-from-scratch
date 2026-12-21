@@ -1086,6 +1086,25 @@ The numeric fact test has an important weakness: getting both room assignments r
 
 All four snapshots passed strict loading under 60M with optimizer state. Replaying the original reproduced all 24 texts, 512 paired passages and external knowledge scores exactly. The variable-length scorer changed the numeric margins by at most 0.00141 nats and none of the 64 decisions.
 
+### 21 December 10:56 UTC · A model can retrieve the object yet ignore the trade
+
+Standard Waltzer with attention residuals, 76k. Fresh copies only. “Ada has the mug and Ben has the pen” makes four questions: ask about either person, then swap the initial assignments and ask both again. We score the first word of the answer against the whole vocabulary, and separately check which of the two objects the model prefers in **all four** versions. New names and objects throughout evaluation.
+
+| After 512 updates | New words | 64–100 tokens in between | New sentence | New question | Kept | Traded |
+|---|---:|---:|---:|---:|---:|---:|
+| Before training | 81 | 38 | 7 | 34 | 62 | 50 |
+| Group the four versions | 256 | 256 | 127 | 91 | 255 | 1 |
+| Shuffle exactly the same rows | 255 | 255 | 127 | 82 | 255 | 0 |
+| Vary the language and include single events, shuffled | 131 | 112 | 128 | 127 | 130 | 125 |
+
+Numbers are correct first tokens /256. After the plain training both arrangements got **zero** of 64 complete scenes with either new sentence structure or a new question. Both picked the original object even after a trade, with roughly 9.7 nats of confidence against the new one. The plain training didn't teach changes. It also didn't produce a broader ability to track numeric facts. Grouping was actually behind at halfway (56 vs 61 complete scenes with new words); no reason to prefer grouping.
+
+**Try variation:** 1,025 unchanged scenes, 524 keeps, 499 trades. Same 8,192 supervised answers and order as the shuffled arm, 281,372 vs 227,064 input tokens. The apparent improvement from 0 to 125 trade answers is **not learning to trade**. Even simple retrieval fell back to chance. Just 6/256 individual questions were right for both keeping and trading, 3/256 for the untrained synonyms exchanged/retained, 4/256 across every possible two-event sequence. No complete scenes in any of these joint checks. This bundles difficulty and phrasing and is not evidence that adding a particular verb causes the failure. A staged curriculum is more promising than mixing this straight into pretraining.
+
+Checks: 33–34s of RTX 2080 training per copy, same initial scores, original base hash intact. Matched 72 unpadded top choices with batched scoring (largest margin difference 0.01172). Validated all 3,072 labels and prompt boundaries including trade twice reversing the first trade; the original six tests have identical hashes. No existing report may be overwritten. Paused the concurrent pretraining at 43,815 and resumed that checkpoint.
+
+**Longer free generation:** replayed all 24 original and 24 attention-residual prefixes exactly, then continued up to 384 tokens. Neither had a prose sample with ≥25% late four-token repetition. Lists were different: original 5.96% vs 24.13% mean late repetition with attention residuals (only four lists). Both lost the subject, e.g. the camping list became a fraction calculation. Repetition underestimates the coherence problem.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

@@ -44,6 +44,8 @@ FILLER = (
     'A train passed by on its way to the city.',
 )
 SPLITS = ('unseen', 'syntax', 'question', 'long', 'trade', 'keep')
+# Only the varied curriculum teaches single changes. Never teach two events in a row.
+EXTRA_SPLITS = ('exchange', 'retain', 'keep-keep', 'keep-trade', 'trade-keep', 'trade-trade')
 BATCH = 16
 
 
@@ -73,20 +75,37 @@ def scenes(rng, count, names, choices):
                rng.sample(FILLER, len(FILLER)))
 
 
-def rows(tokenizer, scene, split):
+def rows(tokenizer, scene, split, *, variation=None):
     """Vary assignment first, then query each person in mention order."""
     names, pair, template, filler = scene
-    if split == 'syntax':
-        template = 'the {x} was given to {a}, whereas the {y} went to {b}.'
+    question = 'Now {name} has the'
     middle = filler[0]
+    switched = False
+    if variation is not None:
+        # Keep the same people, objects and scene order as the plain exercise.
+        template = variation.choice((template, template, 'the {x} went to {a} and the {y} went to {b}.',
+                                     'the {x} belonged to {a}. The {y} belonged to {b}.'))
+        question = variation.choice((question, question, 'What is {name} holding? The',
+                                     'Which item does {name} have? The'))
+        action = variation.choice((None, None, 'kept', 'traded'))
+        if action:
+            middle += f' Later, {names[0]} and {names[1]} {action} their belongings.'
+            switched = action == 'traded'
+    elif split == 'syntax':
+        template = 'the {x} was given to {a}, whereas the {y} went to {b}.'
+    elif split == 'question':
+        question = 'What does {name} have? The'
     if split == 'long':
         for sentence in filler[1:]:
             middle += ' ' + sentence
             if len(tokenizer.encode(' ' + middle)) >= 64:
                 break
-    elif split in ('trade', 'keep'):
-        verb = 'traded' if split == 'trade' else 'kept'
-        middle += f' Then {names[0]} and {names[1]} {verb} their items.'
+    elif split in ('trade', 'keep', *EXTRA_SPLITS):
+        verbs = {'trade': 'traded', 'keep': 'kept', 'exchange': 'exchanged', 'retain': 'retained'}
+        for event in split.split('-'):
+            middle += f' Then {names[0]} and {names[1]} {verbs[event]} their items.'
+            if event in ('trade', 'exchange'):
+                switched = not switched
 
     for assigned in (pair, pair[::-1]):
         # The first name, like the second and the query, starts after a space.
@@ -95,10 +114,9 @@ def rows(tokenizer, scene, split):
         if split == 'long' and not 64 <= len(tokenizer.encode(context)) - len(tokenizer.encode(story)) <= 100:
             raise ValueError('Distractor outside requested gap.')
         for query, name in enumerate(names):
-            question = f'What does {name} have? The' if split == 'question' else f'Now {name} has the'
-            prompt = f'{context} {question}'
+            prompt = f'{context} {question.format(name=name)}'
             prefix = tokenizer.encode(prompt)
-            correct = 1 - query if split == 'trade' else query
+            correct = 1 - query if switched else query
             for token, word in assigned:
                 if tokenizer.encode(prompt + ' ' + word) != prefix + [token]:
                     raise ValueError(f'Not a one-token continuation: {word}')
@@ -177,13 +195,14 @@ def training_copy(snapshot, tokenizer_path):
     return metadata, tokenizer, model, optimizer, torch.amp.GradScaler('cuda')
 
 
-def run(snapshot, order, steps):
+def run(snapshot, order, steps, varied):
     """Adapt in memory with a fresh optimizer and fixed held-out probes."""
     metadata, tokenizer, model, optimizer, scaler = training_copy(snapshot, TOKENIZER)
     context_length = metadata['settings']['context_length']
     seed = SETTINGS.seed
     train = scenes(Random(seed), steps * (BATCH // 4), TRAIN_NAMES, objects(tokenizer, TRAIN_WORDS))
-    records = [row for scene in train for row in rows(tokenizer, scene, 'train')]
+    variation = Random(seed + 3) if varied else None
+    records = [row for scene in train for row in rows(tokenizer, scene, 'train', variation=variation)]
     indices = list(range(len(records)))
     if order == 'shuffled':
         # Match the examples seen by halfway as well as at the final measurement.
@@ -192,12 +211,12 @@ def run(snapshot, order, steps):
         indices = rng.sample(range(half), half) + rng.sample(range(half, len(indices)), half)
     test = list(scenes(Random(seed + 2), 64, TEST_NAMES, objects(tokenizer, TEST_WORDS)))
     held_out, hashes = {}, {}
-    for split in SPLITS:
+    for split in SPLITS + (EXTRA_SPLITS if varied else ()):
         examples = [row for scene in test for row in rows(tokenizer, scene, split)]
         hashes[split] = digest(examples)
         held_out[split] = list(batches(examples, range(len(examples)), context_length))
     report = dict(base_sha256=_sha256(snapshot), tokenizer_sha256=metadata['tokenizer_sha256'],
-                  order=order, steps=steps, seed=seed, batch_size=BATCH, content_sha256=digest(records),
+                  order=order, varied=varied, steps=steps, seed=seed, batch_size=BATCH, content_sha256=digest(records),
                   order_sha256=digest(indices), evaluation_sha256=hashes, evaluations=[])
     stream = batches(records, indices, context_length)
     seconds = 0.0
@@ -226,17 +245,19 @@ def main():
     parser.add_argument('snapshot', type=Path)
     parser.add_argument('order', choices=('paired', 'shuffled'))
     parser.add_argument('--steps', type=int, required=True)
+    parser.add_argument('--varied', action='store_true', help='Vary phrasing and teach single trades or keeps.')
     args = parser.parse_args()
     if args.steps <= 0 or args.steps % 2:
         parser.error('--steps must be positive and even')
     if not args.snapshot.is_file():
         parser.error('Expected a snapshot file')
-    path = args.snapshot.parent / f'bindings-{args.order}-{args.steps}.json'
+    condition = args.order + ('-varied' if args.varied else '')
+    path = args.snapshot.parent / f'bindings-{condition}-{args.steps}.json'
     if path.exists() or path.is_symlink():
         parser.error(f'Report already exists: {path}')
     if not torch.cuda.is_available():
         parser.error('CUDA is required')
-    report = run(args.snapshot, args.order, args.steps)
+    report = run(args.snapshot, args.order, args.steps, args.varied)
     text = json.dumps(report, allow_nan=False)
     with path.open('x') as output:
         output.write(text + '\n')
