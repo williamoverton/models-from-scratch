@@ -1412,6 +1412,12 @@ All six became better text predictors. **Only standard showed a clear increase o
 
 [Hoffmann et al.](https://arxiv.org/abs/2203.15556) studied dense models starting at 70M parameters. A token/parameter rule from that work is not a proven optimum for a shared loop. At 182M positions we're around 3.4 nominal targets per parameter. A future check at 250M, 500M and 1B with matched assistant adaptation would discriminate continued improvement from language-only improvement without changing model size. That's a proposal, not authorization to start a cloud run.
 
+### 21 December 16:48 UTC · Would the extra training just repeat the same rows?
+
+No. Replayed the standard 32K checkpoint's mix with `ShuffledRows`, seed 42, one 800-target window per 1,024-target row and three rows/update. Verified unique indices within each source through 416,667 updates (1,000,000,800 nominal targets). Even at that point the most-used source by fraction is YouTube at **3.62%** of its training rows. This says nothing about duplicate text in different rows or sources. A fresh seed-42 schedule revisits the *same prefix as its comparison run*, not previous rows within its own run.
+
+The distinction matters for planning: just 228,000 rows by update 76k, yet they touch **all 856 training shards**. Taking the first few files wouldn't reproduce our runs. An exact 1B-position subset would be about 2.56 GB of intact rows plus 9.93 MB of validation, instead of the full 114.66 GB. It would require a deterministic gather and matching index map, not reshuffling a shorter dataset. No data moved, and no change to the local loader.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
