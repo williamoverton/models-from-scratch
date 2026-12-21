@@ -1292,6 +1292,25 @@ The adapted standard copy model matches **both** descriptions in 63 catalogs but
 
 `relevance` now appears in new assistant reports, including step 0. Checked 1,282 token boundaries in each vocabulary and all task labels. Seven 2080 evaluations, peak 1,772 MiB allocated. All 65 independent unpadded choices agreed (maximum margin discrepancy 0.0445 nats). The standard step-0 replay matched every previous field (it predated `arguments_given_name`). The 6k copy replay reproduced all discrete results, floating differences ≤0.000002. Training resumed at 45,603. No confirmation performance inspected.
 
+### 21 December 14:48 UTC · The copy-enabled hierarchy at 182.4M targets
+
+Two shared concept passes, attention residuals, 54,266,395 trainable parameters. 125.3 active minutes, 27 overflow retries. Same examples, full vocabulary and LR curve as the 122.7-minute hierarchy without copying. **It learns text quickly per hour, but still confuses remembering with updating.**
+
+| Model | Active minutes | Validation | 256-prefix suffix NLL | Story last word /4,869 | Absent /826 | Untouched box /259 | Net-changed box /805 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Hierarchy, 76k | 122.7 | 3.3214 | 2.9106 | 509 | 5 | 77 | 99 |
+| Hierarchy + copy, 76k | 125.3 | 3.2521 | 2.8475 | 785 | 1 | 97 | 87 |
+| Standard + copy, 42k | 127.9 | 3.2998 | 2.8848 | 780 | 2 | 110 | 93 |
+| Standard, 76k | 229.5 | 3.1900 | 2.7843 | 540 | 2 | 99 | 158 |
+
+- Comparing hierarchies at 76k, paired suffix difference −0.0631 [−0.0746, −0.0515], gains on all eight sources. Lower loss when a target appeared earlier (−0.213 distant, −0.094 recent), **higher** when absent (+0.092 [0.074, 0.110]). With 640 preceding tokens the absent cost was +0.140 [0.104, 0.177]. Refitting slope and bias for the copy probability on separate passages saved just 0.00017 [−0.00009, +0.00044]. The model learned to rely on the pointer; bypassing it cost 0.491 overall.
+- Relative to **standard + copy** at roughly equal time, hierarchy + copy still improved suffix loss by 0.0373 [0.0281, 0.0462] and distant absent-token loss by 0.114 [0.071, 0.156]. No reliable advantage on story endings (+0.10 percentage points [−0.65, +0.89]). Different decay stages: not a substitute for complete equal-hour schedules.
+- Compared to plain hierarchy, exact story hits increased 276, entirely on repeats. Where a matching bigram existed, hits rose from 445 to 661. Without that bigram but with the word, 59 → 123. Absent-word loss worsened by 0.151 [0.057, 0.244]. The 704-hit phrase lookup remains a strong control. Robust role assignments 0/16; swapping the queried name did not switch either preference in any of 32 pairs. Correct on both invented-name variants rose from 38.3% to 48.4% without reliable improvement on ordinary properties.
+- On the natural stories, first-location accuracy improved from 934 to 1,116/1,650. Yet **all 479** where only the correct answer was mentioned were now right, and the model still lost to picking the more recent location when both were mentioned (637 vs 703/1,171). When the answer was *less* recent it got 137/468, down from 159. Both objects correct 84 → 204/1,350. Strict original + swapped moves 0 → 5/300, all five improbable, none free-generated. Even granting one location per object and comparing joint assignment scores only gets both versions right in 112/300 vs 45. Useful signal is not reliable tracking.
+- At 96 tokens, half-weight copying of **generated** text cut repeated four-grams from 0.65% to 0.17% in prose and 9.14% to 0.81% in lists, without short outputs. Completely disabling self-copy yielded no repeated four-grams, but the reptile list jumped to numbers and then an abstract. Repetition control isn't a solution to coherence.
+
+Keep this as a time-efficient contender, not an automatic winner. Look for transfer to unseen tools, knowing *not* to call, and following changed instructions. No tuning on reserved examples.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
