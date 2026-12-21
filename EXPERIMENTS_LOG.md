@@ -938,6 +938,30 @@ For the full reader, the extra gain at 384 with a pointer was +0.03142 [0.02003,
 
 Verified strict prior-only matching at every suffix position, full and cropped likelihoods vs dense CUDA scores, no row overlap or EOD breaks across all splits and both vocabularies, and identical 512 reference text hashes and original context scores. No confirmation model scores. All four 12k distance evaluations completed.
 
+### 21 December 04:22 UTC · Copying after 100.8M targets
+
+`read-copy` reached sustained validation loss 3.4 in 94.5 vs 119.3 minutes for `read-base`. Validation at 42k: 3.29984 in 7,676 s vs 3.37781 in 7,608. Both still learning. Copy improved 256-token suffixes in every source, but its lead narrowed from 0.13509 at 12k to 0.07188 at 42k, a 0.06321 change [0.04857, 0.07860]. The near-context gap also narrowed, 0.09101 → 0.04376.
+
+The penalty on new-to-passage tokens fell from +0.233 to +0.091 nats. Gains on distant-only and recent repeats fell to 0.220 and 0.112. Average copy mass now 35.8%, very close to its 35.5% share of target probabilities. Reducing all copy scores by 10% no longer helps. On 640-token passages the model gained 0.116 over the control, but lost 0.127 on shared uncopyable positions. The 322 real-only positions still account for 69% of the gain from preserving the first 192 tokens.
+
+Mixed transfer: invented-name property questions improved 49.12 → 54.00%, changed boxes stayed poor (12.03 → 11.79%), fact swaps fell 12 → 9 of 32. Prose repeats 0.11 → 1.29%, lists 2.96 → 28.49%, including repeated percentages of frogs. Halving generated-position copy mass brought these to 0.17% and 2.96%, but the camping list now needed “20 pounds of steel”. Full-strength replay matched 24/24. The checkpoint's clear prediction advantage does not establish better free writing.
+
+The worker accidentally scheduled a distance probe on another diagnostic rather than a model. It stopped on a nonexistent path after saving both 42k distance results. Removed the generated duplicate stages and verified the restored queue’s 73 task dependencies. No training or scoring artifacts were overwritten.
+
+### 21 December 04:50 UTC · Is the assistant learning a task or a spelling?
+
+The flat control after 6k adaptation updates answered all 48 supplied measurements with the right number, but only 22 included the correct station and unit. All 22 were the “at Alder Basin?” form; **none** of the 26 station-first prompts worked. Example: “Alder Gardens: current relative humidity, please.” → “The relative humidity at the current relative humidity is 52%.” There are 24 distinct first requests, each with two possible observations, not 48 independent call decisions.
+
+Three supplementary development checks, kept out of the common ranking recipe:
+
+1. Repeat every weather question five ways with the same station, reading, aliases, order and two results. Compare station-first with just a leading space, “At …” at the start, and “at” vs “for” at the end. No adaptation. This separates a word boundary issue from a learned phrase or location.
+2. In `prepare.py --variant spaced`, add **one** literal space before each argument, not to the user's question. Byte BPE often gives “ Alder” and “Alder” different token sequences. The change lets all arguments be copied as literal spans in 28,501 vs 7,452 of 29,761 training multi-tool examples; 180 vs 96 of 228 development examples. Weather training 0 → 4,608 of 4,608 but development 26 → 22 of 48: argument spelling alone could fail on the inverted word order. Compare exact decisions, not loss per payload byte.
+3. Separately `--variant rebind` assigns shuffled `measure_3` through `measure_6` names to 1,145 of 2,304 paired training stations and 1,201 chat rows with distractors. Both observations retain the same catalog. Never train on the blind `read_1`/`read_2` task. Check sensitivity to descriptions, not the ability to recall an alias.
+
+For both variants, adapt the same 42k flat pair, same update endpoints and sampler. Verified all 43,016 rows per variant, label masks, tokenization, unchanged source hashes, paired catalog mappings, reversible values including empty arguments and deliberate leading and trailing spaces, and maximum lengths of 655 and 650. The standard datasets stay unchanged.
+
+The 2080 ran out of memory during pointer adaptation between 5,900 and 6,000. The batch at 5,905 had 642 padded positions × 6 and 901 supervised labels. Above 3,072 padded positions, now accumulate smaller row groups normalized by the **whole** batch's supervised count, then take one optimizer step. No truncated turns or dropped draws. CUDA split vs unsplit gradient cosine 0.999998 on unequal label counts; worst-length, most-label and joint-heavy batches on both pointer encodings and factorized 64K passed, at most 4,231 MiB allocated by PyTorch. Resumed from the 5,500 cursor, not a fresh seed. Earlier updates used unsplit batches; FP16 rounding can differ.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

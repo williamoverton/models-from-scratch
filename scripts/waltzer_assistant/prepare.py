@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from model_tokenizer import Tokenizer
 import pyarrow.parquet as pq
 
-from scenarios import examples
+from scenarios import examples, rebind_weather
 from tool_calling.framing import format_record
 from tool_calling.prepare_data import ENCODED_SCHEMA, _EncodedSplit, _sha256, _write_json
 
@@ -123,7 +123,7 @@ def write_split(directory: Path, split: str, rows: list[dict], tokenizer: Tokeni
     }
 
 
-def prepare(output: Path, tokenizer_path: Path) -> dict:
+def prepare(output: Path, tokenizer_path: Path, variant: str) -> dict:
     """Publish a complete comparison dataset only when every interaction fits."""
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
@@ -136,12 +136,25 @@ def prepare(output: Path, tokenizer_path: Path) -> dict:
         tokenizer = Tokenizer.load(path)
         provenance = {}
         rows = sample(provenance)
+        if variant == "spaced":
+            # One wire-format space per argument, including empty and whitespace values.
+            # Do not strip the original payload or change how a user prompt is tokenized.
+            for split in rows.values():
+                for row in split:
+                    for message in row["messages"]:
+                        if "tool_call" in message:
+                            call = message["tool_call"]
+                            message["tool_call"] = {**call, "arguments": [" " + value for value in call["arguments"]]}
+        elif variant == "rebind":
+            rebind_weather(rows["train"])
         manifest = {
             "seed": SEED,
             "source_structured_sha256": provenance,
             "tokenizer_sha256": _sha256(path),
             "splits": {split: write_split(directory, split, records, tokenizer) for split, records in rows.items()},
         }
+        if variant != "standard":
+            manifest["intervention"] = variant
         _write_json(directory / "manifest.json", manifest)
         directory.rename(output)
     return manifest
@@ -151,5 +164,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--tokenizer", required=True, type=Path)
+    parser.add_argument("--variant", choices=("standard", "spaced", "rebind"), default="standard")
     args = parser.parse_args()
-    print(json.dumps(prepare(args.output, args.tokenizer), indent=2))
+    print(json.dumps(prepare(args.output, args.tokenizer, args.variant), indent=2))

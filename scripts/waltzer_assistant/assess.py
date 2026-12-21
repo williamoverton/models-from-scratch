@@ -2,8 +2,6 @@
 
 from collections import defaultdict
 from math import log
-import json
-from pathlib import Path
 import re
 
 import torch
@@ -114,9 +112,8 @@ def _summarize(rows):
 
 
 @torch.inference_mode()
-def evaluate(model, tokenizer, records, structured_path: Path, *, generate: bool):
+def evaluate(model, tokenizer, records, cases, *, generate: bool):
     """Score assistant-only labels and a separate free-running, counterfactual check."""
-    cases = [json.loads(line) for line in structured_path.read_text().splitlines()]
     if len(records) != len(cases):
         raise ValueError('Different numbers of encoded and structured interactions')
     control = tokenizer.control_token_ids
@@ -180,7 +177,8 @@ def evaluate(model, tokenizer, records, structured_path: Path, *, generate: bool
                     if 'call_exact' in row:
                         # Require the unit and station too: a copied number alone isn't a grounded reply.
                         measurement = case['messages'][-2]['content'].split(': ', 1)[1]
-                        station = case['messages'][1]['tool_call']['arguments'][0]
+                        # The station label is independent of the argument's wire encoding.
+                        station = meta['pair_id'].split(':', 1)[1]
                         row['grounded'] = (row['values_correct'] and _contains(text, measurement)
                                            and _contains(text, station))
                         row['end_to_end'] = row['call_exact'] and row['grounded']

@@ -154,6 +154,28 @@ def _chats(split: str, places: list[str], rng: Random, catalogs: Random) -> Iter
             }
 
 
+def rebind_weather(rows: list[dict]) -> None:
+    """Make half the training catalogs require matching by description, not name."""
+    # Present both readings under exactly the same catalog. Do not expose the
+    # read_1/read_2 names or any held-out locations, requests or observations.
+    for index, row in enumerate(rows):
+        meta = row["execution"]
+        if not meta["schema_id"].startswith("probe/") or not row["tools"]:
+            continue
+        rng = Random(f"catalog-remap:{meta['pair_id'] or index}")
+        if not rng.randrange(2):
+            continue
+        aliases = rng.sample(("measure_3", "measure_4", "measure_5", "measure_6"), len(row["tools"]))
+        # The two results from one station share objects in the generator. Replace
+        # the dictionaries rather than mutating either the catalog or a shared call.
+        names = {tool["name"]: alias for tool, alias in zip(row["tools"], aliases, strict=True)}
+        row["tools"] = [{**tool, "name": names[tool["name"]]} for tool in row["tools"]]
+        for message in row["messages"]:
+            if "tool_call" in message:
+                call = message["tool_call"]
+                message["tool_call"] = {**call, "name": names[call["name"]]}
+
+
 def examples(split: str) -> Iterator[dict]:
     """Yield 9,216 training interactions or 96 interactions per held-out split."""
     if split not in _PLACES:

@@ -76,7 +76,8 @@ def assess(model, tokenizer, data, output, splits, name, step, stop):
         records = list(rows)
     print(f'{name} step={step} records={len(records)}', flush=True)
     with torch.inference_mode():
-        result = evaluate(model.eval(), tokenizer, records, structured, generate=step > 0)
+        cases = [json.loads(line) for line in structured.read_text().splitlines()]
+        result = evaluate(model.eval(), tokenizer, records, cases, generate=step > 0)
         if step > 0:
             result['routing'] = evaluate_routing(model, tokenizer, name)
     temporary = destination.with_suffix('.json.tmp')
@@ -89,19 +90,28 @@ def update(model, optimizer, scaler, batch):
     """Retry the same interactions on overflow so all models see the same examples."""
     tokens, targets = batch
     supervised = targets != IGNORE_TARGET
-    labels = targets[supervised]
+    # Long, right-padded batches can exhaust the 2080 during backward. Split
+    # by row, but normalize by the whole batch's label count, not each half's.
+    rows = max(1, 3072 // tokens.size(1))
+    count = supervised.sum()
     while True:
-        with autocast():
-            hidden = model.hidden(tokens)
-            logits = model.scores(tokens, hidden, supervised)
-            # token_losses flattens the first two axes (batch and time).
-            loss = token_losses(logits.unsqueeze(0), labels.unsqueeze(0), 'mean')
-        value = loss.item()
+        total = torch.zeros((), device=tokens.device)
+        for start in range(0, len(tokens), rows):
+            chunk = slice(start, start + rows)
+            inputs = tokens[chunk]
+            keep = supervised[chunk]
+            labels = targets[chunk][keep]
+            with autocast():
+                hidden = model.hidden(inputs)
+                logits = model.scores(inputs, hidden, keep)
+                loss = token_losses(logits.unsqueeze(0), labels.unsqueeze(0), 'sum') / count
+            total.add_(loss.detach())
+            scaler.scale(loss).backward()
+            del hidden, logits, loss
+        value = total.item()
         if not isfinite(value):
             raise FloatingPointError(f'Non-finite assistant loss: {value}')
         previous = scaler.get_scale()
-        scaler.scale(loss).backward()
-        del hidden, logits, loss
         scaler.step(optimizer)
         scaler.update()
         optimizer.zero_grad(set_to_none=True)

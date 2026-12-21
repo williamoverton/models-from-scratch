@@ -476,6 +476,21 @@ description gets each digit and which appears first. Both margins must
 be positive to answer both requests correctly. Check literal questions
 and paraphrases separately. This tests selection, not free generation.
 
+For a development-only wording check, run `scripts/waltzer_assistant/rephrase.py`
+with the same three paths as `adapt.py`. This compares five wordings at
+each station while holding the catalog, requested reading and result fixed.
+No training or tool execution is involved.
+
+Two separate adaptation controls use `prepare.py --variant spaced` or
+`--variant rebind`. Use a **fresh** data directory and adaptation directory
+for each. `spaced` prefixes each argument with one wire-format space so the
+first token can match words inside the user's question. Remove exactly one
+space to recover the payload, never strip arbitrary whitespace. `rebind`
+instead changes about half the training weather catalogs to interchangeable
+names, preserving description-to-call assignments for both observations.
+Neither changes the model or the standard comparison. Compare exact calls
+and replies, not byte-normalized loss between different wire formats.
+
 The score JSON groups matched language examples under `transfer`. Each pair
 has two prompts and two possible continuations. `correct_shift` counts pairs
 where changing the prompt moves the relative likelihood in the intended
