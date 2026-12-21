@@ -1441,6 +1441,25 @@ For the copy hierarchy, the pointer's −0.0382 splits into **0 from the first n
 
 **Next:** give a fresh copy of the same 76k hierarchy with the pointer 1,500 assistant updates in the description-first format. Compare to its existing 1,500-step control. If the signal carries into actual decisions, check the non-pointer sibling too. Evaluate changes to paired choices and initial calls on held-out tool families, not just weather or loss. No updates to shared framing or normal generation. Preflight: verified both encodings of all 8,128 distinct draws among the 9,000 training examples and all 400 validation rows, including no-tool records. Same masks, lengths, labels, inputs after the catalog and data order. Only each `<DESCRIPTION>` and its payload move to just before that tool's `<TOOL>`.
 
+### 21 December 17:17 UTC · Training description-first rescued some names but not actions
+
+Same two 76k bases, 1,500 assistant updates each. Used `adapt.update` and the same batch sampler, learning rates, token masks and evaluation functions. For the intervention only, permuted catalog fields on read and independently re-encoded the structured records for scoring. Checked the same 9,000 training indices, hash `140d65bde33d`, root snapshots and final sampler states. Outputs `adapt-desc-hierarchy-{copy,phrase-read}-76000/`. 145.0 and 133.7 training seconds respectively. Resumed 64K at 67,582 and 67,647.
+
+| Normal → description first | Hierarchy + copy | Hierarchy without copy |
+|---|---:|---:|
+| Unrestricted name /228 | 61 → 79 | 74 → 72 |
+| Right name in either order, requiring both /228 | 49 → 64 | 64 → 58 |
+| Both requests right in both orders /105 | 0 → 3 | 2 → 1 |
+| All arguments given the correct name /228 | 6 → 7 | 14 → 14 |
+| Whole call /228 | 3 → 3 | 4 → 6 |
+| Weather call and grounded response /48 | 0 → 0 | 4 → 4 |
+| Unwanted calls on Q&A with tools /32 | 5 → 8 | 11 → 13 |
+| Unwanted calls on chat /48 | 5 → 10 | 13 → 5 |
+
+The copy assistant's +7.9 points on names has a wide paired 95% interval by schema [−0.9, +16.7]. Always picking the first tool also gets 79. All three robust request switches came from one schema. The layout effect on names was 8.8 points greater with the pointer than without it [−2.7, +19.6]. On weather, the copy model's balanced literal margin changed from −0.012 to +0.029 nats, positive at 23 of 24 stations. The RMS effect of catalog order alone was **1.13 nats**. It still got neither a single pair of literal questions both right nor a single pair of paraphrases both right across 96 catalogs each.
+
+**Decision:** Don't change the protocol or promote the pointer for assistant readiness. Seeing the definition can help a key, but the model still acts mostly on order or name and seldom supplies all arguments. For future post-training, test explicit balanced switches with the same names, order and arguments, varying only which function is needed. Measure restraint separately.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
