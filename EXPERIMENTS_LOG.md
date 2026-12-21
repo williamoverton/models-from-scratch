@@ -1067,6 +1067,25 @@ For `read-base` 76k, take two real requests from one catalog and just their two 
 
 [Run the choice and transfer studies](src/waltzer/README.md#does-choosing-between-descriptions-help-with-real-tool-calls). The [possession exercise](src/waltzer/README.md#can-the-model-track-who-has-what) uses the same single-token training code. Verified 8,192 possession rows, disjoint training and evaluation names and objects, all 1,536 answers under six conditions, and matching exposure at 256 and 512 steps. Report both the trained exercise and transfer to unrelated numeric facts and language questions.
 
+### 21 December 10:49 UTC · The original and all three local attention counts at 76k
+
+**Keep both local layers in the standard architecture.** Across the three attention-residual runs they cost 3% more time than replacing both with convolutions. They gave us the best prediction per token and the least-bad tracking of changed state. No clear advantage on the 128-token passage task itself, or evidence they solve topic drift.
+
+| 182.4M positions | Minutes | Validation | 128-token loss | 256-token loss | Story hits /4,869 | Changed boxes /831 |
+|---|---:|---:|---:|---:|---:|---:|
+| Original, two local | 210.9 | 3.20707 | 2.86230 | 2.80346 | 530 | 127 |
+| Zero local + attention residuals | 222.8 | 3.19832 | 2.85281 | 2.79403 | 572 | 107 |
+| One local + attention residuals | 225.5 | 3.19956 | 2.85826 | 2.79231 | 578 | 114 |
+| Two local + attention residuals | 229.5 | 3.18997 | 2.84876 | 2.78426 | 540 | 161 |
+
+Two versus zero: 128-token loss −0.00405 [−0.01461, +0.00677], 256-token loss −0.00976 [−0.01697, −0.00238]. No clear difference in benefit from the first 192 positions of a 640-token passage. Two versus one: changed boxes +5.65 percentage points [2.72, 8.63]; two versus zero +6.49 [3.49, 9.69]. The high score, 19.37%, is still compatible with random choice among five options. Two local layers got 9/24 category pairs but just 2/24 relations and 3/24 plan changes. In sampled text Anna picked up a solo rather than an instrument. The camping list began sensibly with a table and chairs, then switched to recipe measures.
+
+**Isolate attention residuals:** `read-base` adds 2,048 parameters to the original 53,676,477. Last-five validation means improved on all eight sources at equal exposure. Versus original, passage loss fell at 128 (−0.01354), 256 (−0.01919) and 640 (−0.01544) with all three paired intervals below zero. But at the original's 210.9 minutes, validation was **3.20796 vs 3.20707**, essentially tied. Story word loss −0.134 [−0.178, −0.093], yet the difference in exact hits includes zero. Original vs new: 4 vs 2 hits with no previous mention. Real prefix advantage did not clearly change.
+
+The numeric fact test has an important weakness: getting both room assignments right for Alice can just mean always preferring the first person’s room. Require both people **and** both assignments. None of these four models solved even one of the 16 complete scenes. The two-local version with attention residuals never changed its top choice when just the queried name changed (0/32). Use this stricter score alongside the previous one.
+
+All four snapshots passed strict loading under 60M with optimizer state. Replaying the original reproduced all 24 texts, 512 paired passages and external knowledge scores exactly. The variable-length scorer changed the numeric margins by at most 0.00141 nats and none of the 64 decisions.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
