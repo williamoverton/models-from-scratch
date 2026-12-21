@@ -1,8 +1,8 @@
 # Waltzer nano-model experiments
 
-**Question:** Which looping design produces the best continuations on one RTX 2080, with fewer than 60 million trainable parameters? A model that has simply seen more text is not evidence for its architecture.
+**Question:** Which two looping base models below 60 million trainable parameters should we try on a larger GPU? They must work on the RTX 2080, use context well and learn tool use and short conversations. We are comparing architectures, not delivering a finished assistant.
 
-**Window:** 18 December 2026 22:47 to 22 December 2026 22:47 UTC. Local data and checkpoints stay out of Git. All new runs use the existing eight-source 32K packs. No external training or judging service.
+**Window:** 18 December 2026 22:47 to 22 December 2026 00:24 UTC (revised cutoff). Local data and checkpoints stay out of Git. Matched runs use the existing eight-source 32K packs; 64K has separate packs and matched-text evaluation. No external training or judging service.
 
 ## Starting point · 18 December
 
@@ -904,6 +904,22 @@ Both distractor placements correct 43.26% vs 32.13% routed; static tracking 36.6
 Compare matched 1,500 and 6,000 successful adaptation updates (9,000 and 36,000 draws), including earlier flat snapshots near the active training time of the 76k hierarchies. Look for generalization across unseen tool schemas, correct weather calls **and** answers, use of corrected chat state and restraint on ordinary questions. Separate unseen names, supplied names, counterfactual results, literal requests and paraphrases. Measure general-text loss again after adaptation. For paired uncertainty group multi-tool cases by schema, weather by station and chat by destination. These intervals capture example variation, not training-seed variation.
 
 Require two working looping models below 60M, with strong language prediction on real text, useful context, tolerable repetition and credible assistant learning. Check results per token and per hour, as well as late gains. A win on easy copies alone is not enough. Prefer quality and learning rate over decode speed. Give the second run to a credible alternative, not a duplicate marginal tweak. Freeze choices before evaluating confirmation splits.
+
+### 21 December 02:25 UTC · The first copy head wins by reusing text
+
+`read-copy` at 12k: 3.75986 vs `read-base` 3.89083 in 2,192 vs 2,178 s. Reached sustained 3.8 in 2,010 vs 2,634 s. This shortcut works even before learning: first validation 8.102 vs 10.488. The gap fell from 0.633 at 2k to 0.131 at 12k. Long suffix loss improved on all eight sources (−0.13509 [−0.15370, −0.11668]), near −0.09101. Long prefix gain increased 0.10387. Fact swaps 6 → 8 of 32 but five previous successes lost. No clear improvement in property knowledge or tracking changes.
+
+Partition the **same** 32,768 scored target positions by whether their token ID occurred in the earlier passage. This is not word frequency across the training corpus. Bootstrap passages within source.
+
+| Previous occurrence | Targets | Reader NLL | With pointer | Difference [95%] |
+|---|---:|---:|---:|---:|
+| None | 11,379 | 5.949 | 6.182 | +0.233 [0.210, 0.257] |
+| Only more than 32 positions back | 9,221 | 2.741 | 2.277 | −0.463 [−0.499, −0.431] |
+| Within 32 positions | 12,168 | 1.679 | 1.449 | −0.231 [−0.262, −0.201] |
+
+The pointer took 45.1% of probability mass, still 28.3% when the target was new to the passage. The vocabulary head alone scored those new tokens at 5.780. It is **allocating** too much to copying on those positions, not necessarily losing the ability to predict fresh text. We cannot know the next token's category in advance. Multiplying all pointer mass by 0.9 changed aggregate suffix NLL only from 3.32556 to 3.32232. Raw `copy-detail-12000.npy` columns: group (0,1,2), mixture NLL, vocabulary-only NLL, total pointer mass and pointer share of correct-token probability.
+
+Separate decode-only intervention: keep full prompt copy scores but return some of the mass on **generated** positions to the vocabulary. Full strength reproduced 24/24 samples. At full / half / zero self-copy, prose repetition was 0.95 / 0.43 / 0%, lists 15.59 / 1.61 / 0%. No short answers. Without self-copy, the camping list still went from a bag to “a high bowl” and the reptile list wandered into a math problem. Not a coherence fix. Keep the original decoder for ranking. Follow both prediction and assistant performance at longer exposure.
 
 ## Research notes and hypotheses
 
