@@ -1474,6 +1474,31 @@ Measured the real FP16 → grouped INT8 exporter on the original 76k checkpoint.
 
 The packing format and tokenizer matter more to file size than a 64- vs 800-token attention window. At width 512 the CUDA decoder's FP16 keys and values take 2 KiB per position per attention invocation. A local window of 64 or 128 therefore holds 128 or 256 KiB rather than 1,600 KiB. Same learned projections, except that a shared global mixer also owns eight scalar cross-loop gates. Its second pass reads the first pass's full cache as well as its own short one. The quality test changed local layers to convolutions, **not** global layers.
 
+### 21 December 17:46 UTC · Did the larger vocabulary just need more exposure?
+
+**Keep 32K for now.** At 182.4M nominal targets, the factorised 64K run (53,976,253 parameters, 241.4 active minutes) still trails its matched full-width 32K core (`read-conv`, 53,681,341 parameters, 222.8 minutes) on all eight sources. Same 112,491 held-out bytes, 31,625 vs 32,660 tokens: **1.19415 vs 1.17141 bits/byte**, difference +0.02274 [0.01820, 0.02754]. The deficit did shrink since 42k, by 0.00434 [−0.00056, +0.00914]. The 32K factorised control stopped at 42k. This extension tests a *package* of more tokens plus narrower projections, not one change in isolation.
+
+| Continuation group fixed at 15:51 | Count | 64K deficit at 42k | At 76k | Change [95% interval] |
+|---|---:|---:|---:|---:|
+| No new merge | 155 | 0.0265 | 0.0246 | −0.0019 [−0.0113, +0.0076] |
+| All new merges already seen ≥100 times | 197 | 0.0271 | 0.0230 | −0.0041 [−0.0112, +0.0033] |
+| Crossed 100 in this interval | 123 | 0.0220 | 0.0154 | −0.0066 [−0.0162, +0.0036] |
+| Still one or more under 100 | 37 | 0.0482 | 0.0421 | −0.0061 [−0.0287, +0.0168] |
+
+Both snapshot source cursors, manifests, tokenizers, seeds, batch and context matched the exposure replay. Excluding controls, 77 vs 484 IDs never targeted. Of 32,768 new merges, 382 unseen and 6,816 below 100. The point estimates are consistent with Will's late-learning hypothesis, but all four intervals for the change include zero.
+
+**Surprise: most lost story hits were on words the model could see earlier.** On the 4,869 LAMBADA development endings, 572 → 509 hits (−1.29 percentage points [−2.05, −0.53], clustered by answer word). Split using the exact space-prefixed answer encoding:
+
+| Ending | Count | 32K hits | 64K hits | Extra 64K loss, nats/word |
+|---|---:|---:|---:|---:|
+| Same encoding | 4,050 | 455 | 448 | +0.260 |
+| Changed encoding, word seen earlier | 708 | 117 | 61 | +2.241 |
+| Changed encoding, absent word | 111 | 0 | 0 | −0.313 |
+
+In the middle row, the difference with **only the last 12 words** was −0.080 [−0.283, +0.132]. The 64K model benefited 2.321 [2.041, 2.604] nats/word **less** from the longer prefix. Even on 656 repeated examples whose new pieces had ≥100 exposures, it lost 2.039 nats/word. Excluding first-word boundary mismatches and nearby repeats, there were 426 cases where several pieces became one, e.g. “ michael”, “ grandma”, “ attic”. Hits fell 75 → 37. For 3,109 distant repeats with unchanged encodings, 413 → 414. This exploratory result points to a problem using the context for newly merged words, not just recognizing them alone. Predicting successive subpieces also gives the smaller vocabulary multiple opportunities to exploit a partial match. We haven't established why.
+
+**Some positive signals.** 64K beat its matched core on ordinary property choices (54.2 vs 49.4%), both invented-name variants (44.0 vs 39.7%) and net-changed boxes (129 vs 100/805). Against the stronger standard two-local model, no clear advantage on either property test and **29 fewer** changed boxes [−6.4, −0.7 points]. The 64K model shifted its location preferences in the expected direction in 291/300 stories vs 231 for standard, but both solved 0/300 swaps and both picked the two correct locations in only 69/1,350 originals. Generated Anna picked up Ben's piano; the reptile list turned into equations. Keep the common assistant test before selection.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
