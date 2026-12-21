@@ -800,6 +800,14 @@ Use `--schedule-steps` to isolate the long runs. Estimate 16 active hours per mo
 
 Started the two-local `read-base` reference at seed 42, 320,000 schedule steps (768M targets). First 500 CUDA updates in `read-base-decay320000-s42-b3`: validation 8.03388, 0 skips, LR 0.0000234375. Paused for the ongoing screens. Verified schedule metadata, already-completed stage reuse for old and new directories, rejection of 0, negative and non-aligned schedules, and peak/midpoint/floor/after-floor LR 0.0003/0.000165/0.00003/0.00003. No held-back evaluations opened.
 
+### 21 December 00:15 UTC · Close the 100.8M screen
+
+`less-conv` scored 3.39474 in 7,333 s, essentially level with the original but slower. Sustained 3.6 took 71.4 min vs 65.3 with `more-conv`. Compared with the latter, no clear suffix difference (+0.00587 [−0.00240, 0.01440]); 4/32 fact swaps, losing nine and gaining none. Repeated 4-grams only 0.18%, yet camping went from a sitting bag to a house and an animal. Low repetition alone is not coherence.
+
+`deep-64` scored 3.42646 in 6,904 s; 74.1 min to sustained 3.6. Worse than `pyramid-16` on all eight suffix sources (+0.01227 [0.00356, 0.02065]); 7/32 swaps, 2.76% repetition. Bypassing the single central block cost just 0.00068. This does not ablate the entire stack, but neither extra depth nor narrow channels justified their cost here.
+
+Audited all 18 extended research snapshots: 42k validation and score steps match, tokenizer hashes match their reports, optimizer states present and strict model loading on meta succeeds. Parameter range 45,554,877–54,724,782. Proceed with the three local-attention counts, two hierarchies, 64K and the two faster flat controls at 76k. Keep confirmation data closed.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
