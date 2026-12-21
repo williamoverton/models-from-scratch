@@ -556,6 +556,13 @@ untrained synonyms and all four two-event sequences. Getting **both**
 first event alone. This intervention changes several training features
 together and uses more input tokens, not more supervised answers.
 
+To isolate teaching order from the mix of examples, repeat the exercise
+with `staged --steps 1024` and `mixed --steps 1024` (no `--varied`).
+Both include exactly the plain and varied 512-update datasets above.
+`staged` teaches retrieval first, then variations on the same scenes;
+`mixed` shuffles all rows together. Compare at the **end**: halfway through,
+only the staged run has seen all the plain examples.
+
 ### Does choosing between descriptions help with real tool calls?
 
 `intent.py` takes single-call examples from the assistant experiment's

@@ -195,23 +195,41 @@ def training_copy(snapshot, tokenizer_path):
     return metadata, tokenizer, model, optimizer, torch.amp.GradScaler('cuda')
 
 
+def training_rows(tokenizer, order, steps, varied):
+    """Return canonical rows and their presentation order, independently auditable."""
+    seed = SETTINGS.seed
+    combined = order in ('staged', 'mixed')
+    n = steps * (BATCH // 4)
+    train = scenes(Random(seed), n // 2 if combined else n, TRAIN_NAMES, objects(tokenizer, TRAIN_WORDS))
+    if combined:
+        # Match the original two exercises exactly, including the underlying scenes.
+        train = list(train)
+    records = []
+    for vary in (False, True) if combined else (varied,):
+        variation = Random(seed + 3) if vary else None
+        records.extend(row for scene in train for row in rows(tokenizer, scene, 'train', variation=variation))
+
+    indices = list(range(len(records)))
+    rng = Random(seed + 1)
+    if order == 'mixed':
+        rng.shuffle(indices)
+    elif order in ('shuffled', 'staged'):
+        # Match the shuffled exercise at halfway, including within each stage.
+        chunk = len(indices) // (4 if combined else 2)
+        indices = [i for start in range(0, len(indices), chunk)
+                   for i in rng.sample(range(start, start + chunk), chunk)]
+    return records, indices
+
+
 def run(snapshot, order, steps, varied):
     """Adapt in memory with a fresh optimizer and fixed held-out probes."""
     metadata, tokenizer, model, optimizer, scaler = training_copy(snapshot, TOKENIZER)
     context_length = metadata['settings']['context_length']
     seed = SETTINGS.seed
-    train = scenes(Random(seed), steps * (BATCH // 4), TRAIN_NAMES, objects(tokenizer, TRAIN_WORDS))
-    variation = Random(seed + 3) if varied else None
-    records = [row for scene in train for row in rows(tokenizer, scene, 'train', variation=variation)]
-    indices = list(range(len(records)))
-    if order == 'shuffled':
-        # Match the examples seen by halfway as well as at the final measurement.
-        rng = Random(seed + 1)
-        half = len(indices) // 2
-        indices = rng.sample(range(half), half) + rng.sample(range(half, len(indices)), half)
+    records, indices = training_rows(tokenizer, order, steps, varied)
     test = list(scenes(Random(seed + 2), 64, TEST_NAMES, objects(tokenizer, TEST_WORDS)))
     held_out, hashes = {}, {}
-    for split in SPLITS + (EXTRA_SPLITS if varied else ()):
+    for split in SPLITS + (EXTRA_SPLITS if varied or order in ('staged', 'mixed') else ()):
         examples = [row for scene in test for row in rows(tokenizer, scene, split)]
         hashes[split] = digest(examples)
         held_out[split] = list(batches(examples, range(len(examples)), context_length))
@@ -243,12 +261,14 @@ def main():
     """Write one exclusive report beside the immutable snapshot."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('snapshot', type=Path)
-    parser.add_argument('order', choices=('paired', 'shuffled'))
+    parser.add_argument('order', choices=('paired', 'shuffled', 'staged', 'mixed'))
     parser.add_argument('--steps', type=int, required=True)
     parser.add_argument('--varied', action='store_true', help='Vary phrasing and teach single trades or keeps.')
     args = parser.parse_args()
     if args.steps <= 0 or args.steps % 2:
         parser.error('--steps must be positive and even')
+    if args.varied and args.order in ('staged', 'mixed'):
+        parser.error('staged and mixed already include both plain and varied examples')
     if not args.snapshot.is_file():
         parser.error('Expected a snapshot file')
     condition = args.order + ('-varied' if args.varied else '')

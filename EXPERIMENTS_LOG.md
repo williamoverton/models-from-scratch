@@ -1105,6 +1105,26 @@ Checks: 33–34s of RTX 2080 training per copy, same initial scores, original ba
 
 **Longer free generation:** replayed all 24 original and 24 attention-residual prefixes exactly, then continued up to 384 tokens. Neither had a prose sample with ≥25% late four-token repetition. Lists were different: original 5.96% vs 24.13% mean late repetition with attention residuals (only four lists). Both lost the subject, e.g. the camping list became a fraction calculation. Repetition underestimates the coherence problem.
 
+### 21 December 11:02 UTC · Same examples, different teaching order
+
+[Roque and Velasco](https://arxiv.org/abs/2509.24356) found simpler-first pretraining helpful for smaller models. [Mordig et al.](https://arxiv.org/abs/2603.27226) found no consistent easy-first advantage in deductive post-training. Test both orders rather than changing the number of lessons and attributing the gain to a curriculum. [Jung et al.](https://arxiv.org/abs/2611.29171) also found operation wording important when recurrent Transformers face longer sequences. Our two-event check is deliberately tiny, not their length benchmark.
+
+`read-base`, 76k. Join the exact two 8,192-row datasets above. Compare **plain then varied** vs **shuffle all** for 1,024 updates on fresh copies. Same 508,436 unpadded input tokens, padded width, labels, schedule, initial scores, test sets and content hash. Only the presentation order changes. The mixed arm had 4,163 plain examples in its first half vs all 8,192 for staged. Training took 68.1 vs 68.8 seconds.
+
+| Check | Plain then varied | Shuffle all |
+|---|---:|---:|
+| New scene, syntax, question and long gap all correct /64 scenes | 63 | 54 |
+| Traded /256 questions | 246 | 241 |
+| Both kept and traded correct /64 scenes | 53 | 50 |
+| “Exchanged” instead of “traded” /256 | 28 | 16 |
+| Trade then keep /256 | 179 | 196 |
+| Trade twice /256 | 7 | 19 |
+| All four two-event sequences /64 scenes | 0 | 0 |
+
+A complete scene requires the right object in the two-way comparison for both people under both assignments. Per-question scores require the right word across the whole vocabulary. With staged training, phrasing robustness improved 14.1 percentage points [6.2, 23.4] over mixed. No clear advantage on the joint one-event check (+4.7 [−4.7, 15.6]). The big jump from the 512-update runs changes both data and training time. **Don't credit it to sorting.** Both models learned something close to “if I see traded anywhere, flip once.” Neither solved a numeric scene. The apparent comparative-language gain (2 → 8 paired answers for staged) came entirely on questions whose answer was mentioned second. It solved no complete comparative scene across both question directions.
+
+A better assistant exercise would include multiple ways to request the same action, changes that cancel each other out, and questions about either the original **or** final state. Reserve different paraphrases and longer chains to test actual transfer. Do not add this narrow exercise to general pretraining on this evidence. Verified the old three row/order hashes, new permutations, split identities, base hash and argument guards. Resumed pretraining at 45,767 with its own optimizer.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
