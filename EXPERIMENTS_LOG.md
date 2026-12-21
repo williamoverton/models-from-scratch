@@ -13,6 +13,7 @@ The notebook is chronological. To follow one question across several days:
 - **Does compression buy better thinking?** [Four-token versus sixteen-token states](#20-december-1058-utc--the-hierarchy-uses-phrases-much-more-than-concepts), [same time versus same data](#21-december-1148-utc--the-hierarchy-is-still-ahead-by-time-not-by-exposure) and [the fresh equal-hour comparison](#21-december-1227-utc--pre-register-an-equal-hour-comparison).
 - **How much text fits?** [Training a tokenizer on more text](#21-december-0046-utc--eight-times-the-tokenizer-sample), [the larger vocabulary after more training](#21-december-1746-utc--did-the-larger-vocabulary-just-need-more-exposure), [4K context on the 2080](#21-december-1921-utc--can-we-actually-use-4k-on-this-rtx-2080) and [browser download sizes](#21-december-1738-utc--what-would-a-browser-download-weigh).
 - **Does the model track what happened?** [Story endings](#21-december-0725-utc--can-waltzer-finish-a-story-when-copying-is-not-enough), [moving objects](#21-december-1056-utc--a-model-can-retrieve-the-object-yet-ignore-the-trade), [changing plans](#21-december-1302-utc--actually-change-it-vs-i-considered-it) and [copying inside the hierarchy](#21-december-1448-utc--the-copy-enabled-hierarchy-at-1824m-targets).
+- **Can it select relevant evidence?** [Reading protocol](#21-december-2252-utc--can-the-base-pick-the-relevant-passage), [training overlap](#21-december-2257-utc--is-the-faster-model-seeing-new-data) and [competing science passages](#21-december-2304-utc--the-blue-whale-or-a-virtual-image).
 - **Can it learn to be an assistant?** [What we measure](#21-december--decision-criteria-before-the-extended-assistant-tests), [choosing versus spelling a tool name](#21-december-1321-utc--is-the-assistant-choosing-badly-or-just-misspelling-the-name), [problem-solving data](#21-december-1549-utc--more-qa-and-maths-improved-those-sources-not-tool-use) and [why tool order matters](#21-december-1710-utc--the-first-description-can-pull-the-pointer-towards-the-second-name).
 
 ## Starting point · 18 December
@@ -1541,7 +1542,7 @@ There isn't a smallest “useful” size independent of the job. These are **rel
 - [KLM 1.6-Chat](https://huggingface.co/MinimaLabs/KLM-1.6-Chat) at 99M is a useful aspirational comparison: 512 width, 24 layers, QK norm, attention residuals, 4.1K vocabulary, n-gram memory. Reports 63.2 on three-turn English Multi-IF; the authors flag forgetting earlier turns and mixing up numbers returned by tools. The [base](https://huggingface.co/MinimaLabs/KLM-1.6) saw 128B tokens in groups of seven then 180B next-token positions. Chat training included a 10B-token long-context phase, ~45B supervised tokens, specialist RL and distillation. Not a demonstration that changing the architecture or frequency base alone will get us there.
 - Relevant failure: KLM reports an anti-repetition intervention cut looping on susceptible prompts from 13% to 0.5% but dropped BFCL AST from 35.9 to 9.8. Don't penalize copying a name, argument or result just to reduce repeated prose. [Google](https://gemma.ai/models/functiongemma/model-card/) reports 58% → 85% on Mobile Actions by tuning its specialist on that target task. Narrowing the domain is a serious alternative to increasing the parameter count.
 
-**Target for later post-training:** use a small, familiar toolbox on unfamiliar requests. For “Weather in York” followed by “Actually, New York”, select the weather tool with the corrected city and report the temperature the tool actually returned. Test same-format distractors and cases needing no call. Don't equate legal syntax, an isolated assistant response given the correct history, and a successful end-to-end interaction.
+**Initial proposal for later post-training (superseded at 22:47):** use a small, familiar toolbox on unfamiliar requests. For “Weather in York” followed by “Actually, New York”, select the weather tool with the corrected city and report the temperature the tool actually returned. Test same-format distractors and cases needing no call. Don't equate legal syntax, an isolated assistant response given the correct history, and a successful end-to-end interaction.
 
 ### 21 December 19:19 UTC · What did the convolution-heavy core give up?
 
@@ -1685,6 +1686,46 @@ Will clarified that the base should stay general-purpose. Tool use is a **transf
 - Independently replayed the saved sampler one batch at a time. Verified distinct questions, fresh argument tuples, at least one unseen value and four or more distinct prior rows with the exact declaration. Both vocabularies selected the same indices and fit all 1,408 examples (maximum 255/250 tokens). A mismatched cursor was rejected. The existing question rewording check used the shared assistant loader and reproduced the original prompts.
 
 Stopped the extra familiar-tool sweep after this one diagnostic. A correct call on a rehearsed task would greatly overstate general tool use. Keep the unseen declarations, parametric order swaps, counterfactual results and irrelevant-tool controls for comparisons. The copy-head adaptation saved at update 346 and resumed from that cursor without resetting.
+
+### 21 December 22:52 UTC · Can the base pick the relevant passage?
+
+[AllenAI’s SciQ](https://huggingface.co/datasets/allenai/sciq) provides science questions with supporting evidence. Use the [harness prompt](https://github.com/EleutherAI/lm-evaluation-harness/blob/main/lm_eval/tasks/sciq/sciq.yaml), not an assistant prompt. No updates, examples in the prompt or external judge. Score the whole answer by summed log probability. Of 1,000 validation questions, 113 have no passage and three have duplicate choices. Of the remaining 884, **746 have exactly one choice mentioned in the passage and it's correct**. A model could score well without even reading the question.
+
+Before scoring: remove the question, then separately remove the passage. Also pair different passages so both candidate answers occur, neither is in either question and both answers have the same token count. Ask two questions with opposite answers, then reverse passage order. Require all four decisions, with ties failing. Compare against both questions without evidence. Pair within the split using seed 6108 without replacement. This tests question sensitivity, not broad scientific reasoning: topic words and syntax may be enough. No pretraining overlap guarantee. Compare the original and leading 32K models, keeping the test split closed until selection.
+
+### 21 December 22:57 UTC · Is the faster model seeing new data?
+
+Replayed the source schedule and seed-42 epoch permutations up to the longest proposed clock, including the training-only numeric citation filter. FP16 retries do not advance the cursor. These are data counts for a schedule, **not** claims the longer runs have finished.
+
+| Updates | Training windows | Repeated full windows after first occurrence | Non-padding targets |
+|---:|---:|---:|---:|
+| 52,000 | 156,000 | 17 | 124,520,247 |
+| 76,000 | 228,000 | 31 | 181,991,540 |
+| 97,500 | 292,500 | 40 | 233,476,494 |
+| 104,000 | 312,000 | 44 | 249,043,400 |
+| 195,000 | 585,000 | 102 | 466,959,281 |
+
+No repeated indices within any source. At most 1.694% of any pack consumed, on YouTube. Content duplicates count identical 801-ID windows after citation removal and padding, by 128-bit BLAKE2b digest. Most were within YouTube (52) and Swallow Math (37). This does not check near duplicates. For the longer clock, the extra 217.9M targets are almost entirely from new windows.
+
+**Development overlap:** looked for contiguous 16-ID sequences sampled every eight tokens plus the final 16 from 4,869 LAMBADA stories, 832 qualifying science passages and 420 qualifying questions. Looked at every offset inside all 585,000 training windows, comparing full sequences after a four-token filter. No story matches. No SciQ matches through 104k, but at 195k three science passages and one of their questions match FineWeb or FineWeb-Edu. Before scoring, mark zero-based rows 412, 471 and 880 for a sensitivity check on **both** arms: omit them and all three affected pairs (881 questions, 364 pairs retained). A match can be stock wording, and this check misses short, paraphrased or differently tokenized material. All 4,854 development variants have stable answer boundaries, fit within 741 input tokens and preserve the two questions and opposing targets through both orders. No confirmation texts inspected.
+
+### 21 December 23:04 UTC · The blue whale or a virtual image?
+
+At 76k, standard and hierarchical Waltzer both scored “the blue whale” higher for the largest animal and “a virtual image” higher for diverging light rays, given one passage per question. Without passages, they also distinguished those two possible answers. With both passages present, **both models preferred the answer from the last passage for both questions**. Reversing the passages flipped their answers (SciQ validation rows 402 and 342).
+
+| Frozen base | Four choices: question only /884 | Passage only /884 | Passage + question /884 | Two choices: both questions right without text /367 | Both right with text in both orders /367 |
+|---|---:|---:|---:|---:|---:|
+| Original | 316 | 644 | 628 | 191 | 57 |
+| Standard + attention residuals | 336 | 638 | 615 | 183 | 63 |
+| Phrase loop + attention residuals | 334 | 632 | 604 | 173 | 59 |
+| Standard + copy | 294 | 730 | **744** | 151 | **7** |
+
+- The pointer improves the usual four-choice score by 14.59 percentage points [11.54, 17.76] but **loses 15.26 points [11.17, 19.35]** on the two-passage check versus standard. Removing the three pairs flagged for possible training overlap: 7 vs 61 of 364. Restricting to exactly one mention of each answer: 3 vs 24 of 134. No clear separation between the other three bases. Intervals resample questions or whole pairs, 4,000 draws.
+- Requiring four correct decisions is harder than requiring two. At the **individual question** level, averaging both orders, adding the two passages still cost standard 10.69 points [8.17, 13.22] vs no evidence with the same two alternatives. Hierarchy lost 10.49 and copy lost 16.14. These comparisons do not isolate input length or show that the models can't use a shorter, relevant excerpt.
+- There is still a question signal. For each order, sum the two correct-answer log margins. A fixed preference for one answer cancels. Standard favoured the correct joint assignment in both orders on **326/367** pairs, hierarchy 322, copy 310. This calculation has both questions and knows the answers must differ. It is not an available score for a user asking just one question. Moving an answer later increased its preference on 359/367 pairs for standard, including 148/153 with equal mention counts. An increase does not mean the final decision flipped.
+- Isolated 6k assistant copies: the pointer improved exact calls 6 → 10/228 and argument sequences with the correct name supplied 23 → 30. No convincing routing improvement: 59 → 57 names, only 0 → 1/105 paired catalogs correct both ways. Preserve the pointer results as evidence about copying, **not** as a generalist finalist.
+
+All four runs scored 4,854 cases each on the RTX 2080. Matched original row IDs and order pairs and checked finite scores. Repeat on the fresh clocks. Keep the shorter-list evidence and the two-passage test separate.
 
 ## Research notes and hypotheses
 

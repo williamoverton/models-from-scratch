@@ -352,6 +352,34 @@ hf download BabyLM-community/BabyLM-2026-Strict-Evals --repo-type dataset \
 uv run --locked python -m pretraining.knowledge trained-models/waltzer-rd-20261218/three-s42-b3/pretrain-latest.pt
 ```
 
+#### Can Waltzer use a science passage to answer the right question?
+
+Use the 32K tokenizer and [AllenAI's SciQ](https://huggingface.co/datasets/allenai/sciq)
+(CC BY-NC 3.0). This is a local reading diagnostic, not a leaderboard score.
+Download only validation for development:
+
+```sh
+lab=trained-models/waltzer-rd-20261218
+hf download allenai/sciq data/validation-00000-of-00001.parquet --repo-type dataset \
+  --revision 2c94ad3e1aafab77146f384e23536f97a4849815 --local-dir "$lab/sciq"
+uv run --locked python -m pretraining.science "$lab/read-base-s42-b3/snapshot-76000.pt"
+```
+
+The model scores four completions by summed log probability. `full`,
+`question` and `passage` compare both inputs against either alone. A positive
+margin means the correct completion beat every alternative. `group`
+records whether the answer was the only option mentioned in the passage,
+one of several, or absent. Rows need a passage and four distinct answers.
+
+The second check puts **two** passages together, with a different answer
+in each. Both answers have the same token count. Ask each question separately,
+then reverse the passages. Group by the two row IDs in `science-validation-STEP.json`.
+Count a pair only when both questions have positive margins in both orders
+(`forward`, `backward`). Compare to the same two choices with no passages
+(`pair-question`). Reserve the `test` file and `--final` for frozen candidates.
+
+#### How much context helps?
+
 For a separate long-range check, run:
 
 ```sh
