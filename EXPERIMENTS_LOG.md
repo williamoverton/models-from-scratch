@@ -1426,6 +1426,21 @@ The current order in `tool_calling/framing.py` is name → parameters → descri
 
 **Test before changing any training.** Keep the 6k assistant weights frozen. Take both hierarchies at 76k and flat models ± copying at 42k. For each of 384 validation decisions replay the normal layout. On pointer models, hold the query fixed and take just the two digit keys from the same input with descriptions exchanged, not aliases or question. Split the correct-minus-wrong pointer score into half the difference (key effect, by position) and half the sum (query against the average keys). The first-key effect must be zero. Report the equal-length half separately to control for position shifts. Then put each description and its marker immediately before its own `<TOOL>` marker, preserving all tokens, and repeat. This is a new format **at inference only**. A shift in probability alone is not a successful call.
 
+### 21 December 17:10 UTC · The first description can pull the pointer towards the second name
+
+Replayed all **1,536** original margins exactly on the 2080, then ran the new order. Both 6k copy assistants gave over 99.9% of the probability on `1` and `2` to the pointer on literal prompts. These are two forced choices after a supplied `read_`, not generated tool calls.
+
+| Literal question, 24 stations × 8 variants | Mean correct minus other, nats | With description first | Correct choices /192 |
+|---|---:|---:|---:|
+| Flat, 42k | −0.0024 | +0.0153 | 96 → 96 |
+| Flat + copy, 42k | −0.0022 | +0.0348 | 98 → 106 |
+| Hierarchy, 76k | −0.0014 | −0.0012 | 96 → 96 |
+| Hierarchy + copy, 76k | −0.0380 | +0.1035 | 86 → 96 |
+
+For the copy hierarchy, the pointer's −0.0382 splits into **0 from the first name, −0.0374 from the second**, and −0.0008 from the query term. The second key still shifts −0.0252 on the equal-length half. With descriptions first: +0.0567 and +0.0408 from the two keys and +0.0062 from the query. All 24 station means went from negative to positive. On paraphrases, the total moved −0.0132 → +0.0487 but only −0.0020 → +0.0023 at equal lengths. No station passed all eight decisions under either layout for any model. Full components: `adapt-*/alias-keys-6000.json`. Pretraining resumed at 66,631, same optimizer.
+
+**Next:** give a fresh copy of the same 76k hierarchy with the pointer 1,500 assistant updates in the description-first format. Compare to its existing 1,500-step control. If the signal carries into actual decisions, check the non-pointer sibling too. Evaluate changes to paired choices and initial calls on held-out tool families, not just weather or loss. No updates to shared framing or normal generation. Preflight: verified both encodings of all 8,128 distinct draws among the 9,000 training examples and all 400 validation rows, including no-tool records. Same masks, lengths, labels, inputs after the catalog and data order. Only each `<DESCRIPTION>` and its payload move to just before that tool's `<TOOL>`.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
