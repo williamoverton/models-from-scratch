@@ -822,6 +822,14 @@ Reconstructed the exact 42k schedule including ignored labels. Of 32,756 ordinar
 
 The original tokenizer used 8,000 stratified 4,096-ID excerpts from the old 8K packs. More representative samples may improve merge ranking, but cannot guarantee more exposures to rare pieces. Compare on the same held-out text before changing tokenization or packs.
 
+### 21 December 00:39 UTC · Coarse reasoning followed by token refinement
+
+Queued `hierarchy-refine` at 12k following `hierarchy-routed`: 3 concept passes, 3 phrase passes with reads, then 2 passes through the same three token output layers. 54,342,645 parameters, only 11,291 above routed. This tests the combined compute allocation, not which extra pass helps. No explicit topic or grammar labels.
+
+A 783-token cache check exposed a real issue: during routed prompt prefill, padding displaced valid keys from later passes' local attention rings. The first new phrase then differed despite matching boundary decisions. Trim the two prompt buffers before filling caches (two scalar reads at prefill, none per generated token). The original 0.5343 maximum logit error at this prompt fell to 0.00195. CUDA checks passed on routed, refinement, fixed phrase and contrastive models: 3×800 training graph with finite gradients, masked targets, causal prefix changes, six decode starts from 1 through 783, maximum logit difference 0.00342. Refinement peaked at 2,873 MiB allocated. Rechecked EMA and label alignment, and all 45 config round trips. No training math changed for the running routed checkpoint.
+
+The research cutoff has moved to **22 December 00:24 UTC**. The original two 16-hour schedules no longer fit. Preserve the eight 76k studies and use remaining time for a shorter matched-hour comparison, calibrating fresh schedules from measured throughput. Keep the earlier 500-step calibration separate; never compress a schedule mid-run.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

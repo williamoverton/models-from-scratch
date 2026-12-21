@@ -97,6 +97,15 @@ def _phrase_hierarchy() -> HierarchyConfig:
     ))
 
 
+def _refinement_hierarchy() -> RoutedConfig:
+    """Think at both compressed rates before revisiting the full token stream."""
+    first, conv, last, down, concept, up, phrase, *output = _phrase_hierarchy().block_schedule
+    return RoutedConfig(block_schedule=(
+        first, conv, last, down, replace(concept, passes=3), up,
+        replace(phrase, passes=3), Loop(tuple(output), passes=2),
+    ))
+
+
 # Preserve the two global reads while changing the ratio of local attention to convolution.
 MODELS = {
     'hierarchy': HierarchyConfig(),
@@ -105,6 +114,7 @@ MODELS = {
     'hierarchy-contrastive': HierarchyConfig(future_objective='contrastive'),
     'hierarchy-phrase-read': _phrase_hierarchy(),
     'hierarchy-routed': RoutedConfig(block_schedule=_phrase_hierarchy().block_schedule),
+    'hierarchy-refine': _refinement_hierarchy(),
     'control': _BASE,
     'three': _core(_CORE.blocks, 3),
     'pyramid-16': _pyramid(16),

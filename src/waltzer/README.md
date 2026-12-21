@@ -311,6 +311,11 @@ length. CUDA graphs process padded buffers, so fewer boundaries do not
 automatically mean fewer operations. Future targets follow the original
 token positions of the learned boundaries.
 
+`hierarchy-refine` keeps the learned boundaries and phrase residual reads.
+It runs three passes each at concept and phrase rates, then runs the
+three output blocks twice at token rate with shared weights. Compare
+against `hierarchy-routed` for the combined effect of extra passes.
+
 `factor-32k` and `factor-64k` keep the `read-conv` core at width 512
 and use one 256-wide token table for input and output. Separate linear
 layers expand the inputs and narrow the output states. `factor-64k`

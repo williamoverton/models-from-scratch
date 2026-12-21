@@ -1,12 +1,12 @@
 """Process fixed or content-selected causal anchors, retaining both skip paths."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import torch
 from torch import nn
 
 from shared.config import Loop, ModelConfig
-from shared.model import LanguageModel, _apply_block
+from shared.model import LanguageModel, LoopBlock, _apply_block
 
 from .chunking import Router
 from .future_targets import FutureTargets
@@ -32,12 +32,6 @@ class RoutedConfig(HierarchyConfig):
     ratio_weight: float = 0.03
 
 
-def _last_valid(values, valid):
-    """Select the last real position, not the end of the padded graph buffer."""
-    index = valid.sum(1, keepdim=True) - 1
-    return values.gather(1, index.unsqueeze(-1).expand(-1, -1, values.size(-1)))
-
-
 def _routed(router, vectors, states, step, parent):
     """Compact a prompt or advance one causal router clock in the decode graph."""
     if step is None:
@@ -47,17 +41,22 @@ def _routed(router, vectors, states, step, parent):
         if states is None:
             return route.vectors, None, route, route.expand
 
+        # Decode prefill is one prompt outside graph capture. Trim once per scale:
+        # padded keys would evict real positions from later passes' local KV rings.
+        length = int(route.valid.sum())
+        route = replace(route, vectors=route.vectors[:, :length], valid=route.valid[:, :length],
+                        indices=route.indices[:, :length])
         # Each scale remembers its own last input, decision, anchor and smoothed output.
         key, accepted, clock, anchor, average = (next(states) for _ in range(5))
-        key.history = router.k(_last_valid(vectors, valid))
-        accepted.history = route.boundaries.gather(1, valid.sum(1, keepdim=True) - 1)
-        clock.history = route.valid.sum(1) - 1
-        anchor.history = _last_valid(route.vectors, route.valid)
+        key.history = router.k(vectors[:, -1:])
+        accepted.history = route.boundaries[:, -1:].clone()
+        clock.history = route.indices.new_full((1,), length - 1)
+        anchor.history = route.vectors[:, -1:].clone()
 
         def prefill(values):
             """Seed the recurrent smoother at the last valid anchor."""
             smoothed = route.smooth(values)
-            average.history = _last_valid(smoothed, route.valid).float()
+            average.history = smoothed[:, -1:].float().clone()
             return route.broadcast(smoothed)
 
         return route.vectors, None, route, prefill
@@ -114,7 +113,7 @@ class HierarchyModel(LanguageModel):
 
     def _levels(self, vectors, states=None, step=None):
         """Return token, phrase and concept states, never reading a future group."""
-        first, conv, last, down, loop, up, *phrase_loops, out_conv, out_attn, finish = self.blocks
+        first, conv, last, down, loop, up, *decoder = self.blocks
         for block in (first, conv, last):
             vectors = _apply_block(block, vectors, states, step)
         phrases, phrase_step, phrase_route, to_tokens = (
@@ -128,11 +127,15 @@ class HierarchyModel(LanguageModel):
 
         # The skips carry all intervening tokens, including an unfinished group.
         phrases = _apply_block(up, phrases + to_phrases(self.to_phrase(concepts)), states, phrase_step)
-        for phrase_loop in phrase_loops:
-            phrases = phrase_loop._run_passes(phrases, states, phrase_step)
+        if isinstance(decoder[0], LoopBlock):
+            phrases = decoder[0]._run_passes(phrases, states, phrase_step)
+            decoder = decoder[1:]
         vectors = vectors + to_tokens(self.to_token(phrases))
-        for block in (out_conv, out_attn, finish):
-            vectors = _apply_block(block, vectors, states, step)
+        for block in decoder:
+            if isinstance(block, LoopBlock):
+                vectors = block._run_passes(vectors, states, step)
+            else:
+                vectors = _apply_block(block, vectors, states, step)
         return vectors, phrases, concepts, phrase_route, concept_route
 
     def hidden(self, token_ids):
