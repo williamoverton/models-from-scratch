@@ -33,7 +33,7 @@ def _greedy_answers(model, tokenizer, cases):
         generated = []
         finished = torch.zeros(len(rows), dtype=torch.bool, device='cuda')
         for offset in range(limit):
-            logits = model.logits(model.hidden(batch)[row, sizes + offset - 1]).float()
+            logits = model.scores(batch, model.hidden(batch), (row, sizes + offset - 1)).float()
             finite = logits.isfinite().all(1)
             logits[:, controls['<ASSISTANT>']] = -torch.inf
             token = logits.argmax(1).masked_fill(~finite, -1)
@@ -127,7 +127,7 @@ def evaluate(model, tokenizer, records, structured_path: Path, *, generate: bool
                 inputs, targets = pack_batch(batch, torch.device('cuda'))
                 keep = targets != IGNORE_TARGET
                 # Project only supervised states; full 64K logits over padding would dominate memory.
-                logits = model.logits(model.hidden(inputs)[keep])
+                logits = model.scores(inputs, model.hidden(inputs), keep)
                 losses = token_losses(logits.unsqueeze(0), targets[keep].unsqueeze(0), 'none')
                 if not torch.isfinite(losses).all().item():
                     raise FloatingPointError('Non-finite validation loss')

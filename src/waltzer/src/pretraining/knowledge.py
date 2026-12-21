@@ -82,7 +82,7 @@ def _scores(model, tokenizer, choices):
     indices = torch.tensor(rows, device='cuda')
     steps = torch.tensor(positions, device='cuda')
     hidden = model.hidden(batch[:, :-1])
-    logits = model.logits(hidden[indices, steps])
+    logits = model.scores(batch[:, :-1], hidden, (indices, steps))
     losses = F.cross_entropy(logits, batch[indices, steps + 1], reduction='none')
     return [-sum(values) for values in _split(losses.tolist(), lengths)]
 

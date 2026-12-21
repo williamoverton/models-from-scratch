@@ -95,8 +95,8 @@ def _scores(model, tokenizer, device, prompt, choices):
     # Right padding cannot affect earlier causal states. Exclude it from the score.
     width = max(map(len, rows))
     ids = torch.tensor([row + [0] * (width - len(row)) for row in rows], device=device)
-    hidden = model.hidden(ids[:, :-1].contiguous())[:, n - 1:]
-    logits = model.logits(hidden).float()
+    inputs = ids[:, :-1].contiguous()
+    logits = model.scores(inputs, model.hidden(inputs), (slice(None), slice(n - 1, None))).float()
     scores = logits.log_softmax(-1).gather(-1, ids[:, n:].unsqueeze(-1))
     return torch.stack([scores[i, :len(row) - n].sum() for i, row in enumerate(rows)]).tolist()
 

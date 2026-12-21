@@ -20,6 +20,7 @@ from shared.precision import autocast
 from .coherence import evaluate
 from .config import PretrainConfig, PretrainSettings
 from .context_quality import context_quality
+from .copy_head import CopyConfig, CopyHierarchyConfig
 from .draft import DraftConfig, build_model
 from .hierarchy import HierarchyConfig, HierarchyModel, RoutedConfig
 from .pretrain_checkpoint import LATEST
@@ -115,6 +116,9 @@ MODELS = {
     'hierarchy-phrase-read': _phrase_hierarchy(),
     'hierarchy-routed': RoutedConfig(block_schedule=_phrase_hierarchy().block_schedule),
     'hierarchy-refine': _refinement_hierarchy(),
+    'hierarchy-copy': CopyHierarchyConfig(block_schedule=_phrase_hierarchy().block_schedule,
+                                          future_objective='contrastive'),
+    'read-copy': CopyConfig(block_schedule=_reads(_BASE, (2, 4, 6, 8)).block_schedule),
     'control': _BASE,
     'three': _core(_CORE.blocks, 3),
     'pyramid-16': _pyramid(16),
@@ -255,6 +259,8 @@ def checkpoint_config(settings: dict) -> ModelConfig:
     cls = DraftConfig if 'draft_weight' in settings else ModelConfig
     if 'future_objective' in settings:
         cls = RoutedConfig if 'ratio_weight' in settings else HierarchyConfig
+    if 'copy_dim' in settings:
+        cls = CopyHierarchyConfig if 'future_objective' in settings else CopyConfig
     return cls.from_mapping({f.name: settings[f.name] for f in fields(cls) if f.name in settings})
 
 

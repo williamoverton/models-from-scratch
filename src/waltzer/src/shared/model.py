@@ -628,12 +628,13 @@ class LanguageModel(nn.Module):
             vectors = block(vectors)
         return vectors
 
+    def scores(self, token_ids: torch.Tensor, vectors: torch.Tensor, selection=...) -> torch.Tensor:
+        """Score selected positions, keeping the full input available to contextual heads."""
+        return self.logits(vectors[selection])
+
     def forward(self, token_ids: torch.Tensor, *, last_token_only: bool = False) -> torch.Tensor:
         """Return [batch, time, vocab] logits, or [batch, vocab] for the last position."""
-        vectors = self.hidden(token_ids)
-        if last_token_only:
-            vectors = vectors[:, -1, :]
-        return self.logits(vectors)
+        return self.scores(token_ids, self.hidden(token_ids), (slice(None), -1) if last_token_only else ...)
 
     @torch.inference_mode()
     def prefill(self, token_ids: torch.Tensor, cache: DecodeCache) -> torch.Tensor:
@@ -641,8 +642,7 @@ class LanguageModel(nn.Module):
 
         Capture the graph after prefill; prefilling again replaces its buffers.
         """
-        vectors = self.embeddings(token_ids)
-        return self._forward_cached_blocks(vectors, cache._prefill_states(), None)
+        return self._cached_logits(token_ids, cache._prefill_states(), None)
 
     @torch.inference_mode()
     def forward_graph_token(
@@ -654,10 +654,14 @@ class LanguageModel(nn.Module):
         This updates mixer buffers, not the caller's position counter.
         """
         assert cache._graph is not None
-        vectors = self.embeddings(token_ids)
-        return self._forward_cached_blocks(vectors, iter(cache._mixers), cache._graph.step(position))
+        return self._cached_logits(token_ids, iter(cache._mixers), cache._graph.step(position))
 
-    def _forward_cached_blocks(
+    def _cached_logits(self, token_ids, states, step):
+        """Project the newest cached state, omitting scores for earlier prompt tokens."""
+        vectors = self._cached_hidden(self.embeddings(token_ids), states, step)
+        return self.logits(vectors[:, -1])
+
+    def _cached_hidden(
         self, vectors: torch.Tensor, states: Iterator[_MixerState], step: _GraphDecodeStep | None
     ) -> torch.Tensor:
         for block in self.blocks:
@@ -665,4 +669,4 @@ class LanguageModel(nn.Module):
                 vectors = block._run_passes(vectors, states, step)
             else:
                 vectors = _apply_block(block, vectors, states, step)
-        return self.logits(vectors[:, -1, :])
+        return vectors

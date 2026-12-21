@@ -56,7 +56,7 @@ def context_quality(model, validation, eod: int, *, final: bool = False) -> dict
         rows = []
         for batch in torch.cat((ids, swapped)).split(4):
             hidden = model.hidden(batch[:, :-1])
-            logits = model.logits(hidden[:, 191:]).float()
+            logits = model.scores(batch[:, :-1], hidden, (slice(None), slice(191, None))).float()
             if isinstance(model, DraftModel) and len(rows) * len(batch) < len(ids):
                 # Same teacher prefixes, NOT measured acceptance on generated text.
                 teacher = model.embeddings(batch[:, 191:-1])

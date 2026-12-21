@@ -316,6 +316,13 @@ It runs three passes each at concept and phrase rates, then runs the
 three output blocks twice at token rate with shared weights. Compare
 against `hierarchy-routed` for the combined effect of extra passes.
 
+`read-copy` and `hierarchy-copy` add a 64-wide causal pointer to `read-base`
+and `hierarchy-phrase-read`. A learned gate mixes the vocabulary prediction
+with probabilities assigned to input positions. Repeated occurrences of a
+token contribute to the same output ID. A learned sink can return mass to
+the vocabulary instead. Use `model.scores(inputs, hidden, selection)` for
+partial scoring: `model.logits(hidden)` alone omits the pointer.
+
 `factor-32k` and `factor-64k` keep the `read-conv` core at width 512
 and use one 256-wide token table for input and output. Separate linear
 layers expand the inputs and narrow the output states. `factor-64k`

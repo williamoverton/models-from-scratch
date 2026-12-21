@@ -9,6 +9,7 @@ from torch.nn import functional as F
 from shared.config import ModelConfig
 from shared.model import LanguageModel, TransformerBlock
 
+from .copy_head import CopyConfig, CopyHierarchy, CopyHierarchyConfig, CopyModel
 from .hierarchy import HierarchyConfig, HierarchyModel
 from .pretrain_packs import IGNORE_TARGET
 
@@ -50,7 +51,11 @@ class DraftModel(LanguageModel):
 
 def build_model(vocab_size: int, config: ModelConfig, *, pass_conditioning: bool = False) -> LanguageModel:
     """Construct the trunk before adding trial parameters so the initial weights match."""
-    if isinstance(config, HierarchyConfig):
+    if isinstance(config, CopyConfig):
+        model = CopyModel(vocab_size, config)
+    elif isinstance(config, CopyHierarchyConfig):
+        model = CopyHierarchy(vocab_size, config)
+    elif isinstance(config, HierarchyConfig):
         model = HierarchyModel(vocab_size, config)
     elif isinstance(config, DraftConfig):
         model = DraftModel(vocab_size, config)

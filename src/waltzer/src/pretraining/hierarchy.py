@@ -155,7 +155,6 @@ class HierarchyModel(LanguageModel):
         future = self.future(phrases, concepts, targets, weight, eod, phrase_positions, concept_positions)
         return hidden, future + self.ratio_weight * (lower.ratio_loss + upper.ratio_loss)
 
-    def _forward_cached_blocks(self, vectors, states, step):
+    def _cached_hidden(self, vectors, states, step):
         """Use one cache clock per scale in the existing CUDA decode graph."""
-        hidden = self._levels(vectors, states, step)[0]
-        return self.logits(hidden[:, -1])
+        return self._levels(vectors, states, step)[0]

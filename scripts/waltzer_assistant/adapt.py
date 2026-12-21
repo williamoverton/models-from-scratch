@@ -90,7 +90,7 @@ def update(model, optimizer, scaler, batch):
     while True:
         with autocast():
             hidden = model.hidden(tokens)
-            logits = model.logits(hidden[supervised])
+            logits = model.scores(tokens, hidden, supervised)
             # token_losses flattens the first two axes (batch and time).
             loss = token_losses(logits.unsqueeze(0), labels.unsqueeze(0), 'mean')
         value = loss.item()

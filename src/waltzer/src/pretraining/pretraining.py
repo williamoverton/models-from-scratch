@@ -21,6 +21,7 @@ from shared.precision import autocast
 from shared.sampling import SAMPLE_INTERVAL
 
 from .config import PretrainSettings
+from .copy_head import CopyOutput
 from .draft import DraftModel, auxiliary_loss, build_model
 from .generation import create_pretraining_preview
 from .hierarchy import HierarchyModel
@@ -52,6 +53,8 @@ def _loss(model: LanguageModel, batch: tuple[torch.Tensor, torch.Tensor],
           reduction: str) -> torch.Tensor:
     """Score shifted targets, excluding padding after removed citations."""
     inputs, targets = batch
+    if isinstance(model, CopyOutput):
+        return model.copy_loss(inputs, model.hidden(inputs), targets, reduction)
     if reduction == "sum":
         # Keep full causal context, but limit the FP32 softmax workspace while
         # the CUDA training graph and optimizer are still resident.
@@ -103,8 +106,11 @@ class _TrainingGraph:
                     else:
                         hidden = model.hidden(inputs)
                         auxiliary = model.draft_weight * auxiliary_loss(model, hidden, targets)
-                    loss = F.cross_entropy(model.logits(hidden).flatten(0, 1), targets.flatten(),
-                                           ignore_index=IGNORE_TARGET)
+                    if isinstance(model, CopyOutput):
+                        loss = model.copy_loss(inputs, hidden, targets, 'mean')
+                    else:
+                        loss = F.cross_entropy(model.logits(hidden).flatten(0, 1), targets.flatten(),
+                                               ignore_index=IGNORE_TARGET)
                     objective = loss + auxiliary
                 else:
                     objective = loss = _loss(model, self.batch, "mean")

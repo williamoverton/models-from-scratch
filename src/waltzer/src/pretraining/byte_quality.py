@@ -19,7 +19,7 @@ from .context_quality import _excerpts
 from .pretrain_mix import SOURCES
 from .pretrain_packs import inspect_bundle
 from .train_tokenizer import TOKENIZER, TOKENIZER_64K
-from .trial import _paths, checkpoint_config
+from .trial import _paths, build_model, checkpoint_config
 
 
 def _continuation(reference: Tokenizer, row) -> tuple[str, str]:
@@ -51,7 +51,7 @@ def measure(model: LanguageModel, tokenizer: Tokenizer, reference: Tokenizer, va
             ids = torch.tensor([left + right], device='cuda')
             with autocast():
                 hidden = model.hidden(ids[:, :-1])
-                logits = model.logits(hidden[0, len(left) - 1:])
+                logits = model.scores(ids[:, :-1], hidden, (0, slice(len(left) - 1, None)))
                 loss = F.cross_entropy(logits, ids[0, len(left):], reduction='sum')
             rows.append({'source': source, 'text_sha256': sha256((prefix + suffix).encode()).hexdigest(),
                          'bytes': len(suffix.encode()), 'tokens': len(right), 'bits': loss.item() / log(2)})
@@ -78,7 +78,7 @@ def main() -> None:
     bundle = inspect_bundle(**_paths(), stop_event=stop, context_length=800)
     validation = bundle.open_training(stop, verify_shards=False).validation
     config = checkpoint_config(meta['settings'])
-    model = LanguageModel(meta['vocab_size'], config).cuda().eval()
+    model = build_model(meta['vocab_size'], config, pass_conditioning=meta.get('pass_conditioning', False)).cuda().eval()
     model.load_state_dict(saved['model'])
     result = measure(model, tokenizer, bundle.tokenizer, validation)
     result.update(step=step, checkpoint=str(path), tokenizer=meta['tokenizer_sha256'], reference=bundle.manifest_sha256)
