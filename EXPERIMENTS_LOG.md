@@ -1378,6 +1378,21 @@ Most of the story gain came from earlier words. Loss on the 826 absent endings r
 
 **Next data priority:** keep long examples, change the *state* or *requested action* within them, and show how it changes the answer. A source containing “question” or “solution” doesn't tell us whether the next token requires following a correction. This short test doesn't rule out curated worked examples or a different pretraining mix from scratch.
 
+### 21 December 15:51 UTC · How often do rare IDs actually affect evaluation?
+
+Before the late 64K snapshot, intersected the replayed **pretraining target** counts with the 512 development continuations and 400 structured assistant records, using exact loss masks and excluding the 12 controls. All 400 records match across tokenizers. This counts appearances of token IDs, not distinct words or whether a representation has been learned.
+
+| Ordinary target positions | 32K count | Of those, <100 pretraining targets at 76k | 64K count | Of those, <100 |
+|---|---:|---:|---:|---:|
+| Identical passage endings | 32,660 | 8 | 31,625 | 61 |
+| Tool calls and responses | 8,510 | 0 | 8,129 | 51 |
+| Direct Q&A responses | 11,221 | 1 | 10,813 | 39 |
+| Weather and chat responses | 1,428 | 0 | 1,308 | 16 |
+
+**No never-targeted ordinary ID appeared** in the inputs or targets of these evaluations at 76k. The 484 unseen ordinary IDs at 64K matter for coverage but can't directly explain errors on those targets. At 64K, 963 of the 31,625 passage targets use added merges, 833 distinct. Median exposure **per occurrence** of an added symbol is 252, vs 186 per vocabulary entry. The 370 added positions in real tool targets use only 49 distinct symbols.
+
+For the 42k → 76k comparison, keep these four suffix groups fixed: no added merge (155); all added merges already seen ≥100 times at 42k (197); at least one below 100 at 42k but all now ≥100 (123); at least one still below 100 at 76k (37). Initial 64K minus full-width 32K gaps were +0.0265, +0.0271, +0.0220 and +0.0482 bits/byte. Compare *change in the paired gaps*. The 100 cut is descriptive, not a threshold for learning. The score covers whole passages, including other tokens. The context may include added merges even when the suffix doesn't. Changing vocabulary and projection width together also precludes isolating a vocabulary effect.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
