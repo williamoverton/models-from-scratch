@@ -16,6 +16,7 @@ from model_tokenizer import Tokenizer
 import torch
 
 from assess import evaluate
+from routing import evaluate_routing
 from pretraining.trial import _notify, build_model, checkpoint_config
 from shared._checkpoint_io import atomic_save, lock_run
 from shared.precision import autocast
@@ -76,6 +77,8 @@ def assess(model, tokenizer, data, output, splits, name, step, stop):
     print(f'{name} step={step} records={len(records)}', flush=True)
     with torch.inference_mode():
         result = evaluate(model.eval(), tokenizer, records, structured, generate=step > 0)
+        if step > 0:
+            result['routing'] = evaluate_routing(model, tokenizer, name)
     temporary = destination.with_suffix('.json.tmp')
     temporary.unlink(missing_ok=True)
     _write_json(temporary, result)

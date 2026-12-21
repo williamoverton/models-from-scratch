@@ -453,6 +453,14 @@ only if greedy decoding matches the reference through `<EXECUTE>`. Answers
 receive the supplied reference result. End-to-end credit requires both
 the exact call and a reply with the right station, measurement and unit.
 
+`arguments_given_name` tests argument-bearing calls after supplying the
+correct name. It includes all delimiters and the stop. The separate
+`routing` rows hold station and catalog fixed but change the request.
+Given `read_`, the model must pick between two digits. We swap which
+description gets each digit and which appears first. Both margins must
+be positive to answer both requests correctly. Check literal questions
+and paraphrases separately. This tests selection, not free generation.
+
 The score JSON groups matched language examples under `transfer`. Each pair
 has two prompts and two possible continuations. `correct_shift` counts pairs
 where changing the prompt moves the relative likelihood in the intended

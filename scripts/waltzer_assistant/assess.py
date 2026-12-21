@@ -63,12 +63,16 @@ def _call_scores(tokens, predicted, control):
     call = control['<TOOL_CALL>']
     stop = tokens.index(control['<EXECUTE>'])
     boundary = next(i for i, t in enumerate(tokens) if t in (control['<DELIMETER>'], control['<EXECUTE>']))
-    return {
+    scores = {
         'call_started': predicted[0] == call,
         'name_exact': predicted[:boundary] == tokens[:boundary]
                       and predicted[boundary] in (control['<DELIMETER>'], control['<EXECUTE>']),
         'call_exact': predicted[:stop + 1] == tokens[:stop + 1],
     }
+    # The reference name is supplied here. Require the delimiters, argument order and stop too.
+    if boundary < stop:
+        scores['arguments_given_name'] = predicted[boundary:stop + 1] == tokens[boundary:stop + 1]
+    return scores
 
 
 def _group(case):
@@ -92,7 +96,7 @@ def _summarize(rows):
             losses = [row['loss'][key] for row in selected if key in row['loss']]
             if losses:
                 summary[key + '_nll'] = sum(total for total, _ in losses) / sum(n for _, n in losses)
-        for key in ('call_started', 'name_exact', 'call_exact', 'false_call', 'clean_stop',
+        for key in ('call_started', 'name_exact', 'arguments_given_name', 'call_exact', 'false_call', 'clean_stop',
                     'answer_exact', 'values_correct', 'grounded', 'end_to_end'):
             values = [row[key] for row in selected if key in row]
             if values:
