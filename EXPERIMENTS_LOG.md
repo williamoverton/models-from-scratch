@@ -1460,6 +1460,20 @@ The copy assistant's +7.9 points on names has a wide paired 95% interval by sche
 
 **Decision:** Don't change the protocol or promote the pointer for assistant readiness. Seeing the definition can help a key, but the model still acts mostly on order or name and seldom supplies all arguments. For future post-training, test explicit balanced switches with the same names, order and arguments, varying only which function is needed. Measure restraint separately.
 
+### 21 December 17:38 UTC · What would a browser download weigh?
+
+Measured the real FP16 → grouped INT8 exporter on the original 76k checkpoint. One FP32 peak per 64 signed bytes, tensor-local padding, fused QKV, tokenizer, Unicode ranges and metadata included. GNU `gzip -nc -6` for the transfer column. The research models use equivalent size-only packing with their own weights and tokenizer; these aren't claims of compatible WebGPU execution. The sizing calculation matched both original export byte counts exactly. No deployment.
+
+| Checkpoint | INT8 bytes | Gzip bytes |
+|---|---:|---:|
+| Original 54M, 76k | 58,098,740 | 53,348,560 |
+| Standard with attention residuals, 76k | 58,100,947 | 53,356,654 |
+| Hierarchy with phrase residuals, 76k | 58,655,184 | 53,869,630 |
+| Hierarchy + copy, 76k | 58,725,635 | 53,879,819 |
+| Factorised 64K, 74,200 | 59,532,322 | 54,034,002 |
+
+The packing format and tokenizer matter more to file size than a 64- vs 800-token attention window. At width 512 the CUDA decoder's FP16 keys and values take 2 KiB per position per attention invocation. A local window of 64 or 128 therefore holds 128 or 256 KiB rather than 1,600 KiB. Same learned projections, except that a shared global mixer also owns eight scalar cross-loop gates. Its second pass reads the first pass's full cache as well as its own short one. The quality test changed local layers to convolutions, **not** global layers.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
