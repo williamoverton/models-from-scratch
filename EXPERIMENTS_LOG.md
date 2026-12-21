@@ -1151,6 +1151,18 @@ Finish the screen and matched assistant tests. Choose a strong standard architec
 - At half and full time, compare held-out text, narrative prediction, context use, tracking, writing and matched assistant adaptation. Also save 76k for a comparison against each model’s first schedule. Report actual times and interpolate validation at common times. An extra training token is not free if the dataset is repeating.
 - At today’s speeds, standard with attention residuals would see about 250M positions and the phrase-loop version about 468M. These are estimates, not assumed final choices or a prediction of throughput on another GPU. Freeze the two recommendations before opening any reserved tests.
 
+### 21 December 12:47 UTC · A data experiment for the assistant we actually want
+
+The goal is to use information: choose a tool for the right reason, know when not to call one, retain the arguments and use the returned or corrected value. Keep general language and world knowledge as checks, not the objective to maximize. [Vaira et al.](https://aclanthology.org/2026.babylm-main.33/) found an encyclopaedia could help **synthetic** tracking at 58M. The source of the gain remains unclear. Don't eliminate sustained factual writing just because we're not building a trivia bot.
+
+**Question:** Does extra exposure to question/answer and mathematical writing make a fixed amount of tool and chat training more effective? These are source proxies, not verified reasoning traces. In 96 sampled windows per source, 84 Q&A and 92 PrimeIntellect windows contained “problem”, “question”, “solution” or “answer”, versus 18 general web and 30 transcripts. [Frontloading](https://proceedings.iclr.cc/paper_files/paper/2026/hash/82eac7050fb44b662062ac64aa6637c3-Abstract-Conference.html) concerns learning order, not proof this particular redistribution will help.
+
+- Fork the **same** 42k hierarchical checkpoint with phrase-loop attention residuals. Fresh fused AdamW on both, 100 steps warming to 0.0001, cosine to 0.00003 at 4,000 steps. This is a short continuation pilot, not an uninterrupted training run or a new default.
+- Control: continue normal sampling. Intervention: FineWeb 28.7 → 18.7%, Q&A 3.6 → 13.6%, YouTube 14.6 → 4.6%, PrimeIntellect 0.5 → 5.5%, Swallow 6.1 → 11.1%. Wikipedia, arXiv and FineWeb-Edu stay unchanged. Same 9.6M positions each.
+- Compare the original validation mix, passage prediction, tracking and **transfer after the same 1,500 assistant updates**. A math-only gain doesn't qualify. Keep selection of architectures on the original mix separate from this comparison.
+
+`mix.py` compiled. Checked both schedules against the frozen metadata and real pack sizes: 12,000 distinct windows per arm, 3,200/4,000 identical batches in the same positions and fresh offsets for all replacements. Verified strict model loading, invalid inputs, existing-output protection and the LR endpoints. Expected row-plan SHA256 prefixes `02664e75` and `675b9cd0`. No changes to the normal trainer, its resume policy or its checkpoints.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

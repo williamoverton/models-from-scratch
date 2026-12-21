@@ -521,6 +521,35 @@ direction. `both_correct` requires the preferred answer to flip correctly,
 a higher bar. Compare within categories and read the cases. Reused sentence
 patterns make these diagnostics, not independent benchmark questions.
 
+### Does a short change in the pretraining mix help?
+
+Branch twice from the same frozen hierarchical checkpoint. Keep the ordinary
+schedule for `control`. For `problems`, replace 10 percentage points of
+general web text with Q&A and 10 points of video transcripts with equal
+shares of the two math sources. Wikipedia stays at 15%. The other 80% of
+updates use the exact same windows at the same steps.
+
+```sh
+lab=trained-models/waltzer-rd-20261218
+snapshot="$lab/hierarchy-phrase-read-s42-b3/snapshot-42000.pt"
+for arm in control problems; do
+  out="$lab/mix-$arm-s42-b3"
+  uv run --locked python scripts/waltzer_assistant/mix.py "$snapshot" "$arm" "$out" --steps 4000
+  uv run --locked python -m pretraining.trial score "$out/snapshot-46000.pt"
+  uv run --locked python -m pretraining.knowledge "$out/snapshot-46000.pt"
+  uv run --locked python scripts/waltzer_assistant/adapt.py "$out/snapshot-46000.pt" "$lab/assistant-32k" "$lab/adapt-mix-$arm-46000" --until-step 1500
+done
+```
+
+Use new output directories and the same positive multiple of 1,000 updates
+for both arms. The example assumes the 32K assistant corpus is prepared.
+Both copies start fresh AdamW optimizers with the same short schedule.
+The output weights are for evaluation and assistant adaptation, **not**
+resuming a regular pretraining run. `report.json` records the source
+counts, row-plan hash and validation losses on the original mix. Compare
+the two branches with each other, not with an uninterrupted run. A lower
+loss on the oversampled sources alone doesn't establish better reasoning.
+
 ### Can the model track who has what?
 
 Start two independent, in-memory adaptations of the same frozen 32K base.
