@@ -1596,6 +1596,20 @@ The 640-wide, four-block × two-pass reference (`wide`, 53,897,005 parameters) i
 
 Wide trails standard on passages by 0.0280 [0.0202, 0.0353], very similar to +0.0316 at 42k. It gets less benefit from correct story order (−0.156 nats per ending [−0.195, −0.117]). Its deficit on boxes shrinks to 9/482 when simple recency would be wrong. It does better on some other details: 202 vs 161 correct when both possible locations appear but the answer is less recent. Still 0/300 complete location swaps. Camping became a list of “timers”, Anna didn't choose the violin in either sample. This is the earlier layout without attention residuals, **not** a clean width-only ablation. Check assistant transfer before drawing a conclusion from speed.
 
+### 21 December 22:06 UTC · If we picked the right tool every time, would it work?
+
+No. On the 228 development requests offering several tools, **all 228 have the exact argument strings somewhere in the question**, including whitespace. A whole-value search in every possible argument order found 41 short single arguments, 61 sets of short arguments in declaration order and 78 out of order. The remaining 48 have at least one argument longer than 16 characters. This doesn't make extraction trivial: e.g. selecting the right package ID may require comparing dates first.
+
+| 76k base + 6k assistant | Normal exact call | Supply BM25's top name | Supply correct name | Correct name supplied, short single /41 | Short in order /61 | Short reordered /78 | Long /48 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Original | 9 | 15 | 18 | 10 | 6 | 2 | 0 |
+| Phrase loop | 7 | 12 | 13 | 5 | 3 | 5 | 0 |
+| Phrase loop + copy | 7 | 13 | 17 | 14 | 0 | 3 | 0 |
+
+These are derived from the saved first-call scores, not new model runs. Force the call marker and name only, leave the rest of the prompt untouched. All these tools have arguments. Require greedy agreement with every subsequent separator, value and execute marker. A wrong name can never pass. This lets us intersect the stored argument successes with correct BM25 choices (198/228) without running the assistant again. It doesn't estimate the effect of simplifying the prompt or constraining value generation.
+
+**Next diagnostic:** some stock questions give quantity then usage, but the stock tool accepts either `current_stock, daily_usage` or `daily_usage, current_stock` depending on the declaration in that example. Test the 150 two-argument requests in 10 schemas with their original declarations and again with just the two parameter labels swapped. Keep both values, the question, catalog order and correct tool name fixed. Measure whether the preferred value flips at the first token that distinguishes the arguments, then compare the probability of both complete orders and check strict greedy output. Verified 600 aligned scoring paths in each tokenizer. This is a development diagnostic, not another selection split.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
