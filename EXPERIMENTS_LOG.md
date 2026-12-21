@@ -1333,6 +1333,26 @@ At 6k, adding copying to the hierarchy improves multi-tool bits/byte from 0.524 
 
 Both hierarchies lost about 0.16 nats/token on ordinary suffix prediction after adaptation. The copy model still solved just 5/300 paired location swaps after training. A faster pretraining architecture and cheaper adaptation are useful, but no clear winner yet on the behavior that matters. Compare to the standard model with residuals, and test the plain-language choice lesson separately.
 
+### 21 December 15:30 UTC · The A/B lesson taught the answer format, not the decision
+
+**Do not add this stage.** On the standard attention-residual model at 76k, 8,192 one-token targets (512 updates, 47 seconds) taught Waltzer to respond with a letter. It did not reliably choose the right letter. The labels were `A:`/`B:` at the start of lines, but the answer tokens included the space after `Answer:`. This was not a direct copy of an earlier token.
+
+| Choice lesson step | Correct over full vocabulary /1,024 | Strictly beats other letter | Ties | Both requests /512 | Both requests, orders and labels /128 |
+|---|---:|---:|---:|---:|---:|
+| 0 | 4 | 509 | 1 | 30 | 0 |
+| 256 | 520 | 500 | 38 | 89 | 0 |
+| 512 | 508 | 480 | 58 | 65 | 0 |
+
+A tie can win `argmax` but is not a strict choice. Conditional log loss between A and B fell from 0.821 to 0.694, essentially the 0.693 of a fair coin. On the cases word matching solved and those it didn't, the model reached **the same** 46.9% strict accuracy. The eight balanced presentations cancel a fixed preference for a letter, a slot or one question. Average signed advantage for the correct answer after cancellation: just +0.0031 logits at 512. Typical letter and slot biases were 0.090 and 0.057 logits (root mean square across schemas). Small effects at FP16 precision are not a useful decision rule.
+
+**Transfer:** same untouched base snapshot, then ordinary training with and without the extra lesson. Verified disjoint choice schemas, training and evaluation hashes, adapted weight identity, both 1,500-step assistant checkpoints and the exact same 9,000 assistant draws. Both branches used about 220 seconds for assistant training. The intervention received additional compute.
+
+- Multi-tool: 64/228 names in each, 62 shared successes, difference 0.0 points [−1.8, +2.2] by schema. Exactly the same 11 argument sets given the right name and 2 full calls. Restricted to legal names: 69 → 67. Neither solved both requests under both catalog orders in any of 105 cases.
+- Independent description matching before assistant tuning: 166 → 164; afterwards 160 → 159. Identical paired counts (52 before and 49 after). No evidence of a gain hidden by tool syntax.
+- Both got the same 12/48 complete weather responses, made 13/32 false calls on Q&A, and got the same six chat values. Both often answered a destination question with “Noted.”. This is an **early** snapshot, not the 6k endpoint for standard Waltzer.
+
+The paired comparisons are useful as a measurement. If we revisit teaching this skill, train on **the actual decision**, switching requests in the same catalog and including cases where neither action qualifies. A letter game followed by regular training isn't an adequate substitute at this budget.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
