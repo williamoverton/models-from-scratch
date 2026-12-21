@@ -1163,6 +1163,24 @@ The goal is to use information: choose a tool for the right reason, know when no
 
 `mix.py` compiled. Checked both schedules against the frozen metadata and real pack sizes: 12,000 distinct windows per arm, 3,200/4,000 identical batches in the same positions and fresh offsets for all replacements. Verified strict model loading, invalid inputs, existing-output protection and the LR endpoints. Expected row-plan SHA256 prefixes `02664e75` and `675b9cd0`. No changes to the normal trainer, its resume policy or its checkpoints.
 
+### 21 December 12:49 UTC · A strong retrieval lesson, still no reliable update
+
+**76k result.** The 54,200,282-parameter hierarchy with attention residuals in its phrase loop took 122.7 active minutes. Validation 3.32136 vs standard 3.39047 at that time, but 3.18997 for standard at the same exposure. The hierarchy's last half-hour improvement was 0.133 vs 0.210 nats/hour under different LR phases. On the original schedule, adding the residuals to the phrase loop took 11.3 minutes more than the existing hierarchical control. It didn't clearly help 256-token passage loss (−0.00107 [−0.00871, +0.00649]) and hurt LAMBADA (509 vs 547 hits; +0.169 [0.126, 0.216] nats/word). Most of that gap was on words available earlier. No clear gap for absent words. Keep the user's attention-residual default for new trials, but don't assume its benefit transfers unchanged into a compressed loop.
+
+Removing the four-token path at evaluation cost 0.807 nats/token, compared with only 0.00185 for removing the sixteen-token path. Uniform rather than learned residual weighting cost 0.0121. On 640-token excerpts, the benefit of distant context was essentially tied with standard (+0.00041 [−0.00588, +0.00675]), not evidence the hierarchy was better at topics. The model gave Anna a piano instead of a violin and changed subject on the sinking boat.
+
+**Possession lesson, 76k hierarchy.** After 512 updates, both paired and shuffled copies scored 256/256 new assignments, 256/256 across a long gap, 256/256 keeps, **0/256 trades**. They were already perfect at ordinary retrieval halfway through. Rewording the statement broke all 64 complete scenes. Rewording the question left 4/64 for paired, 3/64 for shuffled. Again, grouping made little difference. With the short varied lesson instead, just 7/256 individual questions handled both keeping and trading, 1/256 handled both unseen verbs and none handled all two-event sequences. Zero complete numeric scenes throughout. Same data hashes as standard. Training took 34.6–36.1 seconds. Rechecked 72 unpadded top choices: all matched, maximum margin discrepancy 0.00781.
+
+**Clarification for all earlier “changed boxes” results.** The upstream counter is operations touching the queried box, not net changes. Of 831 development questions with such an operation, 26 restore the original contents. All 1,090 questions have five distinct answers with equal token counts within each question under **both** vocabularies. Length does not explain the result. The 259 untouched boxes include 208 stories with activity elsewhere.
+
+| At 76k | Untouched /259 | Changed contents /805 | Reverted /26 |
+|---|---:|---:|---:|
+| Standard with attention residuals | 99 | 158 | 3 |
+| Hierarchical control | 94 | 118 | 4 |
+| With phrase-loop attention residuals | 77 | 99 | 4 |
+
+On actual changes, standard got 24.3% when choosing one object and 16.2% for lists. Uniform guessing is 20%. Even choosing the list whose least recently mentioned item occurs latest in the story gets 35.3% with ties split. **Getting the most box questions right among these models is not evidence of reliably following the moves.**
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
