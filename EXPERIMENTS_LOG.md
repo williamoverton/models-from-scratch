@@ -2,7 +2,7 @@
 
 **Question:** Which two looping base models below 60 million trainable parameters should we try on a larger GPU? They must work on the RTX 2080, use context well and learn tool use and short conversations. We are comparing architectures, not delivering a finished assistant.
 
-**Window:** 18 December 2026 22:47 to 22 December 2026 00:24 UTC (revised cutoff). Local data and checkpoints stay out of Git. Matched runs use the existing eight-source 32K packs; 64K has separate packs and matched-text evaluation. No external training or judging service.
+**Window:** 18 December 2026 22:47 to 22 December 2026 12:25 UTC (revised cutoff). Local data and checkpoints stay out of Git. Matched runs use the existing eight-source 32K packs; 64K has separate packs and matched-text evaluation. No external training or judging service.
 
 ## Starting point · 18 December
 
@@ -1140,6 +1140,16 @@ The hierarchy still leads on every source at 111.4 minutes. But its lead over st
 - Even against the **later** standard 42k snapshot (126.8 minutes), the hierarchy did better on real 256-token passages (−0.04509 [−0.05595, −0.03419]) and story hits (547 vs 459). No clear gain on target words absent from the story.
 - Against the **same exposure** standard 76k snapshot (229.5 minutes), it did worse on those passages (+0.12735 [0.11866, 0.13602]) and absent story words (+0.345 nats/word [0.270, 0.422]). Similar exact counts hide the difference. Just 4/826 absent words correct. Both relied similarly on the most distant 192 positions in the 640-token probe.
 - Disabling the four-token path cost 0.363 nats/token vs 0.268 at 42k. Disabling the sixteen-token path cost just 0.0077 vs 0.0030. More reliance on compression does not imply more reliable state tracking: 14.68% on changed boxes vs 19.37%, zero complete numeric scenes. Anna picked up a violin, then played “her piano”. Jack got his boots back, but an unexplained Nick appeared immediately. Check the phrase-loop residuals and copy head before selecting a speed candidate.
+
+### 21 December 12:27 UTC · Pre-register an equal-hour comparison
+
+The cutoff moved to 22 December 12:25 UTC. Use the extra time to test the biggest remaining uncertainty: the 76k screen gives a faster model less time before its learning rate drops. We don't know whether its lead persists when both models have equally long to learn.
+
+Finish the screen and matched assistant tests. Choose a strong standard architecture and a contrasting candidate on development evidence, including responsiveness to fine-tuning. **Do not use confirmation splits for this choice.** Start both afresh with seed 42, batch 3, 800 tokens and the original data order, not an extension of nearly decayed optimizers. This changes schedules, not seeds. No promotion into the ordinary training config.
+
+- Budget 315 active minutes each. Divide 18,900 seconds by observed active seconds/update through 76k, round to the nearest 1,000 updates. `--schedule-steps` sets 2% warmup and cosine decay to the usual floor. `--until-step` independently sets each stopping point. Keep the original calibration as a separate run.
+- At half and full time, compare held-out text, narrative prediction, context use, tracking, writing and matched assistant adaptation. Also save 76k for a comparison against each model’s first schedule. Report actual times and interpolate validation at common times. An extra training token is not free if the dataset is repeating.
+- At today’s speeds, standard with attention residuals would see about 250M positions and the phrase-loop version about 468M. These are estimates, not assumed final choices or a prediction of throughput on another GPU. Freeze the two recommendations before opening any reserved tests.
 
 ## Research notes and hypotheses
 
