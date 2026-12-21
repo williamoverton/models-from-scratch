@@ -848,6 +848,23 @@ On the 512 periodic validation excerpts the new 32K saved 0.209% [0.105–0.317%
 Will wants **two tested base architectures** for larger-GPU runs, not a finished training run here. Spend the remaining comparison time on architecture and post-training response. Do not select on prose loss alone. The existing v3 code masks tools, user messages, host-supplied `<ASSISTANT>` and results. It trains call names, ordered arguments, terminators and answers. The standard loader assumes a flat FP32 release and the prepared local bundles have 8K IDs. Retokenize sampled structured interactions with the actual trial tokenizer and initialize isolated copies using their own architecture. Never run generated calls.
 
 [BFCL multi-turn](https://gorilla.cs.berkeley.edu/blogs/13_bfcl_v3_multi_turn.html) motivates separating tool use from deciding not to call. [FunctionGemma](https://huggingface.co/google/functiongemma-270m-it) targets further task-specific training even at 270M parameters. Neither establishes that our sub-60M model can transfer. Test argument accuracy, changed tool results, direct replies with distractors and corrections to earlier messages. Separate a supplied correct call from the model producing the call itself.
+
+### 21 December 00:59 UTC · Assistant transfer pilot
+
+`scripts/waltzer_assistant` takes local v3 structured histories, not old 8K IDs. Sample 30,000 bundled tool rows, 3,000 direct Stack Exchange answers and 9,216 controlled interactions. Separate 400-row selection and confirmation sets: 20 cases per each of 12 unseen tool schemas (tasks disjoint between splits), 32 QA with distractors, 32 without, 24 weather questions with two conflicting results each, and 48 chat prompts. Half the weather catalogs use new aliases. Chat includes a prior turn or correction and social replies. Station names and phrasings are split-specific. The synthetic probes are template transfer, not open-ended chat quality.
+
+Match the exact example stream on fresh FP32 weight copies at seed 42, batch six, 200-update warmup to 3e-5, fused AdamW and autocast. Retry the same batch on overflow. Report next-assistant cross-entropy only, not the hierarchy's auxiliary objectives. First-call exact requires every greedy token through `<EXECUTE>` to agree along the reference prefix (checking these jointly is equivalent to exact deterministic generation). For the answer, generate up to 48 tokens after the supplied result; require EOD, correct station, value and unit, and absence of the conflicting number. Joint success also requires the exact call. No tool dispatch, no forced choice.
+
+| Base at 42k, after 500 updates | Multi-tool name / exact (228) | Exact weather calls (24 distinct) | Grounded / joint (48) | Chat criteria (48) | False QA calls with tools (32) |
+|---|---:|---:|---:|---:|---:|
+| read-base | 65 / 3 | 8 | 22 / 6 | 14 | 15 |
+| hierarchy-phrase-read | 75 / 4 | 2 | 28 / 2 | 10 | 16 |
+| factor-64k | 65 / 4 | 3 | 22 / 0 | 19 | 13 |
+
+All three handled both numbers for every paired weather result, yet often garbled the station. After resuming `read-base` to 1,000, multi-tool exact stayed at 3, weather joint rose to 10, chat criteria to 27 (12/12 recalled but 0/12 corrected destinations) and false QA calls fell to 10. Early evidence points at copying arguments and distinguishing tools from ordinary conversation. Do not pick winners at 500 updates.
+
+Both vocabularies produced identical structured hashes, all interactions fit (maximum 649/625 input positions). Verified role masks, disjoint probe entities/aliases, paired histories, wrong-argument rejection, pristine base digests, sampler cursors and optimizer recovery. A mistaken second concurrent GPU launch ran out of memory; no saved state was advanced by it. Run one GPU worker at a time. Mismatched base, tokenizer and wrong confirmation endpoint were rejected. No confirmation model performance inspected.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

@@ -424,6 +424,28 @@ the loss change with this signal reversed or disabled. Timed runs have
 separate checkpoints and never change an existing run in place.
 These research checkpoints are not browser releases.
 
+### Assistant transfer experiment
+
+Use a separate adaptation directory per frozen trial. The research scripts
+read structured v3 examples from `datasets/tool-calling-bundle-v3` and
+`datasets/waltzer-stack-exchange`, not their old encoded IDs. From the
+workspace root:
+
+```sh
+lab=trained-models/waltzer-rd-20261218
+uv run --locked python scripts/waltzer_assistant/prepare.py "$lab/assistant-32k" --tokenizer trained-models/tokenizers/waltzer-v1.1-32k.json
+uv run --locked python scripts/waltzer_assistant/adapt.py "$lab/read-base-s42-b3/snapshot-76000.pt" "$lab/assistant-32k" "$lab/adapt-read-base-76000" --until-step 1000
+```
+
+The bounded probe uses the tool trainer's batch size, learning rate, warmup,
+assistant mask and AdamW settings. It adds controlled weather and chat
+examples, so it is not a production fine-tune. Repeat the second command
+with a larger endpoint to resume. Only use `--confirmation` on a frozen
+finalist at its saved endpoint. No predicted calls run. A call is exact
+only if greedy decoding matches the reference through `<EXECUTE>`. Answers
+receive the supplied reference result. End-to-end credit requires both
+the exact call and a reply with the right station, measurement and unit.
+
 The score JSON groups matched language examples under `transfer`. Each pair
 has two prompts and two possible continuations. `correct_shift` counts pairs
 where changing the prompt moves the relative likelihood in the intended
