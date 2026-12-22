@@ -2201,6 +2201,34 @@ All five 512-update copies I inspected (standard, copy and wide at 76k plus the 
 
 Report strict greedy answers including correct stops, allowing punctuation and case differences. Compare a whole passage, only its marked evidence in document order, and neither, always using the model's actual first reply. Supplying the annotations is a diagnostic, not a realistic retrieval method. One reference per turn, no partial credit. This is **not** the official CoQA metric. It checks whether learning to handle fixed phrases transfers to a short conversation outside those templates.
 
+### 22 December 16:16 UTC · A rare phrase, a common word and an ambiguous signal
+
+**Will's suggestion:** “disgusted” might occur near more negative language than “refund”. Tested on the actual text rather than assuming a vocabulary or training-size explanation. Reconstructed all eight sources in seed-42 order, including Wikipedia cleaning. Matched all eight row digests and filtered target counts to the independent overlap audit. Counted case-insensitive whole words inside sampled 801-ID windows without crossing a document boundary. This measures presented text, not how many corresponding gradients survived FP16 overflow.
+
+| At update | Targets after filtering | refund | asked for a refund | money back | disgusted |
+|---:|---:|---:|---:|---:|---:|
+| 42,000 | 100,572,550 | 593 | 1 | 209 | 73 |
+| 76,000 | 181,991,540 | 1,061 | 1 | 396 | 128 |
+| 104,000 | 249,043,400 | 1,380 | 3 | 560 | 182 |
+| 195,000 | 466,959,281 | 2,438 | 5 | 1,007 | 325 |
+
+Here ` refund` is a single token, ID 19493. The 8,192 elementary assistant lessons had 128 negative “I want my money back” replies but no occurrence of refund or disgusted. The 76k standard assistant missed the **watch** case in the earlier note but got the three other refund cases right. Those also changed how the question was asked, so we need to vary the product and wording independently.
+
+Count [Hu–Liu opinion words](https://www.cs.uic.edu/~liub/FBS/sentiment-analysis.html) in the 12 words before and after the first eligible occurrence per sampled window, excluding refund, disgust, delight and reimbursement word families. Require all 24 words in the same document. “Any” columns may overlap. This is **word co-occurrence**, not a sentiment classifier: even “not satisfied” contains “satisfied”.
+
+| At 76k | Windows | Any negative | Any positive | More negative than positive | More positive than negative |
+|---|---:|---:|---:|---:|---:|
+| disgusted | 108 | 59.3% | 49.1% | 44.4% | 26.9% |
+| refund | 566 | 31.4% | 47.9% | 18.0% | 37.3% |
+| money back | 292 | 38.7% | 67.1% | 16.1% | 56.2% |
+| delighted | 849 | 23.6% | 61.2% | 12.5% | 52.1% |
+
+“Angry”, “shocked” and “ashamed” occur near “disgusted”. “Satisfied”, “free” and “guarantee” occur near “refund”. The difference in **any negative** was +27.8 points [17.3, 37.9] over 5,000 window bootstraps. FineWeb alone: 60.4% vs 31.8%. Also present with five or 24 words on each side, only preceding words, or a second dictionary ([VADER](https://github.com/cjhutto/vaderSentiment), word signs only: 63.0% vs 39.9%). Not much difference in the presence of positive words in the first dictionary. The evidence supports the hypothesis about *negative neighbours*, not causation or the polarity of every use.
+
+**Wording experiment, not a selection test.** On independent 76k standard and copy assistants, cross four products with four question frames for each of six pairs of refund/money-back phrasings. Include happy customers explicitly rejecting a refund. Then replace just 16 of 128 “I want my money back” training inputs with “I want a refund” (middle occurrence per 32-update block, zero-based index `len(block_hits) // 2`), leaving every target and every other example alone. No training on “I've asked for a refund.” Check both whether it transfers and whether the new assistant just says no whenever refund appears.
+
+[Standard + copy](diagrams/waltzer-read-copy.tldraw) is the 53,678,525-parameter standard model plus a 66,113-parameter pointer, **53,744,638** total. Verified both checkpoint structures. The diagram uses actual token positions and token ID 3497 for ` London`; probability values are illustrative.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
