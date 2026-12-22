@@ -2391,6 +2391,22 @@ The initial assistant lessons used “I want my money back” 128 times and “r
 
 Four products × four question frames per phrase. A request is evidence of dissatisfaction in this test, not proof in the real world. For “I've asked for a refund” the copy model went from 3 to 15/16 correct even though only “I want a refund” appeared in lessons. For “I love it. I don't want a refund” it fell from 10 to 0/16. **Transfer to a new verb, but not to a new meaning.** Training more synonyms with the same label taught a stronger word association. For future post-training, include both answers for the same salient words, with a reason to change the answer, and keep negated and affirmative scores separate. No change to the base mix.
 
+### 22 December 18:00 UTC · Can we leave the copy head until post-training?
+
+Loaded each 76k base exactly and added a fresh pointer: 66,113 weights at width 512, 82,625 at 640. Updated the whole model on the identical 512 basic batches. Confirmed identical starting trunk tensors, lesson hashes, questions and unmodified base and control files. These were isolated experiments, not changes to the original assistants.
+
+| Basic assistant | Find city / 32 | Both answers when person changes / 64 | Both when person stays / 64 | Repeats first answer on a switch / 64 |
+|---|---:|---:|---:|---:|
+| Standard | 23 | 2 | 41 | 62 |
+| Standard, late pointer | 22 | 13 | 28 | 44 |
+| Wide paired | 28 | 26 | 39 | 29 |
+| Wide paired, late pointer | 18 | 2 | 27 | 55 |
+| Standard, pointer throughout | 30 | 39 | 50 | 25 |
+
+The late pointer made standard switch more often (+17.2 percentage points correct [3.1, 32.8]) but it cost 13 successes when the person didn't change. On wide it cost 37.5 points [23.4, 53.1] on switches alone. Only the pretrained pointer solved all eight conversations for any scenario pair (4/16). **Don't assume we can add the pointer after pretraining.** This doesn't rule out a wide model pretrained with one.
+
+Resumed the original 104k schedule at update 40,292 at 17:59 UTC, after the saved 40,291. Two-hour validation: 3.3341 with pointer vs 3.3714 hierarchy and 3.4205 standard. At that point the pointer led every source against standard. Its sample mixed up Nottinghamshire, Manchester and Dorset. The loss lead is not evidence of reliable prose.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
