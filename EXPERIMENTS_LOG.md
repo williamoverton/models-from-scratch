@@ -2000,6 +2000,32 @@ The hierarchy didn't suddenly slow down. It needed more *additional training exa
 
 Measure the change in the most likely token separately from prediction quality: disagreement does not tell us which answer is right. Compare the identical target when the phrase computation has just run versus when it is 1–3 tokens old. Repeat on the hierarchy assistant copy with offered names. Align by the first point at which legal names diverge, known from the prompt and catalog alone, not from the expected answer. Restore the original output before accepting the results.
 
+### 22 December 12:40 UTC · Paired reads in the 640-wide loop at 12k
+
+| 28.8M positions | Active minutes | Validation | Suffix loss | Correct swaps / 32 | Prose / list repeats |
+|---|---:|---:|---:|---:|---:|
+| No depth read | 27.1 | 3.9141 | 3.4834 | 6 | 0.22% / 11.56% |
+| After each pair | 28.4 | 3.9025 | 3.4777 | 3 | 1.24% / 22.85% |
+| After every block | 30.3 | 3.9407 | 3.5026 | 6 | 1.40% / 6.45% |
+| Standard, 512 wide | 36.3 | 3.8908 | 3.4607 | 6 | 0.70% / 22.58% |
+| Phrase hierarchy | 19.4 | 3.9901 | 3.5650 | 4 | 0.32% / 2.42% |
+
+The paired variant is faster and better on suffix loss than reading every block (−0.0249 [−0.0346, −0.0155]). Against no reads, the loss difference is small and uncertain (−0.0057 [−0.0143, +0.0027]). Better early loss than the other two wide controls, **not** better samples. It turned reptiles into repeated numbers, suggested packing a small swimming pool, and got 93/805 changed boxes. Verified the 53,898,285-parameter snapshot and eight passage sources. Three skipped FP16 attempts; resumed for the 42k comparison.
+
+### 22 December 12:46 UTC · Where the columns of letters and numbers come from
+
+The preview immediately after resuming turned into a column of `E`s. To see whether such output is completely unlike our data, replayed the row selection and numeric citation filter for all 585,000 training windows of the longer hierarchy run. Matched the previous per-source row digests and target counts at five checkpoints. The other 32K runs share prefixes of this training stream. No GPU scoring or corpus changes in this audit.
+
+Count runs of eight consecutive lines, each a single ASCII letter, or each containing a digit but no letters. Break at document boundaries. Results by **window**, so a window with several runs counts once per kind.
+
+- 183 of the 184 windows with long letter columns were from Wikipedia. The two longest ran 46 letters: home/away schedules followed by football results. Also saw calendar initials and sports tables.
+- 7,095 of the 8,355 with numerical columns were from Wikipedia. Examples include census figures, election returns, sports statistics and rankings. **85** had eight numeric lines in a row starting with a hyphen, only four of those on Wikipedia. This particular failure isn't well explained by Wikipedia tables alone.
+- Selected Wikipedia columns accounted for 2,082,351 targets fully contained within those runs. That's 3.01% of Wikipedia, **0.446% of the overall training targets**. Removing the whole 7,169 affected windows instead would lose 5,692,857 targets including surrounding text. At 104k the same share was 0.445%. Local count archive: `training-bullets-195000.npz`.
+
+For the exact token pair newline + hyphen, there were 518,159 occurrences with two more positions to inspect. A merged space-and-ASCII-word token followed 84.4% of the time. An immediate digit followed **1.04%** of the time, but **52.56%** (33,609/63,949) when the next ID was a standalone space. In the very first 12k updates the conditional share was already 51.1%. The [prompt-boundary result](#19-december-1704-utc--one-space-changes-what-the-model-expects) has a clear counterpart in the training text.
+
+This measures exposure, not causation. Flattened tables make some of the failure formats familiar; they don't explain why a model changes topic or gets stuck. If testing data cleanup, compare dropping table markup before extraction or preserving the column labels against the same amount of text. Don't discard Wikipedia or ban numbers.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
