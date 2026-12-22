@@ -2505,6 +2505,45 @@ The private R2 Standard copy is complete: **878 objects, 114,660,844,728 bytes**
 
 The GPU pause extends beyond the original four-day window. The recommendations use the matched development runs above. No claim about the unfinished 104k copy endpoint, held-back English grammar, conversational reading or instruction transfer. No automatic restart scheduled.
 
+## After the four-day study: choosing hardware for the finalists
+
+### 22 December 23:16 UTC · Fastest updates versus fastest learning
+
+**Question.** Does a faster GPU or a bigger batch get us a better model sooner? We rented one verified European host per GPU on Vast.ai. All four were destroyed. Reported charges for this test were **$1.087**, including $0.156 for transfers. These were disposable runs from scratch, not continuations of either candidate. No production run started.
+
+**Method.** `read-base` (53,678,525 parameters) and `read-copy` (53,744,638) used two passes, the 32K tokenizer and 1,024-token contexts. We staged the first 2,560 shuffled rows per source from the seed-42 pack order and 60 fixed validation rows per source. No full pack or existing weights were sent. There were 116 measurements across resets, 31 with validation and a durable local model + AdamW save. None reused a row within a run.
+
+Count only unmasked targets from completed updates. Include batch assembly, Wikipedia citation masking, transfer, forward/backward, loss checks, fused AdamW and GPU synchronization. Exclude setup, validation and saves from training throughput. At batch 8 each model got five warmup updates then four blocks of 32 updates: **1,046,353 scored targets** per measurement. The cost column uses the quoted GPU plus 35 GB disk rate during active base training, not a complete job bill.
+
+| Host | $/h | Base targets/s | Copy targets/s | Base $/B |
+|---|---:|---:|---:|---:|
+| RTX 4090, 450 W, Germany | 0.436 | 83,587 | 82,425 | 1.450 |
+| RTX 5090, 600 W, Bulgaria | 0.673 | 120,293 | 119,171 | 1.554 |
+| A100 SXM4 40 GB, 400 W, Sweden | 0.543 | 68,576 | 67,618 | 2.200 |
+| H100 SXM 80 GB, 700 W, Czechia | 2.700 | 131,684 | 128,871 | 5.695 |
+
+**What changed throughput.** These were one-off variants in the benchmark, not changes to the local RTX 2080 trainer.
+
+- PyTorch 2.15.0+cu132, native windowed attention and global SDPA, captured forward/backward, BF16 autocast with FP32 weights, residuals and optimizer state. Extending autocast to attention output and SwiGLU down projections took the 5090 from 107.7k to 121.2k at eight rows. On A100, allowing TF32 on the FP32 path was slightly faster than extending autocast (70.0k vs 68.6k).
+- On the 5090, ten rows gave 132.0k base / 130.4k copy with 12.35 / 12.43 GiB allocated. Twenty rows fell to 119.5k base. The 4090 was near its peak at 6–10 rows. On A100 even 24 rows with TF32 reached only 77.9k. H100 reached 162.3k / 159.9k at 48 rows, using 58.11 / 58.52 GiB. Filling memory was not a useful goal.
+- Accumulating two groups of four cut base allocation from 9.94 to 5.32 GiB at the same effective batch of eight but slowed the 5090 to 109.3k. Pinned transfers alone, forcing FlashAttention and separately capturing AdamW bought little. Delaying loss synchronization took the 5090 to 134.4k at ten rows and H100 to 163.7k at 48 in short trials. Keep the immediate finite-loss check. Chunked linear cross-entropy on A100 saved up to 2.21 GiB at eight rows but slowed both models.
+
+**Learning at equal exposure.** Same seed, same 8,369,318 scored targets (8,388,608 positions including warmup), same linear warmup over 4M positions then hold. To preserve exact order, choose a source every 16 rows and split that block into updates. The 16-row run accumulated two groups of eight. Scores are mix-weighted validation loss, lower is better.
+
+| Rows/update | Updates | Base 3e-4 | Base 6e-4 | Copy 3e-4 | Copy 6e-4 |
+|---:|---:|---:|---:|---:|---:|
+| 4 | 2,048 | 5.247 | 5.178 | 4.585 | 4.448 |
+| 8 | 1,024 | 5.392 | 5.250 | 4.736 | 4.569 |
+| 16 | 512 | 5.560 | — | — | — |
+
+At 6e-4, four rows beat eight on **all eight sources for each model** (base on the 4090, copy on the 5090). A separate H100 base comparison grouped 20 rows at a time: four beat ten, 5.171 vs 5.329 on 8,172,993 identical targets. More updates helped early. This does not show that the higher rate stays stable over billions of tokens, or that a lower copy loss means better conversation.
+
+**Learning at roughly equal time.** Restored the normal source schedule, one source per update, base at 6e-4. On H100 in 49.8–50.5 timed seconds, batches 4 / 10 / 48 scored 5.256 / 5.330 / 5.928. On the 5090 in 43.7–43.9 seconds, batches 4 / 8 / 10 scored 5.498 / 5.629 / 5.499. Four and ten effectively tied on the 5090 despite ten processing 24% more targets. Different endpoints see different rows; these short, single-seed comparisons cannot rank long-run quality.
+
+**Proposed follow-up, not launched.** Start both on a 5090 at four rows per update, no accumulation, about 107k / 106k targets/s. Treat 6e-4 as a candidate, check stability early and revisit batch 10 against batch 4 at a later checkpoint. Compare at 250M, 500M and 1B scored targets each before extending either. Use held-out loss, fresh pattern continuation, grounded answers and transfer to unfamiliar tools rather than choosing by throughput alone.
+
+At these rates, two sequential 1B jobs project to **5.3 hours** including validation every 20M and local saves every 10M. A full 114.66 GB download once on a 180 GB host plus checkpoint uploads every 50M projects to **$4.50** for the pair at this quote. An exact pre-shuffled prefix shared between both jobs could reduce that to **$3.78** on 35 GB. Neither estimate measures startup, network stalls, interruption recovery, evaluation beyond validation or R2 storage. The prefix is a proposal, not a file already prepared.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
