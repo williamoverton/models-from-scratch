@@ -2301,6 +2301,49 @@ Standard answered every single review with the **first listed label**, including
 
 For the longer comparison, score the exact wording, **also require consistency under option reversal**, and retain ordinary QA and reading. After selection, compare the saved copies on disjoint pairs and 1,000 real UCI Amazon reviews. Don't use output restrictions to paper over mistakes in the measured answers.
 
+### 22 December 16:54 UTC · Which small files preserve useful behaviour?
+
+**First choice for a small download: test `lookup4-hot` again on later weights. First choice for a simple implementation: INT6.** On 512 development passages, ordinary four-bit rounding cost 2.59% perplexity. At almost the same size, fitting a lookup table to each matrix, keeping small tensors intact and protecting 4,096 common tokens cut the cost to 0.76% [0.62%, 0.90%]. We still lost a little language quality. No quantized format is promoted to a release.
+
+Measure 76k `read-copy` *after* decoding the real buffers to FP16 values and loading them into the regular CUDA autocast model. All rows start from the same weights, never from another compressed model. `List` is one or more **complete** items before the first error on a repeated list, not naming a new mammal. Separately compress the 512-update ordinary assistant built on that base. `Basic` counts whole short conversations and `Reading` counts evidence questions and follow-ups. Neither uses constrained labels.
+
+| Format | Packed MB | Suffix loss | Perplexity change | List /384 | Basic /128 | Reading /176 |
+|---|---:|---:|---:|---:|---:|---:|
+| Original FP32 | 214.98 | 2.73027 | — | 94 | 96 | 99 |
+| FP16 | 107.49 | 2.73027 | <0.01% | 94 | 96 | 99 |
+| INT8 | 55.43 | 2.73026 | <0.01% | 96 | 95 | 99 |
+| INT6 | 41.99 | 2.73124 | +0.10% | 89 | 97 | 97 |
+| INT5 | 35.27 | 2.73645 | +0.62% | 91 | 96 | 100 |
+| INT4 | 28.55 | 2.75580 | +2.59% | 71 | 90 | 93 |
+| INT4, groups of 32 | 30.23 | 2.75325 | +2.32% | 84 | 89 | 93 |
+| Table 8, rest 6 | 46.18 | 2.73102 | +0.07% | 90 | 95 | 100 |
+| Table 8, rest 4 | 36.94 | 2.74888 | +1.88% | 71 | 92 | 95 |
+| Table 4, rest 8 | 47.04 | 2.73729 | +0.70% | 97 | 95 | 99 |
+| Large matrices 4 | 28.85 | 2.74653 | +1.64% | 81 | 93 | 92 |
+| Same + random rows 8 | 29.90 | 2.74537 | +1.52% | 80 | 93 | 90 |
+| Same + frequent rows 8 | 29.90 | 2.74124 | +1.10% | 77 | 91 | 88 |
+| `lookup4` | 28.85 | 2.74195 | +1.17% | 96 | 97 | 101 |
+| Lookup + random rows 8 | 29.90 | 2.74184 | +1.16% | 96 | 97 | 101 |
+| `lookup4-hot` | 29.90 | 2.73786 | +0.76% | 101 | 98 | 102 |
+
+Keeping the whole token table at 8 bits while rounding **everything else** to four saved less and predicted worse than `lookup4-hot`. Protecting frequent rather than random rows at identical size reduced perplexity 0.40% [0.30%, 0.49%] with lookup tables. Compared with the original, `lookup4-hot` won 20 and lost 13 list prompts (net +7 [−6, +20]) and won 13 and lost 8 ordinary assistant responses. Call these **inconclusive**, not an intelligence gain. Plain INT4 lost 23 net list prompts [−40, −7]. Intervals use 5,000 paired resamples of passages within source or 64 prompt groups keeping contrasts together. One checkpoint; no correction for trying many formats.
+
+The unpacked full control reproduced every archived list completion count, all 304 assistant correctness flags and all passage losses within 0.000001. Verified the packed bits, decoded values and gzip sizes against the independent lookup experiment. Both command-line lookup formats are in `scripts/waltzer_weight_budget.py`. `lookup4-hot` uses training targets only; the model would ship the membership bitmap, not its training data.
+
+**Actual GPU cost is different.** On the same RTX 2080, generate 129 sampled tokens through `GraphDecode` with 32- and 576-token prefixes. Discard the first run and report medians of three. `Live` and `Peak` are PyTorch CUDA tensor allocations including the model, not driver/context or caching allocator reservations. Token rate uses the final 120 tokens after first answer and graph capture. Below: 576-token prompt, copy model.
+
+| Inference path | Weights MB | Live decode MB | Peak MB | Warm tokens/s |
+|---|---:|---:|---:|---:|
+| FP32 weights with autocast | 214.98 | 236.08 | 272.95 | 217 |
+| Native FP16 | 107.49 | 117.51 | 139.32 | 273 |
+| INT8 per row, temporary float weights | 54.52 | 75.69 | 179.67 | 135 |
+
+The per-row INT8 PyTorch path expands one layer at a time and is **not** the grouped pack above or a fused web kernel. Its smaller stored weights still produced a larger peak than FP16. The 32-token prompt peaked at 270.82 / 126.05 / 177.54 MB, respectively. The standard model without a pointer gave the same ordering (576-token peak 271.32 / 139.18 / 178.24 MB). FP16 emitted a PyTorch warning that mixed FP32 inputs and FP16 norm weights could not use a fused RMSNorm implementation; all generations completed with finite scores.
+
+Actual K/V buffers total **9.503 MB** per sequence: five 800-slot histories, two 128-slot cross-loop tails, two 64- and two 128-slot local histories. Capacity is allocated up front. The copy head added just 0.109 MB for token IDs and keys. Autocast and per-row INT8 retained an extra 11.01 MB of packed projections; FP16 shared their storage with the model. This explains why the biggest file reduction and the best peak memory result are different decisions.
+
+The active schedule resumed from 19,922 at 16:50 UTC. The next reported update was 19,923, followed by a completed 20k validation at 3.55509.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

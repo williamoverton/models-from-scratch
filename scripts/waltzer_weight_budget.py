@@ -13,6 +13,9 @@ import torch
 
 from pretraining import induction
 from pretraining.context_quality import context_quality
+from pretraining.pretrain_citations import WikipediaCitationFilter
+from pretraining.pretrain_mix import SOURCES, source_updates
+from pretraining.pretrain_packs import ShuffledRows
 from pretraining.train_tokenizer import TOKENIZER
 from pretraining.trial import _paths, build_model, checkpoint_config, inspect_bundle
 from shared.precision import autocast
@@ -65,14 +68,87 @@ def round_trip(values, bits, group):
     return (packed, peak), restored
 
 
-def measure(weights, layout, model):
+def frequent_rows(saved, tokenizer, train):
+    """Find the 4,096 most frequent target IDs without seeing validation or unused rows."""
+    meta = saved['metadata']
+    settings = meta['settings']
+    step = saved['step'] if saved['kind'] == 'best' else saved['progress']['step']
+    updates = source_updates(meta, step)
+    if updates is None or set(updates) != set(SOURCES) or sum(updates.values()) != step:
+        raise ValueError('Expected a trial snapshot with a complete eight-source training history')
+    counts = torch.zeros(tokenizer.vocab_size, device='cuda', dtype=torch.long)
+    citations = WikipediaCitationFilter(tokenizer)
+    for index, name in enumerate(SOURCES):
+        split = train[name]
+        order = ShuffledRows(len(split), settings['seed'], index)
+        rows = updates[name] * settings['batch_size']
+        for start in range(0, rows, 1024):
+            ids = order.take(start, min(1024, rows - start))
+            _, targets = split.batch(ids, counts.device, citations if name == 'wikipedia' else None)
+            counts += torch.bincount(targets[targets >= 0], minlength=tokenizer.vocab_size)
+    return np.argsort(-counts.cpu().numpy(), kind='stable')[:4096]
+
+
+def lookup4(values):
+    """Fit 16 levels per matrix using signed group maxima. Return buffers and decoded FP16."""
+    groups = values.reshape(-1, 64).astype(np.float32)
+    peaks = groups[np.arange(len(groups)), np.abs(groups).argmax(axis=1)].astype('<f2')
+    np.divide(groups, peaks[:, None], out=groups, where=peaks[:, None] != 0)
+
+    # Errors in a normalized group contribute in proportion to its squared peak.
+    bins = np.rint((groups + 1) * 2048).astype(np.int32)
+    grid = np.linspace(-1, 1, 4097)
+    histogram = np.zeros(len(grid))
+    for start in range(0, len(groups), 8192):
+        importance = np.square(peaks[start:start + 8192].astype(np.float64))
+        histogram += np.bincount(bins[start:start + 8192].ravel(), weights=importance.repeat(64),
+                                 minlength=len(grid))
+
+    # Alternate nearest-level assignment and weighted means. Keep zero and the peak exact.
+    levels = np.arange(-7, 9) / 8
+    for _ in range(48):
+        index = np.searchsorted((levels[:-1] + levels[1:]) / 2, grid)
+        weight = np.bincount(index, weights=histogram, minlength=16)
+        total = np.bincount(index, weights=grid * histogram, minlength=16)
+        np.divide(total, weight, out=levels, where=weight > 0)
+        levels[7], levels[-1] = 0, 1
+
+    book = levels.astype('<f2')
+    levels = book.astype(np.float32)
+    codes = np.searchsorted((levels[:-1] + levels[1:]) / 2, grid).astype(np.uint8)[bins]
+    packed = codes[:, ::2] | (codes[:, 1::2] << 4)
+    codes[:, ::2] = packed & 15
+    codes[:, 1::2] = packed >> 4
+    return (book, peaks, packed), (peaks[:, None] * book[codes]).reshape(values.shape)
+
+
+def pack(name, values, scheme, frequent):
+    """Share the same compression between input embedding and next-token prediction."""
+    table = name == 'embeddings.token_embedding.weight'
+    if scheme in FORMATS:
+        table_bits, other_bits, group = FORMATS[scheme]
+        return round_trip(values, table_bits if table else other_bits, group)
+    if values.ndim != 2 or values.size < 16384:
+        return (values,), values
+    if table and scheme == 'lookup4-hot':
+        # Store the membership bits, then both sets of rows in ascending ID order.
+        selected = np.zeros(len(values), dtype=bool)
+        selected[frequent] = True
+        bitmap = np.packbits(selected)
+        mask = np.unpackbits(bitmap).astype(bool)
+        restored = np.empty_like(values)
+        hot, restored[mask] = round_trip(values[mask], 8, 64)
+        cold, restored[~mask] = lookup4(values[~mask])
+        return (bitmap, *hot, *cold), restored
+    return lookup4(values)
+
+
+def measure(weights, scheme, model, frequent=None):
     """Count a real gzip stream of just the weight buffers. Optionally load a CUDA copy."""
-    table_bits, other_bits, group = layout
     gzip = zlib.compressobj(level=6, wbits=31)
     packed_bytes = gzip_bytes = 0
     for name, tensor in weights.items():
-        bits = table_bits if name == 'embeddings.token_embedding.weight' else other_bits
-        buffers, reconstructed = round_trip(tensor, bits, group)
+        buffers, reconstructed = pack(name, tensor, scheme, frequent)
         for data in buffers:
             packed_bytes += data.nbytes
             gzip_bytes += len(gzip.compress(data))
@@ -100,7 +176,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('snapshot', type=Path)
     parser.add_argument('--score', action='store_true', help='Measure quality on CUDA after unpacking.')
-    parser.add_argument('--formats', nargs='+', choices=FORMATS, default=list(FORMATS))
+    parser.add_argument('--formats', nargs='+', choices=[*FORMATS, 'lookup4', 'lookup4-hot'],
+                        default=list(FORMATS))
     args = parser.parse_args()
     saved = torch.load(args.snapshot, mmap=True, weights_only=True, map_location='cpu')
     meta = saved['metadata']
@@ -114,18 +191,22 @@ def main():
     weights = {k: p.detach().numpy().astype('<f2') for k, p in model.named_parameters()}
     if not all(np.isfinite(w).all() for w in weights.values()):
         raise ValueError('Non-finite FP16 weights')
-    if args.score:
+    frequent = None
+    if args.score or 'lookup4-hot' in args.formats:
         stop = Event()
         bundle = inspect_bundle(**_paths(), stop_event=stop, context_length=config.context_length)
         if bundle.manifest_sha256 != meta['manifest_sha256']:
-            raise ValueError('Validation bundle differs from the training bundle')
-        validation = bundle.open_training(stop, verify_shards=False).validation
+            raise ValueError('Prepared bundle differs from the training bundle')
+        splits = bundle.open_training(stop, verify_shards=False)
+        if 'lookup4-hot' in args.formats:
+            frequent = frequent_rows(saved, bundle.tokenizer, splits.train)
+    if args.score:
         model.cuda().eval()
 
     for name in args.formats:
-        result = measure(weights, FORMATS[name], model if args.score else None)
+        result = measure(weights, name, model if args.score else None, frequent)
         if args.score:
-            result.update(score(model, bundle, validation))
+            result.update(score(model, bundle, splits.validation))
         print(json.dumps(dict(snapshot=str(args.snapshot), format=name, **result), allow_nan=False), flush=True)
 
 

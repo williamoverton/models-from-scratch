@@ -577,7 +577,7 @@ development passages and 384 list recall prompts on CUDA.
 ```sh
 snapshot=trained-models/waltzer-rd-20261218/read-copy-s42-b3/snapshot-76000.pt
 uv run --locked python scripts/waltzer_weight_budget.py "$snapshot"
-uv run --locked python scripts/waltzer_weight_budget.py "$snapshot" --score --formats fp16 int8 int6 int4 table8-rest4
+uv run --locked python scripts/waltzer_weight_budget.py "$snapshot" --score --formats fp16 int8 int6 int4 table8-rest4 lookup4 lookup4-hot
 ```
 
 Each JSON line reports **weight buffers only**, before and after gzip.
@@ -586,6 +586,12 @@ group of 64 weights shares an FP16 peak (`int4-g32` uses 32). `table8-rest4`
 keeps the shared input/output table at 8 bits and packs the rest at 4.
 Smaller `suffix_nll` means better text prediction. `complete_items` counts
 correct consecutive list entries before the first mistake, by prompt.
+
+`lookup4` keeps small tensors at FP16 and fits a separate set of 16
+values for each large matrix. It stores two indices per byte and one signed
+FP16 peak per group. `lookup4-hot` also keeps the 4,096 most frequent token
+vectors at 8 bits. That variant needs CUDA and the original training packs
+even for sizing: it reconstructs the sampled targets, not validation text.
 
 The experiment unpacks the bytes before evaluating. It measures the quality
 cost of storing fewer bits, **not** native low-bit inference speed or VRAM.
