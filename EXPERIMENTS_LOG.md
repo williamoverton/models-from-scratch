@@ -2351,6 +2351,32 @@ The active schedule resumed from 19,922 at 16:50 UTC. The next reported update w
 - **Application control, never credited as free instruction following.** Compare summed log probability of the two *complete* candidate strings, including the stop. `YES` takes two pieces; `NO` one. Score the ordinary question with natural ` Yes.` vs ` No.` and the explicit instruction with literal `YES` vs `NO`. Cross prefix/suffix and both label orders. Compare means of the two orders and a fixed bias control subtracting the same prompt's log odds with `N/A` in place of the question. No threshold tuning. This produces a valid answer by construction. In an app a wrong answer is still wrong. Compare before and after instruction lessons on development; repeat on the locked pair including real reviews.
 - **Teaching control, development only.** On the 76k standard and copy bases, contrast four lessons within the same update: both sides of a question pair × both presentation orders. Compare with exactly the same examples scattered across updates within task, format, order, polarity and label. Both arms have 512 batches of 16, identical target IDs at every slot, 23,664 supervised tokens, the same non-format tasks and no new target labels. The shuffled arm keeps only 12 of 576 full quartets together by accident. Verified each slot, each target mask and the sorted lesson multiset (SHA-256 `c71f0fd52e8bf95047b3d72aa93ccfed4e370afebc200cac8886cfb3a4cdc3fe`). Compare the number correct in **both** uppercase orders and check ordinary answers. This is a new controlled pair, not a direct ablation against the earlier unpaired lessons. No selection on this intervention.
 
+### 22 December 17:57 UTC · Presenting the four cases together doesn't fix the task
+
+Paused the long trial cleanly at 40,291. Ran four independent 512-update adaptations from the 76k weights. Each successful update saw the same target IDs at the same slots, even when a mixed-precision overflow required a retry.
+
+| Development copy | Answer order | Reversed order | Correct in both / 48 | Changed answer / 48 | Both sides of a pair right in both orders / 24 |
+|---|---:|---:|---:|---:|---:|
+| Standard, scattered | 24 | 26 | 3 | 44 | 0 |
+| Standard, grouped | 25 | 24 | 11 | 27 | 0 |
+| Copy, scattered | 24 | 24 | 2 | 44 | 0 |
+| Copy, grouped | 28 | 24 | 4 | 44 | 0 |
+
+Grouping helped the standard model give the same correct answer across orders on 8 more prompts [2, 14], but it always chose `NO` with that label first. Copy gained 2 [−3, 7]. Intervals resample 24 question pairs. Both gave legal answers in both orders 48/48 in each arm. **Nothing here solved the actual decision consistently.** The original instruction lessons also got zero complete pairs across both orders. They did solve 1 standard and 9 copy pairs in the requested order alone, or 11 and 7 when the instruction came first. Don't adopt grouping.
+
+**What if the app picks the more probable answer?** These numbers don't count as instruction following. The app compares two complete sequences only, producing one uppercase label from its decision.
+
+| 76k assistant, correct / 48 | Natural | Requested suffix | Reversed | Mean suffix odds¹ | Mean prefix odds¹ | Mean of all four¹ |
+|---|---:|---:|---:|---:|---:|---:|
+| Standard, basic | 36 | 23 | 23 | 25 | 24 | 22 |
+| Copy, basic | 33 | 24 | 24 | 28 | 26 | 26 |
+| Standard, instructed | 32 | 24 | 24 | 24 | 33 | 30 |
+| Copy, instructed | 34 | 31 | 23 | 31 | 32 | 34 |
+
+¹ Arithmetic mean of log odds, not a vote. For instructed standard/copy, subtracting the fixed blank-question bias gave 25/31 (suffix), 36/32 (prefix) and 31/34 (all four). Simply asking the natural question and formatting its answer in code is a serious baseline. Enforcing uppercase at decode doesn't prevent the model from being distracted by the instruction. Check on real reviews before recommending any interface.
+
+The initial replay check caught a maximum 0.031 log-odds discrepancy after changing FP16 batch shapes. Matching the original shapes gave errors below 0.000001 with labels scored in fixed semantic order. The packed comparison changed no natural decisions here.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
