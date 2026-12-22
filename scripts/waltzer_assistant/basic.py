@@ -9,6 +9,7 @@ from random import Random
 import re
 from time import perf_counter
 
+import pyarrow.parquet as pq
 import torch
 
 from adapt import DEVICE, SETTINGS, update
@@ -18,7 +19,7 @@ from pretraining.train_tokenizer import TOKENIZER
 from pretraining.trial import ROOT
 from rephrase import encode
 from shared.precision import autocast
-from simple_cases import amazon_reviews, cases
+from simple_cases import amazon_reviews, cases, readings
 from tool_calling.batching import IGNORE_TARGET, pack_batch
 from tool_calling.prepare_data import _sha256
 from tool_calling.settings import ADAMW_OPTIONS
@@ -79,7 +80,7 @@ def teach(model, tokenizer, optimizer, scaler, batches):
             progress.append(dict(step=step, loss=loss, lr=lr, training_seconds=perf_counter() - started))
             print(progress[-1], flush=True)
         if step == RECIPE.warmup_steps and step < len(batches):
-            early = evaluate(model, tokenizer, 'validation')
+            early = evaluate(model, tokenizer, cases('validation'))
             model.train()
     return progress, early
 
@@ -106,13 +107,49 @@ def normalized(text):
     return re.findall(r'\w+', text.casefold())
 
 
+def _contains(answer, text):
+    """Match a complete sequence of words, not part of a longer word."""
+    return ' ' + ' '.join(normalized(answer)) + ' ' in ' ' + ' '.join(normalized(text)) + ' '
+
+
+def short_dialogues(tokenizer):
+    """Use CoQA's first two questions when both answers occur in their evidence."""
+    path = ROOT / 'coqa/data/validation-00000-of-00001.parquet'
+    if _sha256(path) != 'd66f4811dd137818923a3db7a629ce3cf9e73977b5e2541471311c1566bf349f':
+        raise ValueError('Unexpected CoQA validation split')
+    for pair, row in enumerate(pq.read_table(path).to_pylist()):
+        story, answers = row['story'], row['answers']
+        first, second = row['questions'][:2]
+        a, b = answers['input_text'][:2]
+        spans = list(zip(answers['answer_start'][:2], answers['answer_end'][:2], strict=True))
+        # Exclude yes/no, ambiguous substrings and answers leaked by either question.
+        words = [normalized(a), normalized(b)]
+        if any(not 1 <= len(w) <= 3 or w in (['yes'], ['no'], ['unknown']) for w in words):
+            continue
+        if _contains(a, b) or _contains(b, a) or any(_contains(x, first + ' ' + second) for x in (a, b)):
+            continue
+        if not all(0 <= l < r <= len(story) and _contains(x, story[l:r])
+                   for x, (l, r) in zip((a, b), spans, strict=True)):
+            continue
+
+        # Keep the evidence in document order and merge any overlap.
+        (start, end), (left, right) = sorted(spans)
+        evidence = (story[start:max(end, right)] if left <= end
+                    else story[start:end].strip() + ' ' + story[left:right].strip())
+        group = []
+        for kind, text in (('story', story), ('spans', evidence), ('none', '')):
+            turns = [[(text.strip() + ' ' + first).strip(), a], [second, b]]
+            group.append(dict(kind=kind, pair=pair, source=row['source'], turns=turns, foil=a))
+        # Reserve space for both generated answers. Never truncate a story.
+        if all(len(lesson(tokenizer, case['kind'], case['turns']).tokens) <= 680 for case in group):
+            yield from group
+
+
 @torch.inference_mode()
-def evaluate(model, tokenizer, split):
+def evaluate(model, tokenizer, examples):
     """Generate both replies; keep reference-conditioned preferences separate."""
     model.eval()
-    rows = [dict(case, generated=[], clean_stop=[]) for case in cases(split)]
-    if split == 'confirmation':
-        rows.extend(dict(case, generated=[], clean_stop=[]) for case in amazon_reviews(ROOT / 'sentiment-uci.zip'))
+    rows = [dict(case, generated=[], clean_stop=[]) for case in examples]
     with autocast():
         for turn in range(2):
             active = [row for row in rows if len(row['turns']) > turn]
@@ -137,6 +174,7 @@ def main():
     parser.add_argument('snapshot', type=Path)
     parser.add_argument('--steps', type=int, required=True)
     parser.add_argument('--final', action='store_true')
+    parser.add_argument('--reading', action='store_true', help='Ask follow-ups on an already evaluated copy.')
     args = parser.parse_args()
     if args.steps <= 0 or not torch.cuda.is_available():
         parser.error('Positive steps and CUDA required')
@@ -145,8 +183,10 @@ def main():
     suffix = f'{step}-{args.steps}'
     split = 'confirmation' if args.final else 'validation'
     weights = args.snapshot.with_name(f'basic-{suffix}.pt')
-    output = args.snapshot.with_name(f'basic-{split}-{suffix}.json')
-    for path in [output] if args.final else [output, weights]:
+    reference = args.snapshot.with_name(f'basic-{split}-{suffix}.json')
+    output = reference.with_name(f'reading-{split}-{suffix}.json') if args.reading else reference
+    reuse = args.final or args.reading
+    for path in [output] if reuse else [output, weights]:
         if path.exists() or path.is_symlink():
             parser.error(f'Refusing to overwrite {path}')
 
@@ -155,8 +195,11 @@ def main():
     identity = dict(base_sha256=_sha256(args.snapshot), base_step=step, tokenizer_sha256=metadata['tokenizer_sha256'],
                     steps=args.steps, settings=asdict(RECIPE), adamw=ADAMW_OPTIONS,
                     lessons_sha256=sha256(json.dumps(batches).encode()).hexdigest())
-    if args.final:
-        validation = json.loads(output.with_name(f'basic-validation-{suffix}.json').read_text())
+    if reuse:
+        previous = reference if args.reading else reference.with_name(f'basic-validation-{suffix}.json')
+        if not previous.is_file():
+            parser.error(f'Run the primary comparison first: {previous}')
+        validation = json.loads(previous.read_text())
         if validation['weights_sha256'] != _sha256(weights):
             parser.error('Weights differ from the validated copy')
         saved = torch.load(weights, map_location='cpu', weights_only=True, mmap=True)
@@ -173,7 +216,10 @@ def main():
         digest = _sha256(weights)
     del optimizer, scaler, batches
     started = perf_counter()
-    rows = evaluate(model, tokenizer, split)
+    examples = list(readings(split) if args.reading else cases(split))
+    if args.final:
+        examples.extend(short_dialogues(tokenizer) if args.reading else amazon_reviews(ROOT / 'sentiment-uci.zip'))
+    rows = evaluate(model, tokenizer, examples)
     report = dict(**identity, weights_sha256=digest, split=split, progress=progress, rows=rows,
                   early=early, evaluation_seconds=perf_counter() - started)
     text = json.dumps(report, allow_nan=False)

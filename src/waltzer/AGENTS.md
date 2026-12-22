@@ -43,6 +43,8 @@
 - For new-item lists, retain the literal trailing space as a control and constrain only the first token when healing it. Never use the candidate bank to restrict generation. For repeated lists only, credit exact copied prefixes through the first wrong token.
 - `list_transfer.py` is a development-only intervention. Compare related and shuffled lessons with matched line digests and target counts per update. Never promote or use these copies for confirmation.
 - Train `scripts/waltzer_assistant/basic.py` on separate base copies, without tools. Score the generated conversation with its own history, not a correct first reply. Keep the UCI Amazon reviews and confirmation cases out of training and selection.
+- Use `basic.py --reading` only on evaluated copies. Keep the two questions' evidence identical within each order, and check both repeated and switched referents across turns.
+- Keep CoQA confirmation-only. Include an entire story/evidence/neither triplet or skip it. Never choose a passage using either model's predictions.
 - Keep the SciQ test split closed until selection. Pair science passages independently of predictions, with equal-length answers absent from both questions. Compare by group and original row ID, not padded batch order.
 - Reserve all BLiMP pairs for confirmation after checkpoint selection. Compare raw whole-sentence likelihoods conditioned on one EOD. Match results by paradigm and pair ID.
 - Preserve `wide`, `read-wide` and `read-wide-pairs` as matched zero-, four- and two-read versions of the same 640-wide trunk. Read boundaries count completed blocks within a pass.

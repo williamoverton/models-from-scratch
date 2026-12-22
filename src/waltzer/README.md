@@ -588,6 +588,13 @@ when given the correct history). The second turn uses the model's **own**
 first reply for generation. Compare both members of each `(kind, pair)`;
 in reviews the same product gets opposite opinions.
 
+Run the same command again with `--reading` to ask the same short questions
+with an answer sentence and then with two competing facts in both orders.
+It also asks about a second person after the assistant's own first reply.
+`reading-validation-STEP-512.json` keeps the two questions, both answers,
+clean stops and the final preference. Use `--reading --final` **after**
+the chosen copy's primary `--final` evaluation. Neither mode trains.
+
 After selection, load the validated `basic-STEP-512.pt` without further
 training. This also checks all 1,000 Amazon examples from [Kotzias (2015),
 Sentiment Labelled Sentences](https://doi.org/10.24432/C57604) (UCI, CC BY 4.0).
@@ -597,6 +604,20 @@ like their order?” The positive/negative labels serve as yes/no references.
 ```sh
 curl -fL 'https://archive.ics.uci.edu/static/public/331/sentiment+labelled+sentences.zip' -o "$lab/sentiment-uci.zip"
 uv run --locked python scripts/waltzer_assistant/basic.py "$snapshot" --steps 512 --final
+```
+
+For the final reading check, download the pinned [Stanford CoQA validation
+set](https://stanfordnlp.github.io/coqa/). The first two questions must
+have different short answers present in their marked evidence. Ask both
+with the whole story, only the evidence, or no story. Score both answers
+with the assistant's own first reply in the conversation. This is a small
+transfer check against a single reference, **not** the CoQA leaderboard
+metric. Keep passages and generated reports local.
+
+```sh
+hf download --repo-type dataset stanfordnlp/coqa data/validation-00000-of-00001.parquet \
+  --revision 0d9e9952f1ef6e5415492d3d84b5873259137e3c --local-dir "$lab/coqa"
+uv run --locked python scripts/waltzer_assistant/basic.py "$snapshot" --steps 512 --reading --final
 ```
 
 ### Assistant transfer experiment
