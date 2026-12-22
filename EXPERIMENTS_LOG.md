@@ -1752,6 +1752,44 @@ Run the same 12k, 42k and 76k exposure checks, then calibrate an independent 315
 
 Verified the common parameter shapes, two passes, JSON round trip and exact trainable counts: Wide 53,897,005, per-block reads 53,899,565, per-pair reads 53,898,285. Only the read queries change.
 
+### 22 December 00:29 UTC · What changes if we subtract the no-question prediction?
+
+Two unrelated passages, two known answer strings, one question at a time. Subtracting the `N/A` prediction makes a big difference without changing any weights. Each strict success requires answering **both** questions in **both** passage orders. The last three columns count individual decisions, not strict groups.
+
+| Frozen 76k base | Strict raw /367 | Strict adjusted /367 | Raw with text | Adjusted with text | Adjusted without text |
+|---|---:|---:|---:|---:|---:|
+| Standard | 63 | 188 | 64.1% | 80.0% | 84.3% |
+| Phrase loop | 59 | 162 | 62.9% | 75.9% | 81.3% |
+| Standard + copy | 7 | 112 | 54.4% | 71.5% | 81.2% |
+
+Standard's strict gain is 34.06 percentage points [28.88, 39.51]. Its adjusted score still **falls** by 4.36 points [1.63, 7.08] per answer when given the passages. The hierarchy loses 5.45 points and the pointer 9.74. Resampled whole pairs, not individual decisions. Verified the same pair IDs and subtraction in both directions. With the neutral question, standard preferred the answer more when it appeared later on 357/367 pairs.
+
+This is evidence of question sensitivity masked by strong answer preferences, **not** evidence that the model used the passages to reason. The answers often come from very different topics. This diagnostic knows the candidate strings, so it cannot fix open-ended generation. Keep it secondary and repeat the fixed rule on the selected models. Raw scores remain primary.
+
+### 22 December 00:30 UTC · Swapping the order of two arguments
+
+Eleven frozen bases at 76k, each adapted **separately** for 6k updates. “Args” supplies the correct name, then requires the whole argument sequence including separators and stop. “Route” changes the request within one catalog and requires the correct offered name on **both requests in both catalog orders**. “Chat” requires a correct reply with no false tool call.
+
+| Assistant copy | Name /228 | Args /228 | Exact call /228 | Route /105 | Chat /48 | First difference /150 | Prefer both sequences /150 | Generate both /150 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Original | 68 | 18 | 9 | 0 | 19 | 1 | 4 | 1 |
+| Standard | 59 | 23 | 6 | 0 | 2 | 2 | 8 | 1 |
+| One local | 68 | 15 | 6 | 0 | 36 | 1 | 1 | 0 |
+| No local | 74 | 17 | 8 | 0 | 36 | 0 | 7 | 0 |
+| Standard + copy | 57 | 30 | 10 | 1 | 33 | 5 | 6 | 1 |
+| Wide | 79 | 34 | 17 | 2 | 14 | 2 | 8 | 1 |
+| Earlier conv-heavy | 70 | 12 | 5 | 0 | 27 | 1 | 6 | 1 |
+| Earlier contrastive hierarchy | 76 | 17 | 5 | 0 | 19 | 0 | 13 | 0 |
+| Phrase loop | 72 | 13 | 7 | 4 | 20 | 0 | 11 | 0 |
+| Phrase loop + copy | 49 | 17 | 7 | 1 | 25 | 1 | 13 | 0 |
+| Factorized 64K | 60 | 14 | 5 | 0 | 10 | 0 | 6 | 0 |
+
+**Last three columns:** fix the correct name, swap only the two parameter labels, and require the values to follow the declaration **both ways**. Compare the two possible next tokens where the values first differ, then the likelihoods of the two full sequences, then greedy decoding against the whole vocabulary. We checked 150 requests in ten schemas × four paths per model. All 1,650 original decisions matched the saved evaluations. No model completed more than one swap pair. Wide got 17 original and 20 swapped examples exactly right, but only **one** of those was the same request. It usually preferred one value first regardless of the declaration.
+
+This matters even if tool retrieval becomes perfect. Teach how names bind to values, not just the example's sequence. Try named fields or asking for one field at a time **during post-training**. A narrow 6k adaptation is not a ceiling on what the base could learn. The ranking is not decisive: on ordinary calls Wide leads, while on corrected destinations without false calls it gets 1/12 vs 8 for the phrase loop and 12 for no local. Only the adapted copies saw these tasks.
+
+The new clocks started at 00:29 UTC. The first two runs use 104k standard and 195k phrase-loop updates. Compare at half time and full time, and recover the matched 76k checkpoints. No confirmation data opened.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
