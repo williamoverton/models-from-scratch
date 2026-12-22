@@ -2434,6 +2434,30 @@ A simpler option than changing the sampler: draw a common 5.1B-position subset w
 
 `pretrain-latest.pt` was 644,750,405 bytes for the standard 104k trial. It includes optimizer, scaler, RNGs, progress and source-cursor inputs. The 214,901,943-byte best file is **not** an equivalent recovery point. At the quoted $0.00390625/GB outgoing rate, copying the full latest every five minutes would cost roughly $0.03/h. A portable run needs verified off-host generations, an exclusive active writer, automatic restore with matching data, batch and schedule, and an actual remote interruption drill. No rental or cloud changes.
 
+### 22 December 18:45 UTC · Copy at the midpoint: recall versus selection
+
+The 104k copy schedule reached 52k. Compare the three half-schedules after 157–161 active GPU minutes. Same seed and probe sets. Hierarchy saw 1.875× the updates. Lower losses are better.
+
+| Development result | Standard | Copy | Hierarchy |
+|---|---:|---:|---:|
+| Validation loss | 3.3217 | **3.2490** | 3.2960 |
+| Suffix loss with 256 tokens of context | 2.910 | **2.843** | 2.889 |
+| Loss on absent targets in long passages | 5.712 | 5.850 | **5.645** |
+| Exact LAMBADA last words / 4,869 | 529 | **776** | 677 |
+| Of those, answer word not already present / 826 | 2 | 3 | 6 |
+| SciQ with question and passage / 884 | 592 | **741** | 609 |
+| Same passage, remove question | 624 | **742** | 643 |
+| Two competing passages: both questions right in both orders / 367 | 53 | 7 | **71** |
+| After 512 assistant updates: direct / both turns / city / review, each of 32 | 8 / 26 / 16 / 23 | **9 / 32 / 26 / 25** | 7 / 30 / 16 / 21 |
+
+Copy's 247 additional story completions over standard include 246 with the answer already present. Nevertheless it got 310 right that the phrase lookup missed. On the long passages, the paired loss difference vs standard was −0.093 [−0.115, −0.073] overall but **+0.138 [+0.097, +0.181]** on absent targets. This isn't a blanket improvement at prediction.
+
+The science contrast is the sharpest warning. Under two plausible answers the average advantage supplied by changing the question was 0.29 nats with copy, 1.22 standard and 1.37 hierarchy. The best raw answer finder was the least responsive to the question. Yet after a small amount of teaching, copy got 10/16 city pairs right on both variants, vs 0/16 and 1/16. The same test at the early readout gave it 0/16. Keep testing both the base and its capacity to learn from instructions. None got any open direct question exactly right. The copy sample continued “Geckos” with “10 mins” and repeated the sleeping bag in the packing list.
+
+### 22 December 18:46 UTC · Staging the actual 32K packs
+
+Verified the content of all 878 local files, the pack fingerprint against the 52k checkpoint and the seven copies of the tokenizer. Staging only these files in a private R2 Standard bucket in Western Europe. No checkpoints, credentials or generated assistant data. The first validation and full training shard both matched SHA-256 after download. The transfer checks ETag and size, skips verified objects on resume and holds manifests until every referenced file is present. This changes neither the running sampler nor the training data.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
