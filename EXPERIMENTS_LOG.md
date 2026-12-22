@@ -1909,6 +1909,75 @@ All eight sources improved. Real 256-token suffix loss fell 0.1857 [0.1768, 0.19
 
 At 1,500 vs 6,000 updates on that full base, exact weather calls fell 24 → 2/48 while false calls on ordinary QA fell 9 → 1/32. The longer adaptation got 30/48 chat answers right without an unnecessary call, including 6/12 corrections. It added 0.154 nats/token to ordinary suffix loss. Adaptation duration needs its own selection criterion, separate from base language loss.
 
+### 22 December 12:04 UTC · The lead changes hands around four hours
+
+We asked whether a cheaper loop learns faster at first but stops making as much progress later. On the RTX 2080 the hierarchy processes about 1.86× as many training positions per hour, even allowing for validation and saves. **Standard caught up despite seeing much less text.** No evidence of a hard ceiling for either.
+
+| Common active minutes | Standard validation | Hierarchy validation |
+|---|---:|---:|
+| 180 | 3.2742 | 3.2587 |
+| 210 | 3.2220 | 3.2163 |
+| 240 | 3.1817 | 3.1824 |
+| 270 | 3.1522 | 3.1588 |
+| 300 | 3.1335 | 3.1419 |
+| 314.13 | 3.1265 | 3.1372 |
+
+Linearly interpolate validation at each whole minute. Standard's first ten consecutive minutes with lower loss started at 238. Its final ten-minute average is better by 0.0101 nats/target, with the same sign on all eight validation sources. The last half-hour slopes were −0.030 and −0.025 nats/hour. These are points on one trajectory per model, not independent trials. The comparison depends on this GPU and these kernels.
+
+**Saved endpoints.** The 54,200,282-parameter hierarchy reached 195k in 315.78 active minutes, 80 overflows, validation 3.13728. Verified the snapshot, schedule and optimizer. Compare the two most recent *actual* checkpoints, not interpolated model weights:
+
+| Development measure | Standard 104k | Hierarchy 195k |
+|---|---:|---:|
+| Real suffix loss, 128 / 256 / 640 | 2.789 / 2.724 / 2.565 | 2.804 / 2.740 / 2.583 |
+| True vs shuffled far prefix, beyond 384 | 0.0413 | 0.0369 |
+| Exact story endings / 4,869 · absent / 826 | 581 · 4 | 668 · 5 |
+| Ending loss when absent, nats/word | 7.979 | 8.085 |
+| Properties / both invented-name variants | 49.8% / 42.7% | 53.6% / 44.3% |
+| Both objects correct / 1,350 · unrestricted | 39 · 6 | 113 · 42 |
+| Original and swapped moves / 300 · unrestricted | 0 · 0 | 4 · 0 |
+| Changed boxes / 805 · misleading recency / 482 | 109 · 51 | 115 · 61 |
+| Science with evidence / without question, of 884 | 655 / 660 | 614 / 617 |
+| Both questions in both orders / 367 · no passages | 61 · 194 | 68 · 202 |
+
+Standard wins 256-token suffix prediction by 0.0157 [0.0068, 0.0247], reversing the midpoint result. The 128 and 640 comparisons agree. At 640 the difference on targets absent from preceding text is inconclusive. Both improved on *every* source after halfway. The hierarchy gains 1.79 percentage points [1.03, 2.53] on story completion, **86 of its 87 net extra hits on mentioned words**. It puts less likelihood on the unmentioned answers (+0.106 nats/word [0.016, 0.190]). Its story accuracy hasn't clearly moved since halfway, despite loss improving by 0.204 nats/word. It is better at assigning a pair of locations, but still wrong on most such questions. Even the advantage on net-changed boxes is unclear (+0.7 points [−2.4, 3.7]).
+
+After excluding possible overlaps, standard gets 652 vs 611/881 on ordinary science and 61 vs 67/364 on the competing passages. Neither uses competing evidence reliably. Correct choices for both orders *and* questions were less common than choosing both correctly without any context. No robust comparison or plan changes in either model.
+
+**What the samples look like.** On the same 24 prompts and seeds the 384-token runs reproduced their short prefixes. Late prose token four-gram repeats were 2.62% vs 4.69% (difference interval −0.87 to +5.41 points); whole-continuation word four-gram repeats 0.20% vs 0.79% (+0.20 to +1.05 points). The hierarchy gave Anna the piano, repeated “½ teaspoon (optional)” five times in a bread explanation and produced runs of 18 and 12 numerical lines for reptiles. Standard reached 35 numerical lines on the same prompt.
+
+After noticing a column of 59 letters at hierarchy step 160k, checked all logged 500-step geography previews. Eight consecutive single-ASCII-letter lines, or eight with a digit but no letters: **1/205 vs 2/386** available outputs. This particular failure wasn't typical. Excludes training stops or interruptions without previews. Same prompt, changing checkpoints: not an estimate of user-facing prevalence.
+
+### 22 December 12:10 UTC · Transfer after equal-time pretraining
+
+Identical 6,000 assistant updates on separate copies. Verified both identities, sampler states and repeated original prompts. Standard 872 s, hierarchy 529 s. Neither touched the confirmation sets.
+
+| Development result | Standard 104k | Hierarchy 195k |
+|---|---:|---:|
+| Unseen name / correct arguments given name / exact, of 228 | 65 / 35 / 12 | 71 / 26 / 8 |
+| Name constrained to offered choices, right in both orders / 228 | 39 | 57 |
+| Both requests in both orders / 105 | 0 | 1 |
+| Weather calls / grounded answers / joint, of 48 | 2 / 24 / 2 | 22 / 22 / 4 |
+| Joint over all 240 weather phrasings and results | 31 | 27 |
+| Chat exact with no spurious call / false calls, of 48 | 30 / 2 | 25 / 6 |
+| Original / corrected destination with no spurious call, of 12 each | 12 / 6 | 0 / 5 |
+| QA bits/byte · false calls with distractors / 32 | 1.407 · 1 | 1.425 · 1 |
+| General-text loss increase after adaptation | 0.154 | 0.138 |
+
+The hierarchy looks better on *one* weather call wording, but that doesn't survive the whole interaction. It also does better on constrained names across catalog orders (+7.9 points [1.7, 15.0]), not reliably on exact tool calls (−1.8 [−6.4, 2.6]). It reproduced the number in all 240 weather answers, but none of the 24 requests passed the full grounded-answer check under all five phrasings. Teaching wire syntax isn't enough.
+
+Provisional priorities: standard for broad prediction and continued learning, hierarchy for learning quickly and retrieving mentioned details. Compare the wider paired-read model before committing the two slots. It began at 12:11 UTC with 53,898,285 weights and all eight original sources. No changes to the default model.
+
+### 22 December 12:11 UTC · Replacing a branch with one constant
+
+The direction-only swap left open whether the largest branch's *magnitude* carries information. After the hierarchy finished, reran the frozen 12k branch models, same 512 suffixes. For each source, replace a branch's entire input to the second-pass expansion by a **single mean vector from the other seven sources**, across every position and passage. Separately swap the whole vector between passages. No access to target-source statistics for the mean. Same branch selection as before. Stored `branch-constant-12000.npz`. Restoring the models recovered all reference scores.
+
+| Suffix loss increase | Largest → mean | Largest → other text | Rest → means | Rest → other text |
+|---|---:|---:|---:|---:|
+| 8 × 64 | +0.00002 [−0.00010, +0.00013] | +0.00006 | +0.03778 | +0.05179 |
+| 4 × 128 | +0.00159 [+0.00021, +0.00291] | +0.00585 | +0.04433 | +0.06030 |
+
+For 8 × 64, erasing the largest branch cost 0.157 nats/target but replacing it by a constant cost essentially nothing. For 4 × 128 there is some content even in the largest branch. This tests what reaches the expansion, not the effect of training without the branch: the other paths still see the original exchanges and shared normalizer.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
