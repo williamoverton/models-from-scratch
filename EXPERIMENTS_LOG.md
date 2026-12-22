@@ -1884,6 +1884,31 @@ Verified identities, matched sample cursors and 240 weather phrasings per model,
 
 At 1,500 updates the hierarchy made 28/48 exact weather calls on the duplicated prompts. That **fell to 6**, while false calls on ordinary QA fell from 11 to 1. Its 35 apparent chat successes at 6k include six that also attempted a call. Neither model got the weather call right under all five phrasings for any of the 24 requests. No decisive multi-tool advantage: paired exact difference −1.3 points [−4.8, +1.3] by schema. Continue both bases. Better retrieval early is interesting, not proof of better eventual transfer.
 
+### 22 December 09:20 UTC · Standard at 249M scored targets
+
+`read-base-decay104000`, 53,678,525 parameters, 314.13 active minutes. Optimizer, step count, schedule and weights verified at 104k. Validation **3.12654**, improving by about 0.030 nats/hour over the last half-hour as LR reached 0.00003. Skipped overflows 42. The hierarchy has resumed at 97,501 for its second half.
+
+**A result that didn't hold up:** the earlier 158/805 net-changed boxes was a reason to like standard. With identical data and seed but a different training schedule at 76k it got **118**, a 5.0-point drop [1.9, 8.2], even though 256-token suffix loss differed by just +0.0012 [−0.0063, +0.0090]. The new schedule matched the earlier endpoint's validation for three consecutive checks starting at 77.5k, just 4.8 extra minutes. The analogous crossover for the hierarchy took 23.4 extra minutes. Don't use a single tracking peak to pick an architecture.
+
+| Development measure on this run | 52k | 104k |
+|---|---:|---:|
+| Real suffix, 128 / 256 / 640 tokens | 2.976 / 2.910 / 2.740 | 2.789 / 2.724 / 2.565 |
+| True vs swapped context beyond 384 positions | 0.0409 | 0.0413 |
+| Exact story ending / 4,869 · not mentioned / 826 | 529 · 2 | 581 · 4 |
+| Absent story ending loss, nats/word | 8.417 | 7.979 |
+| Science full / passage without question, of 884 | 592 / 624 | 655 / 660 |
+| Both questions in both orders / 367 · both without passages | 53 · 161 | 61 · 194 |
+| Net-changed boxes / 805 · misleading recency / 482 | 115 · 60 | 109 · 51 |
+| Both locations / 1,350 · four-way swaps / 300 | 57 · 0 | 39 · 0 |
+
+All eight sources improved. Real 256-token suffix loss fell 0.1857 [0.1768, 0.1948]. On the 640-token passages even targets absent from the context improved (−0.313 [−0.349, −0.276]). Little extra value from the distant context itself. On stories with an unmentioned ending, shuffling the sentences now costs 0.527 vs 0.421 nats/word, a measurable gain, but the model still rarely gets that word right. No robust comparisons or changes of plans. Only 5/32 fact pairs, four gained and four lost.
+
+**Generation:** 24 longer samples matched their short prefixes. After token 96, 2.62% repeated token four-grams in prose, 25.68% on lists. Just 0.20% and 0.22% repeated *words* in four-word sequences across the whole continuations. The reptile prompt turned into a series of numbers in parentheses, a pattern that can repeat without repeating a single line. One lighthouse answer started correctly with navigation and drifted into unrelated building history. Neither seed gave Anna her violin. Lower loss hasn't solved the original complaint.
+
+**Separate assistant copies:** 6k updates on the full base took 872 s. Compared to the same adaptation of the midpoint, tool bits/byte fell 0.498 → 0.461 and QA 1.460 → 1.407. Arguments with the correct name supplied rose 22 → 35/228 (+5.7 points [0.9, 13.0]). Unrestricted exact calls rose 7 → 12, not a clear increase. Zero of 105 paired requests succeeded in both catalog orders. A BM25 choice of name followed by the same model's arguments would get 30/228, still only 35 with the correct name provided. The failure isn't just tool selection.
+
+At 1,500 vs 6,000 updates on that full base, exact weather calls fell 24 → 2/48 while false calls on ordinary QA fell 9 → 1/32. The longer adaptation got 30/48 chat answers right without an unnecessary call, including 6/12 corrections. It added 0.154 nats/token to ordinary suffix loss. Adaptation duration needs its own selection criterion, separate from base language loss.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
