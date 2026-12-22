@@ -2495,6 +2495,16 @@ Chosen before opening any confirmation results. Recomputed the front table from 
 
 **Next comparison:** same 32K tokenizer and eight-source stream, same global batch in scored targets, two passes, train from scratch at 1,024 on the larger GPU. First checkpoint comparison by 1B nominal targets per model. Keep the option to continue; don't reuse a decay schedule that bottoms out before the intended comparison. Record sustained targets per dollar, broad loss, new versus repeated answers, fresh topical items and simple assistant transfer at matching exposures. Reassess whether to go to 5B or test a late context extension. No paid instance launched. The longer copy schedule was interrupted, so its 60,605-step checkpoint is not a substitute for a completed equal-time comparison.
 
+### 22 December 21:24 UTC · Private corpus verified, training remains stopped
+
+The private R2 Standard copy is complete: **878 objects, 114,660,844,728 bytes**. The prefix `packs/32k-ctx1024/12f69c81fda0da23d2fb8ace4881c47149734504ab21ef87033b32ef14e0d1aa/` identifies the same pack as the paused checkpoint. The seven directories retain their original names and layout. Western Europe is a placement hint, not a UK residency guarantee.
+
+- Started with two real shards. When a login expired mid-upload, verified 314 existing objects and resumed without rewriting them. The next expiry was handled automatically. Published the seven manifests after checking all 871 other keys.
+- Compared every remote key, byte count and single-part ETag against the local inventory. Downloaded the seven manifests, a tokenizer and four binary shards, including the interrupted FineWeb shard, and verified SHA-256. Rechecked that public access is off. No remote GPU or public dataset endpoint.
+- Separately, scanned the actual seed-42 window order for overlap with the reserved text, without running any model. Of 71,974 sampled 16-token spans, matches flagged two science passages at 76k and three by 104k. None flagged the 5,153 story texts or 399 long-enough questions. This misses paraphrases, short questions and matches between scan offsets. Saved the exclusion masks. This is a data check, **not** a held-out model score.
+
+The GPU pause extends beyond the original four-day window. The recommendations use the matched development runs above. No claim about the unfinished 104k copy endpoint, held-back English grammar, conversational reading or instruction transfer. No automatic restart scheduled.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
