@@ -3,6 +3,7 @@
 import sqlite3
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
@@ -24,11 +25,16 @@ class TokenPoint:
 class MetricsHistory:
     """Keep one value per metric and step in a run-local SQLite database."""
 
-    def __init__(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self._connection = sqlite3.connect(path)
+    def __init__(self, path: Path, *, read_only: bool = False) -> None:
         self._started_at: float | None = None
         self._prior_seconds = 0.0
+        if read_only:
+            self._connection = sqlite3.connect(
+                f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=0.1
+            )
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._connection = sqlite3.connect(path)
         try:
             self._connection.execute("""
                 CREATE TABLE IF NOT EXISTS metrics (
@@ -48,6 +54,23 @@ class MetricsHistory:
         except sqlite3.Error:
             self._connection.close()
             raise
+
+    @contextmanager
+    def snapshot(self) -> Iterator[int]:
+        """Read one committed view, versioned against other writers on this connection."""
+        with self._connection:
+            self._connection.execute("BEGIN")
+            yield self._connection.execute("PRAGMA data_version").fetchone()[0]
+
+    def latest(self) -> dict[str, tuple[int, float]]:
+        """Return each scalar at its most recent update, including sparse reports."""
+        # SQLite takes bare columns from the row supplying the unique maximum.
+        return {
+            name: (step, value)
+            for name, step, value in self._connection.execute(
+                "SELECT name, MAX(step), value FROM metrics GROUP BY name"
+            )
+        }
 
     def resume(self, step: int) -> None:
         """Discard reports newer than the checkpoint that actually loaded."""

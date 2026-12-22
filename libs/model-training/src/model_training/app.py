@@ -1,5 +1,6 @@
 import logging
 import os
+import sqlite3
 import sys
 import termios
 from collections.abc import Callable
@@ -19,6 +20,7 @@ from textual.widgets import (
 )
 from textual_plotext import PlotextPlot
 
+from model_training.charts import draw_series
 from model_training.history import MetricsHistory
 from model_training.logs import SegmentLogHandler
 from model_training.preview import ImageGenerationPanel, TextGenerationPanel
@@ -36,8 +38,13 @@ _LOSS_CHARTS = (
     ("loss", "training-loss", "Training loss"),
     ("validation loss", "validation-loss", "Validation loss"),
 )
+_RATE_CHARTS = (
+    ("learning rate", "learning-rate", "Learning rate"),
+    ("tokens/s", "throughput", "Throughput (tokens/s)"),
+)
+_UPDATE_CHARTS = _LOSS_CHARTS + _RATE_CHARTS
 _DATASET_LOSS_PATTERN = "validation ?* loss"
-_LOSS_RANGES = (None, 100_000, 25_000, 5_000)
+_UPDATE_RANGES = (None, 100_000, 25_000, 5_000)
 
 
 class _PromptEditor(ModalScreen[str | None]):
@@ -118,13 +125,13 @@ class TrainingApp(App):
         ("g", "generate", "Generate"),
         ("e", "edit_prompt", "Edit prompt"),
         ("d", "edit_step_delay", "Step delay"),
-        ("r", "loss_range", "Loss range"),
+        ("r", "update_range", "Update range"),
         ("q", "quit", "Quit"),
     ]
 
     def __init__(
         self,
-        train: Callable[[ProgressCallback, Event], None],
+        train: Callable[[ProgressCallback, Event], None] | None,
         *,
         title: str,
         preview_mode: Literal["none", "image", "text"],
@@ -137,6 +144,12 @@ class TrainingApp(App):
         step_delay_seconds: float | None = None,
     ) -> None:
         super().__init__()
+        if train is None and (
+            history_path is None or preview_mode != "none" or generate is not None
+            or generation_request is not None or generate_text is not None
+            or step_delay_seconds is not None
+        ):
+            raise ValueError("Monitoring requires history_path, preview_mode='none' and no training controls.")
         self.train = train
         self.title = title
         self.preview_mode = preview_mode
@@ -152,11 +165,14 @@ class TrainingApp(App):
         self.metrics_history: MetricsHistory | None = None
         self._dataset_loss_charts: dict[str, PlotextPlot] = {}
         self._range_index = 0
+        self._history_version: int | None = None
+        self._log_path = log_path
+        self._log_stamp: tuple[int, int, int] | None = None
 
         # Leave the previous segment untouched until training starts.
         self.file_logger = logging.Logger("model_training", level=logging.INFO)
         self.file_logger.addHandler(logging.NullHandler())
-        self.log_handler = SegmentLogHandler(log_path)
+        self.log_handler = SegmentLogHandler(log_path) if train is not None else None
 
     def run(self, **kwargs) -> None:
         """Run with compatible keyboard handling and restore the terminal modes."""
@@ -193,8 +209,9 @@ class TrainingApp(App):
         """Close the metric database and file log when the dashboard exits."""
         if self.metrics_history is not None:
             self.metrics_history.close()
-        self.file_logger.info("Dashboard closed.")
-        self.log_handler.close()
+        if self.log_handler is not None:
+            self.file_logger.info("Dashboard closed.")
+            self.log_handler.close()
 
     def compose(self) -> ComposeResult:
         """Build the dashboard without model-specific metric fields."""
@@ -202,8 +219,9 @@ class TrainingApp(App):
         if self.preview_mode == "image":
             yield ImageGenerationPanel(id="image-generation", classes="panel")
         with VerticalScroll(id="dashboard"):
-            yield Static("Idle — press S to train.", id="status")
-            yield Static(self._range_label(), id="loss-range")
+            status = "Monitor (read-only) · Q detaches" if self.train is None else "Idle — press S to train."
+            yield Static(status, id="status", markup=False)
+            yield Static(self._range_label(), id="update-range")
             with TabbedContent(initial="global-loss"):
                 with TabPane("Loss", id="global-loss"):
                     with Horizontal(id="loss-charts"):
@@ -212,6 +230,10 @@ class TrainingApp(App):
                 with TabPane("Loss By Dataset"):
                     yield Static("Waiting for per-dataset validation losses.", id="dataset-loss-empty")
                     yield Grid(id="dataset-loss-charts")
+                with TabPane("Rates", id="rates"):
+                    with Horizontal(id="rate-charts"):
+                        for _, chart_id, _ in _RATE_CHARTS:
+                            yield PlotextPlot(id=chart_id)
                 if self.history_path is not None:
                     with TabPane("Training Progress", id="training-progress"):
                         yield TokenTimeline()
@@ -226,19 +248,53 @@ class TrainingApp(App):
         """Initialize display history and training controls."""
         self.training_running = False
         if self.history_path is not None:
-            self.metrics_history = MetricsHistory(self.history_path)
-            self._restore_timeline()
-        for _, chart_id, title in _LOSS_CHARTS:
+            self.metrics_history = MetricsHistory(self.history_path, read_only=self.train is None)
+        for _, chart_id, title in _UPDATE_CHARTS:
             plot = self.query_one(f"#{chart_id}", PlotextPlot).plt
             plot.title(title)
             plot.xlabel("Update")
-        self._reload_loss_history()
         self.query_one("#training-log").border_title = "Training log"
-        self.write_log("Ready: S starts training; X stops; Q stops and quits.")
+        if self.train is None:
+            self._replace_curves({}, {})
+            self.query_one(TabbedContent).hide_tab("training-progress")
+            self._poll_monitor()
+            self.set_interval(1, self._poll_monitor)
+        else:
+            self._reload_history()
+            self.write_log("Ready: S starts training; X stops; Q stops and quits.")
+
+    def _poll_monitor(self) -> None:
+        """Follow external commits without holding a read lock during rendering."""
+        try:
+            self._reload_history()
+        except sqlite3.OperationalError as error:
+            # A writer may briefly hold an exclusive lock during a restore.
+            if error.sqlite_errorcode not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+        self._refresh_log_tail()
+
+    def _refresh_log_tail(self) -> None:
+        """Show bounded, literal text from the current log, including after rotation."""
+        try:
+            stat = self._log_path.stat()
+            stamp = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+            if stamp == self._log_stamp or not self._log_path.is_file():
+                return
+            with self._log_path.open("rb") as stream:
+                stream.seek(max(0, stat.st_size - 16_384))
+                tail = stream.read(16_384).decode(errors="replace")
+        except OSError:
+            # The log is optional and can disappear between segments.
+            return
+        self._log_stamp = stamp
+        log = self.query_one("#training-log", RichLog)
+        log.clear()
+        for line in tail.splitlines()[-100:]:
+            log.write("".join(c if c.isprintable() else " " for c in line))
 
     def action_start_training(self) -> None:
         """Start training unless a previous run is still active or stopping."""
-        if self.training_running or self.generation_running:
+        if self.log_handler is None or self.training_running or self.generation_running:
             return
         try:
             self.log_handler.start_segment()
@@ -253,7 +309,7 @@ class TrainingApp(App):
         if self.generation_request is not None:
             self.generation_request.clear()
         if self.metrics_history is None:
-            self._reload_loss_history()
+            self._reload_history()
         if self.preview_mode == "image":
             self.query_one(ImageGenerationPanel).reset_preview()
         elif self.preview_mode == "text":
@@ -272,6 +328,8 @@ class TrainingApp(App):
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         """Expose optional controls only when a launcher enables them."""
+        if self.train is None and action in {"start_training", "stop_training"}:
+            return False
         if action == "edit_step_delay":
             return self.step_delay_seconds is not None
         if action == "edit_prompt":
@@ -420,8 +478,7 @@ class TrainingApp(App):
         if isinstance(progress, TrainingStarted):
             if self.metrics_history is not None:
                 self.metrics_history.resume(progress.step)
-                self._reload_loss_history()
-                self._restore_timeline()
+                self._reload_history()
             return
         if self.metrics_history is not None:
             point = self.metrics_history.record(progress)
@@ -440,74 +497,102 @@ class TrainingApp(App):
 
         changed = set()
         for metric, value in progress.metrics.items():
-            if isfinite(value) and (metric in self.loss_history or fnmatchcase(metric, _DATASET_LOSS_PATTERN)):
-                self.loss_history.setdefault(metric, {})[progress.step] = value
+            if isfinite(value) and (metric in self.curves or fnmatchcase(metric, _DATASET_LOSS_PATTERN)):
+                if metric in ("learning rate", "tokens/s") and not self.curves[metric]:
+                    self.query_one(TabbedContent).show_tab("rates")
+                self.curves.setdefault(metric, {})[progress.step] = value
                 changed.add(metric)
         if changed:
             # A moving window can evict sparse validation points even on a training report.
-            self._draw_losses(changed if self._range_index == 0 else None)
+            self._draw_curves(changed if self._range_index == 0 else None)
         self.write_log(
             f"Step {progress.step}: "
             + ", ".join(f"{name}={value:.6g}" for name, value in progress.metrics.items())
         )
 
-    def _restore_timeline(self) -> None:
-        """Keep the token tab hidden for runs that don't report token counts."""
-        points = self.metrics_history.token_points()
+    def _reload_history(self) -> None:
+        """Replace all series together so corrections and rollbacks remove stale data."""
+        history = self.metrics_history
+        if history is None:
+            self._replace_curves({}, {})
+            return
+        with history.snapshot() as version:
+            if self.train is None and version == self._history_version:
+                return
+            curves = {name: history.series(name) for name, _, _ in _UPDATE_CHARTS}
+            datasets = history.series_matching(_DATASET_LOSS_PATTERN)
+            points = history.token_points()
+            if self.train is None:
+                latest = history.latest()
+
+        self._history_version = version
+        self._replace_curves(curves, datasets)
         self.query_one(TokenTimeline).restore(points)
         tabs = self.query_one(TabbedContent)
         if points:
             tabs.show_tab("training-progress")
         else:
             tabs.hide_tab("training-progress")
+        if self.train is None:
+            fields = ["Monitor (read-only) · Q detaches"]
+            if latest:
+                fields.append(f"Update {max(step for step, _ in latest.values()):,}")
+                for name in ("completed tokens", "loss", "validation loss", "learning rate", "tokens/s"):
+                    if name in latest:
+                        step, value = latest[name]
+                        label = f"{value:,.0f}" if name == "completed tokens" else f"{value:.6g}"
+                        fields.append(f"{name}: {label} @{step:,}")
+            else:
+                fields.append("Waiting for reports")
+            self.set_status(" · ".join(fields))
 
-    def _reload_loss_history(self) -> None:
-        """Restore saved curves and drop dataset charts with no surviving points."""
-        self.loss_history: dict[str, dict[int, float]] = {}
-        for metric, _, _ in _LOSS_CHARTS:
-            self.loss_history[metric] = self.metrics_history.series(metric) if self.metrics_history is not None else {}
-
-        datasets = (
-            self.metrics_history.series_matching(_DATASET_LOSS_PATTERN)
-            if self.metrics_history is not None else {}
-        )
+    def _replace_curves(
+        self, curves: dict[str, dict[int, float]], datasets: dict[str, dict[int, float]]
+    ) -> None:
+        """Drop dataset charts with no surviving points and hide unused rate charts."""
+        self.curves = curves or {metric: {} for metric, _, _ in _UPDATE_CHARTS}
+        tabs = self.query_one(TabbedContent)
+        if any(self.curves[name] for name, _, _ in _RATE_CHARTS):
+            tabs.show_tab("rates")
+        else:
+            tabs.hide_tab("rates")
         for metric in self._dataset_loss_charts.keys() - datasets.keys():
             self._dataset_loss_charts.pop(metric).remove()
         self.query_one("#dataset-loss-empty", Static).display = not datasets
-        self.loss_history.update(datasets)
-        self._draw_losses()
+        self.curves.update(datasets)
+        self._draw_curves()
 
     def _range_label(self) -> str:
         """Show clickable ranges with a visible selection even without color."""
         options = []
-        for index, updates in enumerate(_LOSS_RANGES):
+        for index, updates in enumerate(_UPDATE_RANGES):
             label = "All history" if updates is None else f"Last {updates // 1000}K"
             if index == self._range_index:
                 label = f"[bold reverse] {label} [/]"
             else:
                 label = f" {label} "
-            options.append(f"[@click=app.loss_range({index})]{label}[/]")
-        return "Loss range: " + "".join(options)
+            options.append(f"[@click=app.update_range({index})]{label}[/]")
+        return "Update range: " + "".join(options)
 
-    def action_loss_range(self, index: int | None = None) -> None:
+    def action_update_range(self, index: int | None = None) -> None:
         """Cycle with R or select a range directly without reloading the database."""
-        self._range_index = (self._range_index + 1) % len(_LOSS_RANGES) if index is None else index
-        self.query_one("#loss-range", Static).update(self._range_label())
-        self._draw_losses()
+        self._range_index = (self._range_index + 1) % len(_UPDATE_RANGES) if index is None else index
+        self.query_one("#update-range", Static).update(self._range_label())
+        self._draw_curves()
 
-    def _draw_losses(self, changed: set[str] | None = None) -> None:
-        """Anchor both loss tabs to the same latest update, not a count of reports."""
-        window = _LOSS_RANGES[self._range_index]
+    def _draw_curves(self, changed: set[str] | None = None) -> None:
+        """Anchor loss and rate charts to the latest charted update."""
+        window = _UPDATE_RANGES[self._range_index]
         first = None
         if window is not None:
-            latest = max((next(reversed(points)) for points in self.loss_history.values() if points), default=0)
+            latest = max((next(reversed(points)) for points in self.curves.values() if points), default=0)
             first = max(0, latest - window + 1)
-        for metric, chart_id, _ in _LOSS_CHARTS:
+        for metric, chart_id, _ in _UPDATE_CHARTS:
             if changed is None or metric in changed:
-                self._draw_loss_chart(self.query_one(f"#{chart_id}", PlotextPlot), self.loss_history[metric], first)
-        for metric, history in self.loss_history.items():
+                self._draw_chart(self.query_one(f"#{chart_id}", PlotextPlot), self.curves[metric], first)
+        for metric, history in self.curves.items():
             if (changed is None or metric in changed) and fnmatchcase(metric, _DATASET_LOSS_PATTERN):
-                self._draw_loss_chart(self._dataset_loss_chart(metric), history, first)
+                self._draw_chart(self._dataset_loss_chart(metric), history, first)
 
     def _dataset_loss_chart(self, metric: str) -> PlotextPlot:
         """Mount one chart on the first report for a dataset."""
@@ -523,10 +608,8 @@ class TrainingApp(App):
         return chart
 
     @staticmethod
-    def _draw_loss_chart(chart: PlotextPlot, history: dict[int, float], first: int | None) -> None:
-        """Let Plotext rescale both axes using only reported points in the window."""
-        plot = chart.plt
-        plot.clear_data()
+    def _draw_chart(chart: PlotextPlot, history: dict[int, float], first: int | None) -> None:
+        """Scale both axes using only reported points in the window."""
         if first is None:
             steps = list(history)
         else:
@@ -537,10 +620,7 @@ class TrainingApp(App):
                     break
                 steps.append(step)
             steps.reverse()
-        if steps:
-            draw = plot.scatter if len(steps) == 1 else plot.plot
-            draw(steps, [history[step] for step in steps])
-        chart.refresh()
+        draw_series(chart, steps, [history[step] for step in steps], learning_rate=chart.id == "learning-rate")
 
     def write_log(self, message: str) -> None:
         """Append a message to both the file and the scrollable dashboard log."""

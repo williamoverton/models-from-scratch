@@ -7,6 +7,7 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Static
 from textual_plotext import PlotextPlot
 
+from model_training.charts import draw_series
 from model_training.history import TokenPoint
 
 
@@ -49,6 +50,10 @@ class TokenTimeline(Vertical):
     def refresh_points(self) -> None:
         """Render both series in the same time units, including short runs."""
         if not self.points:
+            self.query_one("#token-summary", Static).update("")
+            self.query_one("#token-milestones", Static).update("")
+            for chart in self.query(PlotextPlot):
+                draw_series(chart, [], [])
             return
         latest = next(reversed(self.points.values()))
         estimated = any(p.recorded_at is None for p in self.points.values())
@@ -72,7 +77,6 @@ class TokenTimeline(Vertical):
         for chart_id, title in (("token-total", "Tokens trained (millions)"), ("token-rate", "Training tokens/s")):
             chart = self.query_one(f"#{chart_id}", PlotextPlot)
             plot = chart.plt
-            plot.clear_data()
             plot.title(title)
             plot.xlabel(f"Active {unit}")
             times, values = [], []
@@ -81,7 +85,4 @@ class TokenTimeline(Vertical):
                 if value is not None:
                     times.append(point.active_seconds / divisor)
                     values.append(value)
-            if times:
-                draw = plot.scatter if len(times) == 1 else plot.plot
-                draw(times, values)
-            chart.refresh()
+            draw_series(chart, times, values)

@@ -3,6 +3,11 @@
 Shared Textual dashboard for the model projects in this workspace. It runs a
 model's training function in a worker thread and displays progress on the UI
 thread. The model project owns data loading, training, sampling, and checkpointing.
+You can also follow a live or completed run without starting a worker.
+
+[Launch](#launching-the-dashboard) · [Monitor](#monitoring-a-saved-run) ·
+[Logs](#training-logs) · [Publish progress](#publishing-progress) ·
+[Token timeline](#training-progress) · [Previews](#generation-previews)
 
 ## Launching the dashboard
 
@@ -12,7 +17,7 @@ Pass `TrainingApp` (from `model_training.app`) a training function accepting
 
 | Mode | Dashboard |
 | --- | --- |
-| `"none"` | Loss charts and log only; used by Hello World. |
+| `"none"` | Metrics and log without generation previews; used by Hello World. |
 | `"image"` | Image panel above the dashboard; used by Doggie Diffusion. Pass both `generate` and `generation_request` to enable **G** for manual generation. |
 | `"text"` | **Generated examples** panel below the loss charts. Pass `generate_text`, `generation_request`, and the initial `generation_prompt` to enable **G** and the **E** prompt editor. |
 
@@ -37,6 +42,38 @@ dashboard logs changes without restarting training.
 The value lives in `app.step_delay_seconds` for the current dashboard session;
 the model worker reads it at an update boundary and owns applying the delay.
 
+## Monitoring a saved run
+
+Pass `None` instead of a training function to inspect an existing
+`MetricsHistory` database. For example, from the workspace root, replace the
+two paths with the files for your run:
+
+```bash
+uv run --package model-training python -c '
+import sys
+from pathlib import Path
+from model_training.app import TrainingApp
+
+TrainingApp(
+    None,
+    title="Run monitor",
+    preview_mode="none",
+    history_path=Path(sys.argv[1]),
+    log_path=Path(sys.argv[2]),
+).run()
+' /path/to/metrics.sqlite3 /path/to/training.log
+```
+
+The monitor opens SQLite read-only. It shows the latest reported update and
+values, with `@` indicating the update for each value. It checks once a second
+for commits to the same database, including corrections and checkpoint
+rollbacks. If the log exists, its last 100 lines (up to 16 KiB) appear below
+the charts. The monitor also works after the writer exits.
+
+**R** changes the chart range. **Q** detaches without stopping training.
+There are no training, generation or delay controls. The monitor doesn't
+create, clear or rotate run files.
+
 ## Training logs
 
 Each Start rotates the existing nonempty log before writing the new training
@@ -60,17 +97,19 @@ Each report owns a fresh metrics dictionary. The default **Loss** tab plots
 `textual-plotext`. The **Loss By Dataset** tab plots a separate curve against
 completed updates for each finite `validation <dataset> loss` metric, where
 `<dataset>` is nonempty. It shows an empty state if none have been reported.
-Each curve gains points only when its metric is reported; metrics that are not
-charted remain in the training log. Do not mutate published dictionaries or
-Pillow images.
+The **Rates** tab appears when the worker reports `learning rate` or `tokens/s`.
+It plots the learning-rate schedule and training throughput against completed
+updates. Each curve gains points only when its metric is reported. Long series
+keep local highs and lows when condensed for display. Other metrics remain in
+the training log. Do not mutate published dictionaries or Pillow images.
 
 Click **All history**, **Last 100K**, **Last 25K**, or **Last 5K** above
-the tabs, or press **R** to cycle. Both loss tabs follow the latest loss
-update. Each chart scales its Y-axis to the visible reports. The selection
+the tabs, or press **R** to cycle. Both loss tabs and **Rates** follow the
+latest charted update. Each chart scales its Y-axis to the visible reports. The selection
 does not trim saved metrics or change the **Training Progress** timeline.
 
 For a resumable run, give `TrainingApp` a `history_path` alongside its
-checkpoint. The dashboard loads the saved curves for both loss tabs on open.
+checkpoint. The dashboard loads the saved loss and rate curves on open.
 The training worker must publish `TrainingStarted(step)` after loading its checkpoint
 (or `TrainingStarted(0)` for a fresh model), before publishing any metrics.
 That event discards points beyond the restored step, so a resumed run does
@@ -81,7 +120,7 @@ value)`. A new value for the same metric and step replaces the old value;
 metrics absent from a report are unchanged. Headless runners can use the
 same store so their reports appear in the dashboard later. History starts
 with reports made while persistence is enabled; existing text logs are not
-imported. Launchers without `history_path` clear both loss tabs' curves on Start.
+imported. Launchers without `history_path` clear all curves on Start.
 
 ### Training Progress
 

@@ -12,7 +12,7 @@ Screen {
     color: $accent;
 }
 
-#loss-range {
+#update-range {
     height: auto;
 }
 
@@ -32,11 +32,11 @@ TokenTimeline {
     text-style: bold;
 }
 
-#loss-charts, #token-charts {
+#loss-charts, #rate-charts, #token-charts {
     height: 14;
 }
 
-#loss-charts PlotextPlot, #token-charts PlotextPlot {
+#loss-charts PlotextPlot, #rate-charts PlotextPlot, #token-charts PlotextPlot {
     width: 1fr;
     height: 100%;
 }
