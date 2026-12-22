@@ -4,6 +4,25 @@
 
 **Window:** 18 December 2026 22:47 to 22 December 2026 22:47 UTC (four days). Local data and checkpoints stay out of Git. Matched runs use the existing eight-source 32K packs; 64K has separate packs and matched-text evaluation. No external training or judging service.
 
+## Two candidates for the larger GPU
+
+**Take `read-base` and `read-copy`.** Both are general-purpose, two-pass Waltzers trained on the RTX 2080. Start with standard for a task that needs to choose between plausible facts. Try copy alongside it for a task that needs to carry names and values across turns. They share the same trunk. Their one architectural difference is small enough that a future head-to-head run can tell us something.
+
+| Same 76,000 updates · seed 42 · 182.0M scored targets | Standard | With copy |
+|---|---:|---:|
+| Parameters | 53,678,525 | 53,744,638 |
+| Active training minutes | 229.5 | 231.3 |
+| Validation loss, lower is better | 3.1900 | **3.1329** |
+| Story endings exactly right / 4,869 | 540 | **804** |
+| Of 826 endings with a new word | 2 | 3 |
+| Both science questions right in both passage orders / 367 | **63** | 7 |
+| Fresh topical first item after a literal trailing space / 32 | 0 | 0 |
+| After basic lessons: correct city / 32 | 23 | **30** |
+| Both answers right when a follow-up asks about another person / 64 | 2 | **39** |
+| After instruction lessons: valid uppercase / correct meaning, of 48 | 48 / 24 | 48 / **33** |
+
+The last three rows use separately trained assistant copies, not the base weights. These are **development results**, not estimates of production accuracy. [Selection evidence and limits](#22-december-2000-utc--freeze-the-architecture-shortlist) · [what the names mean](#how-to-read-the-trials) · [running the comparisons](src/waltzer/README.md#compare-architectures).
+
 ## Find an experiment
 
 The notebook is chronological. To follow one question across several days:
@@ -2465,6 +2484,16 @@ At 186.6 active minutes, the shared comparison point at update 60,000 for copy, 
 Paused at Will's request. The last copy checkpoint is `read-copy-decay104000-s42-b3/pretrain-latest.pt` at 60,605 updates (145,452,000 nominal positions, 22 skipped attempts). Verified the model, optimizer, scaler and CPU/CUDA random state are present, the pack fingerprint matches, and the training process released the GPU. No change to the comparison budget or the data cursor. No confirmation scores opened.
 
 For a separate context check after selection, fixed 128 uninterrupted 4,097-token excerpts: 32 each from arXiv, FineWeb, YouTube and Wikipedia, seed 831524. Excluded all four rows of any excerpt overlapping a sampled row through 195k steps. Sample SHA-256 `e9e4c27cff17d8b8e664b3975e6197c4114c63b80d796173502ab10d54e769fc` (int64). Compare the same final 128 targets at 800, 1,024, 2,048 and 4,096 with unchanged weights, including a mismatched prefix beyond 800. Count gains on tokens mentioned only far away separately from costs on new tokens. No GPU work during the pause.
+
+### 22 December 20:00 UTC · Freeze the architecture shortlist
+
+Chosen before opening any confirmation results. Recomputed the front table from the matched 76k files while training was paused. The starting model at the same step scored 3.2071 loss, 530 story completions and 15/32 city questions. The biggest gain over it was remembering supplied material, **not** inventing sensible new items. In the Mammals example none of the four samples from either candidate started with a new correct item, even after fixing the trailing-space token boundary. A model can keep drawing bullets while losing the subject.
+
+**Why not use the faster hierarchy?** Its advantage early in training was real. But in the completed 315-minute comparison it took 195k updates versus 104k and still trailed standard on loss (3.1373 vs 3.1265). When asked to reproduce four items after a gap, it recovered the first one on 33/128 trials vs 66, all four on 1 vs 17. It did better on some other measures, including 668 vs 581 story endings. The four-block wide model found 28 cities at 76k and got more tool calls right, but it trailed standard on prediction and both candidates on repeating the pattern after a gap. None is ruled out for every task.
+
+**Why spend a slot on the pointer?** It costs 66,113 weights and 1.8 extra active minutes in the matched run. Adding it only at adaptation time did not reproduce the pretrained result. Copy's strength persisted at the midpoint of the longer schedule with the same seed. Its risk is just as repeatable: it favours the presence of an answer over its relevance to the question. With both facts present the standard model is the stronger generalist. Even standard only solved 17% of strict competing-passage groups. The 512-update copies answered 27 vs 25/32 review questions. With the exact uppercase instruction, simply reversing label order took copy from 33 to 23/48. Don't confuse syntactically valid output with understanding. Exact calls to unseen tools were only 6 and 10/228 after 6,000 dedicated updates.
+
+**Next comparison:** same 32K tokenizer and eight-source stream, same global batch in scored targets, two passes, train from scratch at 1,024 on the larger GPU. First checkpoint comparison by 1B nominal targets per model. Keep the option to continue; don't reuse a decay schedule that bottoms out before the intended comparison. Record sustained targets per dollar, broad loss, new versus repeated answers, fresh topical items and simple assistant transfer at matching exposures. Reassess whether to go to 5B or test a late context extension. No paid instance launched. The longer copy schedule was interrupted, so its 60,605-step checkpoint is not a substitute for a completed equal-time comparison.
 
 ## Research notes and hypotheses
 
