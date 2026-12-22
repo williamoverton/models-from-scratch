@@ -2229,6 +2229,35 @@ Count [Hu–Liu opinion words](https://www.cs.uic.edu/~liub/FBS/sentiment-analys
 
 [Standard + copy](diagrams/waltzer-read-copy.tldraw) is the 53,678,525-parameter standard model plus a 66,113-parameter pointer, **53,744,638** total. Verified both checkpoint structures. The diagram uses actual token positions and token ID 3497 for ` London`; probability values are illustrative.
 
+### 22 December — what actually has to fit?
+
+**The 76k copy model.** All MB here are decimal. The restart file is **645,549,745 bytes**, including optimizer state. Its 53,744,638 unique parameters require 214.98 MB in FP32, 107.49 MB in FP16. Counting FP32 weights, gradients and two Adam moments gives 859.91 MB before activations, temporary buffers, CUDA Graphs or the driver. This is accounting, not peak training memory. Gzip changes none of those costs. A low-bit download only cuts **resident weight memory** if the inference engine keeps it packed, rather than expanding the whole file on load.
+
+- Input and output already use one 32,768 × 512 matrix (31.2% of the model), saving 16.78M weights. The 8-block loop saves another 21.05M versus storing a second independent copy of the shared parameters. There are 14 distinct blocks but 22 executions.
+- Feed-forward networks are **41.0%** of all parameters. Attention and convolution account for 13.7% each. The pointer is 0.12%. Removing it to reduce download size is a poor trade.
+- Going from eight to two key/value heads in all seven distinct attention layers would remove 2,752,512 weights (5.1%) and three quarters of **K/V data**, not three quarters of runtime memory. [Grouped-query attention](https://aclanthology.org/2023.emnlp-main.298/) would need training and a matching implementation. A shorter local window can save cache slots without removing any weights.
+- Same INT8 packing calculation as before, including tokenizer, class map and example header: **58.171 MB raw / 53.371 MB gzip -6** for copy, 58.326 / 53.521 for wide. Replacing only the copy model’s FP32 group peaks with FP16 round-trips every peak exactly: inputs were rounded to FP16 before taking absolute maxima. Saves 1.680 MB raw but only 0.249 MB over gzip. These are sizing probes; the published browser engine does not implement the new research architectures.
+
+**Smaller without changing the graph.** [Parameter Golf](https://openai.com/index/what-parameter-golf-taught-us/) optimizes a file budget, not peak memory. [One looped entry](https://github.com/openai/parameter-golf/blob/main/records/track_10min_16mb/2026-04-05_SP8192_GPTQ-Embeddings_SDClip_Loop45x2/README.md) reported 1.09021 → 1.10235 bits/byte after compression. Check quality on our own data. [Run the weight comparison](src/waltzer/README.md#weight-size-versus-quality) on the same frozen 76k copy snapshot. These are actual **weight buffers only**, not the browser file above. One FP16 absolute peak per 64 successive entries within each tensor, round to nearest signed level, zero-pad the last group, store sub-byte codes in bit planes. No calibration. No tokenizer, metadata, activations or optimizer.
+
+| Precision | Packed MB | Gzip MB |
+|---|---:|---:|
+| FP16 | 107.49 | 99.12 |
+| 8 bits | 55.43 | 52.91 |
+| 6 bits | 41.99 | 41.66 |
+| 5 bits | 35.27 | 34.93 |
+| 4 bits | 28.55 | 28.15 |
+| 4 bits, groups of 32 | 30.23 | 29.50 |
+| 8-bit table, 6 elsewhere | 46.18 | 45.13 |
+| 8-bit table, 4 elsewhere | 36.94 | 35.84 |
+| 4-bit table, 8 elsewhere | 47.04 | 45.22 |
+
+**Can we store fewer connections instead?** Examine the singular values of the learned weights at 76k. For a matrix `W`, the sum of the largest `r` eigenvalues of `WᵀW` divided by the sum of all eigenvalues is how much squared weight magnitude the best rank-`r` approximation can retain. This is **not** language accuracy. At rank 256 the tied table retains 82.2% for copy and 83.2% for standard. Our actual trained half-width table lost on text at 100.8M targets (1.27174 vs 1.24368 bits/byte on `read-conv`, 8.13M fewer parameters). [Tensor-train embeddings](https://aclanthology.org/2020.findings-emnlp.436/) avoid the same single low-rank bottleneck but add contractions to a very hot output path.
+
+For the 42 feed-forward matrices, a rank-171 factorization approximately halves the weights but retains only 73–76% on average by projection in copy. To retain 95%, all three projections need **more** storage on average than the originals. Sharing every adjacent pair of feed-forwards inside the loop with separate rank-16 deltas would save **5,701,632 parameters**. The optimal combined rank-32 fit captures only 25.2% of squared differences between those adjacent matrices (24.8% pairing corresponding blocks four apart). This compares current neuron order without matching permutations. Don't just tie the existing weights. [Relaxed recursion](https://proceedings.iclr.cc/paper_files/paper/2025/file/54d6a55225cebbdc16fbb0e45c5bdf2b-Paper-Conference.pdf) needed further training. [Block recursion](https://aclanthology.org/2026.findings-emnlp.1868/) also suggests *which* blocks share matters. Neither establishes a quality win at our scale.
+
+**Increasing ability without increasing the file.** Training from richer targets or a better mixture has no inference footprint if the student architecture stays fixed. [A 58M-student comparison](https://aclanthology.org/2026.babylm-main.33/) found different corpora favoured grammatical contrasts versus entity tracking. Measure both, not just loss. For our own assistant question, also test a fresh pointer added **only at adaptation** to the standard and wide 76k trunks (+66,113 and +82,625 weights). Use the same 512 updates and copy every other weight, isolating what can be learned late. This doesn't substitute for pretraining a wide model with a pointer.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

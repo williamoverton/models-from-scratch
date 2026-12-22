@@ -568,6 +568,29 @@ the loss change with this signal reversed or disabled. Timed runs have
 separate checkpoints and never change an existing run in place.
 These research checkpoints are not browser releases.
 
+### Weight size versus quality
+
+Measure one frozen 32K snapshot at several precisions. The first command
+only packs arrays from the file. The second also runs the usual 512
+development passages and 384 list recall prompts on CUDA.
+
+```sh
+snapshot=trained-models/waltzer-rd-20261218/read-copy-s42-b3/snapshot-76000.pt
+uv run --locked python scripts/waltzer_weight_budget.py "$snapshot"
+uv run --locked python scripts/waltzer_weight_budget.py "$snapshot" --score --formats fp16 int8 int6 int4 table8-rest4
+```
+
+Each JSON line reports **weight buffers only**, before and after gzip.
+It excludes the tokenizer, headers, optimizer and inference cache. Each
+group of 64 weights shares an FP16 peak (`int4-g32` uses 32). `table8-rest4`
+keeps the shared input/output table at 8 bits and packs the rest at 4.
+Smaller `suffix_nll` means better text prediction. `complete_items` counts
+correct consecutive list entries before the first mistake, by prompt.
+
+The experiment unpacks the bytes before evaluating. It measures the quality
+cost of storing fewer bits, **not** native low-bit inference speed or VRAM.
+It neither modifies the snapshot nor exports a runnable browser model.
+
 ### Short conversations and reading reviews
 
 Use a **fresh copy of a base**, not the tool assistant. This teaches short

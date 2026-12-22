@@ -47,6 +47,7 @@
 - Keep CoQA confirmation-only. Include an entire story/evidence/neither triplet or skip it. Never choose a passage using either model's predictions.
 - Keep the SciQ test split closed until selection. Pair science passages independently of predictions, with equal-length answers absent from both questions. Compare by group and original row ID, not padded batch order.
 - Reserve all BLiMP pairs for confirmation after checkpoint selection. Compare raw whole-sentence likelihoods conditioned on one EOD. Match results by paradigm and pair ID.
+- Keep `scripts/waltzer_weight_budget.py` separate from the release exporter. Start each precision from the same FP16 snapshot values; score the decoded payload, not the uncompressed model. Never equate compressed bytes with resident VRAM.
 - Preserve `wide`, `read-wide` and `read-wide-pairs` as matched zero-, four- and two-read versions of the same 640-wide trunk. Read boundaries count completed blocks within a pass.
 - `slots` has its own FP32 history per pass and sequence. Compare chunked training with token-by-token decoding when changing it. Keep MTP teachers out of the causal trunk and held-out loss. Neither experiment is a release format.
 - `Hourglass` bypasses channels around the whole loop. `Pyramid` saves and restores channels independently inside each pass. Never move the skips across positions. Verify full-forward/cached parity and checkpoint reconstruction when changing their schedules.
