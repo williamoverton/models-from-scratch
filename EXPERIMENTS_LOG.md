@@ -1978,6 +1978,28 @@ The direction-only swap left open whether the largest branch's *magnitude* carri
 
 For 8 × 64, erasing the largest branch cost 0.157 nats/target but replacing it by a constant cost essentially nothing. For 4 × 128 there is some content even in the largest branch. This tests what reaches the expansion, not the effect of training without the branch: the other paths still see the original exchanges and shared normalizer.
 
+### 22 December 12:17 UTC · When would the hierarchy win on another GPU?
+
+Compare the first of three consecutive 500-step validations at or below a given loss. Calculate the hierarchy's required relative throughput as its step count divided by standard's, because both process 2,400 positions per step.
+
+| Validation at most | Standard steps (min) | Hierarchy steps (min) | Speed multiplier needed | Measured |
+|---|---:|---:|---:|---:|
+| 3.50 | 31,500 (95.3) | 47,000 (76.6) | 1.49× | 1.86× |
+| 3.30 | 55,500 (167.8) | 96,000 (155.8) | 1.73× | 1.86× |
+| 3.20 | 74,500 (225.2) | 138,500 (224.4) | 1.86× | 1.87× |
+| 3.16 | 86,000 (259.9) | 166,000 (268.9) | 1.93× | 1.87× |
+| 3.14 | 95,500 (288.5) | 189,000 (306.1) | 1.98× | 1.87× |
+
+The hierarchy didn't suddenly slow down. It needed more *additional training examples* to buy each improvement. If replaying these schedules, a larger GPU would have to deliver nearly twice the throughput on this architecture to make up the gap at 3.14. These are break-even points for these specific learning curves, **not** an estimate of what an A10 will do or a scaling law. Changing the global batch or decay changes the curves. Measure real throughput with both candidates before spending the new budget.
+
+### 22 December 12:18 UTC · Do the phrase boundaries matter?
+
+[BLT](https://aclanthology.org/2025.acl-long.453/) allocates extra work at uncertain bytes. A more recent [boundary dependence study](https://arxiv.org/abs/2610.11790) found that the type of the next symbol can be predictable while its *value* still needs computation. A [novelty-based approach](https://arxiv.org/abs/2610.22100) reports large effects on calculated values, less outside math. Same research group, largely byte-level work, not direct evidence for this 32K vocabulary.
+
+**Development protocol before measuring.** Compare deleting 0–17 tokens at the far left of the 192 long excerpts, holding the last 64 targets unchanged. A one-token crop changes what the hierarchy groups together but preserves almost all the information. Check for dips in sensitivity every fourth and sixteenth token against a standard full-rate control. Then keep *every* token and change just the update clock: always run both levels at input zero, then let the next update arrive 1–4 positions later at each scale and continue normally. This gives 16 causal alignments. Test all of them rather than choosing a favorable one.
+
+Measure the change in the most likely token separately from prediction quality: disagreement does not tell us which answer is right. Compare the identical target when the phrase computation has just run versus when it is 1–3 tokens old. Repeat on the hierarchy assistant copy with offered names. Align by the first point at which legal names diverge, known from the prompt and catalog alone, not from the expected answer. Restore the original output before accepting the results.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
