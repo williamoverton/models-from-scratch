@@ -2377,6 +2377,20 @@ Grouping helped the standard model give the same correct answer across orders on
 
 The initial replay check caught a maximum 0.031 log-odds discrepancy after changing FP16 batch shapes. Matching the original shapes gave errors below 0.000001 with labels scored in fixed semantic order. The packed comparison changed no natural decisions here.
 
+### 22 December 17:58 UTC · Teaching “refund” made the copy model worse at “I don't want a refund”
+
+The initial assistant lessons used “I want my money back” 128 times and “refund” zero times. Replaced 16 of those 128 with “I want a refund”, one per block of 32 updates. The other 8,176 examples and **every answer** stayed the same. Replayed the archived controls exactly on all 128 ordinary questions. Both new assistants started from the 76k bases. None of the 192 probes occurred verbatim in the lessons.
+
+| Correct without → with 16 substitutions | Standard | Copy |
+|---|---:|---:|
+| Wants a refund, four phrasings / 64 | 60 → 62 | 26 → 63 |
+| Same intent, money back / 64 | 64 → 63 | 64 → 64 |
+| Happy and doesn't want a refund / 32 | 8 → 8 | 23 → 0 |
+| Happy and doesn't want money back / 32 | 0 → 0 | 4 → 2 |
+| Original mixed review questions / 32 | 27 → 27 | 25 → 27 |
+
+Four products × four question frames per phrase. A request is evidence of dissatisfaction in this test, not proof in the real world. For “I've asked for a refund” the copy model went from 3 to 15/16 correct even though only “I want a refund” appeared in lessons. For “I love it. I don't want a refund” it fell from 10 to 0/16. **Transfer to a new verb, but not to a new meaning.** Training more synonyms with the same label taught a stronger word association. For future post-training, include both answers for the same salient words, with a reason to change the answer, and keep negated and affirmative scores separate. No change to the base mix.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
