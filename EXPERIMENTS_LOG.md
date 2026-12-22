@@ -2407,6 +2407,25 @@ The late pointer made standard switch more often (+17.2 percentage points correc
 
 Resumed the original 104k schedule at update 40,292 at 17:59 UTC, after the saved 40,291. Two-hour validation: 3.3341 with pointer vs 3.3714 hierarchy and 3.4205 standard. At that point the pointer led every source against standard. Its sample mixed up Nottinghamshire, Manchester and Dorset. The loss lead is not evidence of reliable prose.
 
+### 22 December 18:17 UTC · Planning a larger-GPU comparison, not launching one
+
+Read all seven current 32K manifests and checked the file lengths of 856 training and eight validation shards. Including manifests and tokenizers, **114,660,844,728 bytes (106.79 GiB)**. Train contains 55,919,651 rows of 1,025 uint16 IDs. The last token is shared with the next row. A physical pass gives 57,261,722,624 prediction positions at 1,024 or 44,735,720,800 at 800, before filtering Wikipedia citations. These are positions, not necessarily distinct text.
+
+| Source | Share of updates | Stored training targets, billions | Total training needed to use each row once at 1,024, billions |
+|---|---:|---:|---:|
+| Wikipedia | 15% | 17.60 | 117.34 |
+| Q&A | 3.6% | 1.41 | 39.29 |
+| FineWeb | 28.7% | 11.00 | 38.31 |
+| arXiv | 16.5% | 6.91 | 41.87 |
+| YouTube | 14.6% | 5.16 | 35.37 |
+| PrimeIntellect maths | 0.5% | 0.40 | 80.45 |
+| Swallow maths | 6.1% | 4.22 | 69.14 |
+| FineWeb-Edu | 15% | 10.56 | 70.39 |
+
+Each source has its own shuffled epoch. A nominal 57.26B at current weights covers about 45.44B different stored positions. The sampler, not insufficient storage, explains repeats. First shard per source plus validation and metadata: 1,100,350,578 bytes, enough for ~234M positions at the mix limit **if** we switch to a shuffled shard schedule. Current code requires the whole pack at startup. Moving to 2K or 4K needs joined windows with the shared boundary included once, not a different tokenizer.
+
+At 18:16 UTC [Vast](https://docs.vast.ai/guides/instances/pricing.md) quoted $0.743/h for a verified UK 5090 with 180 GiB, vs $0.503/h for a UK 4090. The former needs ~1.48× the throughput to win per dollar, excluding [transfer and staging](https://developers.cloudflare.com/r2/pricing/). These are temporary offers, not timings. Proposed first budget: **1B per candidate** at 1,024, reassess at equal exposure, continue the better to 5B and consider 10B. This is an evaluation plan, not a claim of optimality. [Chinchilla](https://arxiv.org/abs/2203.15556) varied *model size too* at fixed compute. [Sardana et al.](https://arxiv.org/abs/2401.00448) found gains well beyond that regime when the model must stay small, with diminishing returns. Our repeated core also does more work per trainable weight. Measure 4, 8 and 16 sequences per update rather than maximizing batch size. No external compute or storage provisioned.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
