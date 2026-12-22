@@ -2090,6 +2090,107 @@ The change from adding paired reads to wide is small (suffix −0.0043 [−0.011
 
 **Last long-run decision rule:** compare the basic assistant, list and recall results before allocating the remaining 315-minute run. If the pointer's story advantage transfers to verbatim recall **and** simple dialogue without giving up new-item continuation, use the identical 104k standard schedule to test the pointer tradeoff directly. Otherwise run the 134k wide clock. The new basic assistant lessons replace an additional midpoint tool adaptation. Both plans preserve the ordinary base and the matched endpoint tool comparison.
 
+### 22 December 15:30 UTC · Familiar words don't guarantee a useful next item
+
+The exact user prompt was 14 tokens, ending in a separate space token. With literal encoding **none of 256 samples** started with a valid new item. With the space allowed inside the next token **38/256** did. Across eight models × four seeds neither mode produced a single correct first mammal. This is evidence of a failure, not a precise estimate of its probability.
+
+| Model | Item best fits own heading / 48 | ≥1 / ≥3 / 5 valid additions, of 32 | Five complete lines, any content / 32 |
+|---|---:|---:|---:|
+| Original 76k | 36 | 11 / 1 / 1 | 20 |
+| Standard 76k | 38 | 2 / 1 / 0 | 22 |
+| Standard + copy 76k | 40 | 4 / 0 / 0 | 21 |
+| Hierarchy 76k | 34 | 0 / 0 / 0 | 22 |
+| Hierarchy + copy 76k | 35 | 5 / 1 / 0 | 19 |
+| Wide paired 76k | 37 | 6 / 0 / 0 | 17 |
+| Standard 104k | 38 | 2 / 1 / 0 | 11 |
+| Hierarchy 195k | 37 | 8 / 1 / 1 | 13 |
+
+Last two columns use the same **space-preserving** intervention. Standard at 76k opened with `Bird`, `Fish`, `Folk`, `Horser`. The pointer put each of Elephant, Tiger, Horse, Dog, Dolphin and Rabbit under the correct heading rather than the other seven. But their combined probability as complete lines, conditioned on a leading space before temperature or truncation, was just **0.268%**. That isn't the probability of *any* mammal. The model was often making an appropriate continuation less improbable without making it a likely choice.
+
+Graded distinct short answers blind to the checkpoint, one level at a time. Conservative calls: a subtype of a given seed (heavy truck, wedding dress) repeats the seed. Accept transcontinental countries, lime and pecan trees, athletic disciplines and named parts of the body. Reject measurements, misspellings, loose adjectives, brands alone and incomplete lines. Case and simple trailing punctuation don't matter. Countries account for 34 of the 61 credited items. The sample is too small to rank close variants confidently.
+
+### 22 December 15:31 UTC · Induction: the model can select a word without following the list
+
+First complete correct next item out of 128, then number of cases continuing correctly through **all four**. The gap is 151 tokens. Error positions checked against raw greedy and reference IDs, including multi-token words and newlines.
+
+| Development checkpoint | Distinct | Same start | Distinct, gap |
+|---|---:|---:|---:|
+| Original 76k | 26 / 0 | 26 / 0 | 31 / 0 |
+| Standard 76k | 15 / 0 | 15 / 0 | 22 / 0 |
+| Standard + copy 76k | 25 / 0 | 22 / 0 | 47 / 0 |
+| Hierarchy 76k | 2 / 0 | 2 / 0 | 2 / 0 |
+| Hierarchy + copy 76k | 19 / 0 | 11 / 0 | 17 / 0 |
+| Wide paired 76k | 12 / 0 | 9 / 0 | 20 / 0 |
+| Standard 104k | 52 / 5 | 43 / 11 | 66 / 17 |
+| Hierarchy 195k | 10 / 0 | 7 / 0 | 33 / 1 |
+
+At 76k the flat pointer improves mean complete items vs standard by 0.102 [0.016, 0.188] with distinct openings and 0.289 [0.141, 0.438] after the gap. The original is competitive on this test. **All eight** fail to get even the next item for *both* headings in any shared-opening group. For standard at 104k, 40 of its 43 shared-opening hits are on the more recent group. A gap helps in some cases; it also changes the context and where the list falls relative to local attention. This does not show distant recall is easier in general.
+
+On the longer standard schedule, first-item hits at 52k → 76k → 104k went 23 → 23 → 52 and with gap 22 → 51 → 66. The shorter schedule at 76k did much worse. Early losses alone would not have told us that. In contrast, the hierarchy at 76k → 97.5k → 195k went 4 → 2 → 10 and 3 → 6 → 33.
+
+### 22 December 15:36 UTC · What 8,192 elementary replies taught each model
+
+Matched lesson digests, 3,045 distinct answer tasks. Verified assistant-only final tokens plus EOD, no overlapping development opening questions, clean answers from each model's own history, and overwrite refusal. On **every** 512-update copy the two-turn exercise reached 32/32. It had one name and one food, always with the same four familiar patterns. This is useful but doesn't show whether the model picks the right fact when two are available.
+
+| Base before the lessons | Unprompted facts / 16 | Direct yes/no / 16 | Find city / 32 | Both assignments / 16 | Review / 32 | Both opinions / 16 |
+|---|---:|---:|---:|---:|---:|---:|
+| Original 76k | 0 | 8 | 15 | 5 | 24 | 11 |
+| Standard 76k | 2 | 9 | 23 | 7 | 27 | 11 |
+| Standard + copy 76k | 1 | 8 | 30 | 14 | 25 | 9 |
+| Hierarchy 76k | 0 | 7 | 20 | 7 | 27 | 11 |
+| Hierarchy + copy 76k | 0 | 8 | 20 | 5 | 27 | 11 |
+| Wide paired 76k | 2 | 9 | 28 | 12 | 25 | 10 |
+| Standard 104k | 1 | 7 | 21 | 5 | 27 | 11 |
+| Hierarchy 195k | 0 | 6 | 16 | 3 | 26 | 10 |
+
+At the 200-update warmup boundary, standard and pointer answered 16 vs 18 city questions and both got 23 reviews. By 512, the pointer's city advantage was +21.9 percentage points [3.1, 37.5] over matched standard. The review difference is unclear (−6.2 points [−18.8, +6.2]). Sixteen synthetic review pairs use only four distinct opinion contrasts. Test real reviews before treating this as reliable sentiment analysis. General facts remain poor.
+
+The secondary 6k wide tool copy got 17/228 exact unseen calls, 24/48 chat answers without spurious calls, and solved 2/105 complete catalog pairs. Checked its sampling identity and 240 weather questions. This result alone would have favoured wide over the other short runs.
+
+### 22 December 15:39 UTC · The follow-up changes the choice of the last experiment
+
+After the one-person test saturated, took the 32 two-city scenarios and asked about either person first. Then asked either the same question or about the other person with “And …”, using the actual first response. Reproduced all the original first replies. No extra training. Example: “Ben lives in Oslo. Ada lives in London. Where does Ben live?” All three flat candidates answered Oslo. “And where does Ada live?” Standard and wide repeated Oslo. Only the pointer answered London.
+
+| Model | First right / 64 | Both when asking again / 64 | Both when switching / 64 | Both follow-ups after either initial question / 32 |
+|---|---:|---:|---:|---:|
+| Original 76k | 26 | 15 | 1 | 0 |
+| Standard 76k | 43 | 41 | 2 | 0 |
+| Standard + copy 76k | 60 | 50 | 39 | 8 |
+| Hierarchy 76k | 42 | 42 | 2 | 0 |
+| Hierarchy + copy 76k | 38 | 36 | 2 | 0 |
+| Wide paired 76k | 56 | 39 | 26 | 1 |
+| Standard 104k | 40 | 40 | 0 | 0 |
+| Hierarchy 195k | 34 | 11 | 1 | 0 |
+
+Matched standard repeated its first reply in 62/64 switch cases, the pointer in 25. Improvement in whole switch conversations: 57.8 points [42.2, 73.4], resampling 16 scenario pairs. Even the pointer only solves both directions on both assignments for 4/16 pairs. Don't generalize beyond these short templates yet.
+
+**Decision:** use the final full clock for `read-copy`, not another wide run. The pointer has a measurable recall and follow-up advantage, while neither approach really solves generating new members. Match `read-base` at 104k, warm up for 2,080 updates, compare at 52k, 76k and 104k. This also matches its time to within about 1% on prior timings. Keep the separate wide result. No final choices yet.
+
+### 22 December 15:40 UTC · Can it learn categories from lists on other topics?
+
+Both conditions drew from 509 WordNet groups. Verified identical line digests, token multisets and 55,037 next-token targets over 192 updates (463 headings, 4,627 distinct items used). Measured on the same eight development categories after training only on other kinds of words.
+
+| Base and lesson | First item correct / 32 | Five lines regardless of topic / 32 | Word fits own list / 48 | Ordinary suffix loss |
+|---|---:|---:|---:|---:|
+| Standard, no lesson | 2 | 22 | 38 | 2.7843 |
+| Standard, related | 6 | 4 | 36 | 2.7970 |
+| Standard, shuffled | 0 | 0 | 39 | 2.8011 |
+| Pointer, no lesson | 4 | 21 | 40 | 2.7303 |
+| Pointer, related | 3 | 28 | 39 | 2.7406 |
+| Pointer, shuffled | 1 | 32 | 34 | 2.7461 |
+
+Space-preserving intervention. Literal prompts still scored zero. Standard with related lessons produced “Mole” and “Dog” in two different trials, followed by unrelated words. Even random groupings taught the pointer to produce a perfect *shape* in every sample. Only one of those lists opened correctly. The cost in ordinary text and lack of consistent transfer argue **against** adding this lesson directly to pretraining.
+
+### 22 December 15:42 UTC · Which phrase boundary is best?
+
+Moving the left edge of the 640-token excerpt by one token changed the most likely prediction on **4.55%** of the final 64 positions in the hierarchy vs **0.50%** for standard at the long endpoints. Cropping four instead changed 1.16% vs 0.86%. Across 192 passages, crops adjacent to a multiple of four caused 3.40 points [3.09, 3.70] more flips than the multiple itself in the hierarchy. Their loss difference was just +0.00079 [−0.00150, +0.00298] nats/token.
+
+Shifting the update positions without deleting any text confirms the effect. At 195k, shifting just the 16-token computation changed about 0.6% of predictions vs about 4.6% for moving phrase boundaries. But a fresh phrase state neither clearly lowered loss (−0.00161 [−0.00372, +0.00047]) nor improved top-one accuracy (−0.079 points [−0.221, +0.063]). At 76k the corresponding shifts changed about 0.85% vs 3.6% of predictions. Verified unchanged suffixes and restored all reference outputs.
+
+The 195k tool copy chose correctly in both catalog orders in 57/228 cases. Across 16 causal offsets, 70 cases passed at least once but only 37 always passed. Of 105 request pairs, six could succeed on all four choices at some offset and **zero** did so at every offset. Identical prompts, same choice point, restored original margins. Aligning the first name divergence to a fresh phrase message changed both-order success by just +0.44 points [−1.53, +2.47]. Don't pad prompts to align them. Alignment affects *which* mistakes happen, not reliably *how many*.
+
+The independent 104k pointer schedule started at 15:42:08 UTC. Verified 4,992,000 warmup positions, 249,600,000 decay positions, first validation across all eight sources and separate latest and best snapshots. `59d337fdb3` contains the base list, recall, WordNet and elementary conversation experiments.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
