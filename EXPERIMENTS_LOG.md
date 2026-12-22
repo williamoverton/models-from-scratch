@@ -2280,6 +2280,27 @@ Denominator: squared original FP16 weight magnitude, with the same frequency wei
 
 Before seeing the scores, fix the language check: 512 development passages with correct and shuffled prefixes, 384 repeat-list prompts, then pack a **separate** already adapted copy (same 512 updates) for the 128 elementary exchanges and 176 follow-ups. Use decoded values under the same CUDA autocast; measure the actual runtime footprint separately. Neither final confirmation examples nor test results choose quantization settings. The architecture race stays in full training precision.
 
+### 22 December 16:46 UTC · Could an app consume the answer unchanged?
+
+**Use instruction following in selection.** The ordinary assistant learns ` Yes.` (including a leading space and a period). Its correctness check deliberately ignores punctuation and case. That cannot tell an application whether it received exactly `YES` or `NO`. Inspired by [IFEval](https://arxiv.org/abs/2311.07911), use directly checkable requirements. This is a custom small-model test, not an IFEval score.
+
+[Reproduce the comparison](src/waltzer/README.md#exact-answers-for-an-app). Keep both the base checkpoint and the previous ordinary assistant untouched. Restart from the same base, with the same 512 updates, 8,192 question/answer turns in the same order, same optimizer and seed. Change 2,304 of 3,072 binary lessons: 768 each for `YES/NO`, `yes/no` and `1/0`, including 384 reversed numeric mappings. Vary requested order, placement and phrasing equally for each polarity and task. Literal replies have no added space. Different response lengths mean **23,664** supervised tokens including stops vs **25,584** in the ordinary control. No `A/B` lessons or training on the exact user wording. Verified every lesson, control identity and target mask.
+
+The 16 new yes/no questions and 32 new reviews have equal sides. Each gets 11 instructions. Require free greedy decoding, **no token restrictions**, no cleanup, and an actual end-of-document stop. Record separately valid format, correct single word or label allowing case/punctuation/spacing, and the correct literal response. Check both members of a contrasting question pair and both orders of presenting the options. Only the literal result counts as app success.
+
+Training paused with optimizer and schedule preserved at update 19,922 of the longer copy run for these independent measurements. On the 76k models, the plain assistants gave **0/48** correctly formatted replies with the exact new suffix `Answer with either "YES"/"NO" only.` Their loose word scores were 32 and 27. Both instruction-trained assistants gave **48/48** valid uppercase strings. That alone was misleading:
+
+| 76k base under instruction lessons | Exact uppercase | Of which reviews | Exact if NO listed first | Correct in both orders | Instruction first | Correct across both numeric mappings |
+|---|---:|---:|---:|---:|---:|---:|
+| Standard | 24/48 | 16/32 | 24/48 | 3/48 | 34/48 | 2/48 |
+| Standard + copy | 33/48 | 25/32 | 23/48 | 13/48 | 31/48 | 10/48 |
+
+Standard answered every single review with the **first listed label**, including all 16 negative reviews when `YES` was first. Copy still switched 30/48 answers when only option order changed. Both got just 1/48 right across both meanings of the unseen `A/B` mapping. The same 48 examples appear repeatedly: don't count these as 528 independent questions. The exact uppercase difference of +18.75 points for copy [6.25, 29.17] is a 5,000-resample interval by contrast pair on this wording alone, not proof that the advantage generalizes.
+
+**Side effects.** On ordinary questions after these lessons, standard fell from 27 to 17 of 32 on reviews, copy stayed at 25. Both retained 32/32 one-person dialogues. Supplied city answers fell 23 → 16 and 30 → 25. The ordinary 76k assistants, when asked open questions with one explicit answer sentence, got just 3/16 (standard), 4/16 (copy), 6/16 (wide). No model got both related questions right in both orders of the two facts for any of eight topics. Switching to the other person after the first city answer was a much stronger result for copy: both turns right in 39/64, vs 2 standard and 26 wide. In the stricter test of *all* repeated and switched questions for both possible first people, scores were 8, 0 and 1 of 32.
+
+For the longer comparison, score the exact wording, **also require consistency under option reversal**, and retain ordinary QA and reading. After selection, compare the saved copies on disjoint pairs and 1,000 real UCI Amazon reviews. Don't use output restrictions to paper over mistakes in the measured answers.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

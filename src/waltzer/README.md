@@ -643,6 +643,39 @@ hf download --repo-type dataset stanfordnlp/coqa data/validation-00000-of-00001.
 uv run --locked python scripts/waltzer_assistant/basic.py "$snapshot" --steps 512 --reading --final
 ```
 
+### Exact answers for an app
+
+Can the assistant obey `Answer with either "YES"/"NO" only.` without a
+parser fixing its response? After the 512-update `basic.py` comparison
+above, run a second, independent assistant on the same base snapshot:
+
+```sh
+uv run --locked python scripts/waltzer_assistant/instructions.py "$snapshot" --steps 512
+```
+
+The new assistant gets the same questions in the same order, but three
+quarters of its binary lessons now specify a response format. For example,
+a positive review might require `YES`, `yes` or `0`, depending on the
+instruction. Ordinary conversation lessons stay unchanged.
+
+`instructions-validation-STEP-512.json` compares both assistants on the
+same prompts. For each `upper` prompt:
+
+- `format_ok` requires exactly `YES` or `NO` followed by end of document.
+  Extra spaces, punctuation, additional words and an unfinished reply fail.
+- `meaning_ok` is a separate diagnostic: the right label or underlying
+  yes/no word, allowing differences in case, whitespace and punctuation.
+- `exact` requires the **right literal string** and a clean stop.
+
+Check `order` (options reversed), `before` (instruction first), `lower`,
+and the digit and letter mappings. The `_order` variants change only
+presentation. `_flip` changes which label is correct. No tokens are masked
+during generation. `ordinary` records performance without a format request.
+
+Use `--final` only after selection. It reloads both validated assistants
+without training, changes the questions, and asks for exact uppercase
+labels on all 1,000 UCI Amazon reviews.
+
 ### Assistant transfer experiment
 
 Use a separate adaptation directory per frozen trial. The research scripts

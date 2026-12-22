@@ -44,6 +44,7 @@
 - `list_transfer.py` is a development-only intervention. Compare related and shuffled lessons with matched line digests and target counts per update. Never promote or use these copies for confirmation.
 - Train `scripts/waltzer_assistant/basic.py` on separate base copies, without tools. Score the generated conversation with its own history, not a correct first reply. Keep the UCI Amazon reviews and confirmation cases out of training and selection.
 - Use `basic.py --reading` only on evaluated copies. Keep the two questions' evidence identical within each order, and check both repeated and switched referents across turns.
+- `instructions.py` pairs the existing elementary assistant with a fresh copy trained on the same question order. No leading space in contract targets, output masks, trimming or punctuation removal for `exact`. Distinguish reversing option order from changing a label's meaning.
 - Keep CoQA confirmation-only. Include an entire story/evidence/neither triplet or skip it. Never choose a passage using either model's predictions.
 - Keep the SciQ test split closed until selection. Pair science passages independently of predictions, with equal-length answers absent from both questions. Compare by group and original row ID, not padded batch order.
 - Reserve all BLiMP pairs for confirmation after checkpoint selection. Compare raw whole-sentence likelihoods conditioned on one EOD. Match results by paradigm and pair ID.

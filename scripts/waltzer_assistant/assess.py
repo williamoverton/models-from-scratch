@@ -13,8 +13,8 @@ from tool_calling.framing import format_prefix, format_record
 from tool_calling.validation import stage_masks, token_losses
 
 
-def _greedy_answers(model, tokenizer, cases):
-    """Generate from supplied results or user turns. Right padding never enters a real prefix."""
+def _greedy_answers(model, tokenizer, cases, *, suppress_role=True):
+    """Generate from user turns or tool results. Strict format probes leave all IDs eligible."""
     prefixes = [format_prefix(tokenizer, {**case, 'messages': case['messages'][:-1]}) for case in cases]
     controls = tokenizer.control_token_ids
     stops = {controls['<END_OF_DOCUMENT>'], controls['<EXECUTE>']}
@@ -33,7 +33,8 @@ def _greedy_answers(model, tokenizer, cases):
         for offset in range(limit):
             logits = model.scores(batch, model.hidden(batch), (row, sizes + offset - 1)).float()
             finite = logits.isfinite().all(1)
-            logits[:, controls['<ASSISTANT>']] = -torch.inf
+            if suppress_role:
+                logits[:, controls['<ASSISTANT>']] = -torch.inf
             token = logits.argmax(1).masked_fill(~finite, -1)
             generated.append(token)
             finished |= (token == controls['<END_OF_DOCUMENT>']) | (token == controls['<EXECUTE>'])

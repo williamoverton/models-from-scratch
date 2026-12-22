@@ -66,13 +66,13 @@ def curriculum(steps):
     return batches
 
 
-def teach(model, tokenizer, optimizer, scaler, batches):
+def teach(model, tokenizer, optimizer, scaler, batches, *, make_lesson=lesson):
     """Record early transfer at the end of warmup as well as the final update."""
     model.train()
     progress, early = [], []
     started = perf_counter()
     for step, batch in enumerate(batches, 1):
-        records = [lesson(tokenizer, kind, turns) for kind, turns in batch]
+        records = [make_lesson(tokenizer, kind, turns) for kind, turns in batch]
         lr = RECIPE.learning_rate_for_update(step)
         optimizer.param_groups[0]['lr'] = lr
         loss = update(model, optimizer, scaler, pack_batch(records, DEVICE))
@@ -168,6 +168,24 @@ def evaluate(model, tokenizer, examples):
     return rows
 
 
+def copy_identity(snapshot, metadata, step, batches):
+    """Bind an adapted model to the original weights, exact lessons and training recipe."""
+    return dict(base_sha256=_sha256(snapshot), base_step=step, tokenizer_sha256=metadata['tokenizer_sha256'],
+                steps=len(batches), settings=asdict(RECIPE), adamw=ADAMW_OPTIONS,
+                lessons_sha256=sha256(json.dumps(batches).encode()).hexdigest())
+
+
+def validated_copy(weights, previous, identity):
+    """Reopen only the copy used in the earlier evaluation."""
+    validation = json.loads(previous.read_text())
+    if validation['weights_sha256'] != _sha256(weights):
+        raise ValueError('Weights differ from the validated copy')
+    saved = torch.load(weights, map_location='cpu', weights_only=True, mmap=True)
+    if saved['identity'] != identity:
+        raise ValueError('Base, tokenizer, lessons or recipe changed')
+    return saved, validation['weights_sha256']
+
+
 def main():
     """Teach an isolated copy or reopen the validated weights for confirmation."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -192,23 +210,15 @@ def main():
 
     metadata, tokenizer, model, optimizer, scaler = training_copy(args.snapshot, TOKENIZER)
     batches = curriculum(args.steps)
-    identity = dict(base_sha256=_sha256(args.snapshot), base_step=step, tokenizer_sha256=metadata['tokenizer_sha256'],
-                    steps=args.steps, settings=asdict(RECIPE), adamw=ADAMW_OPTIONS,
-                    lessons_sha256=sha256(json.dumps(batches).encode()).hexdigest())
+    identity = copy_identity(args.snapshot, metadata, step, batches)
     if reuse:
         previous = reference if args.reading else reference.with_name(f'basic-validation-{suffix}.json')
         if not previous.is_file():
             parser.error(f'Run the primary comparison first: {previous}')
-        validation = json.loads(previous.read_text())
-        if validation['weights_sha256'] != _sha256(weights):
-            parser.error('Weights differ from the validated copy')
-        saved = torch.load(weights, map_location='cpu', weights_only=True, mmap=True)
-        if saved['identity'] != identity:
-            parser.error('Base, tokenizer, lessons or recipe changed')
+        saved, digest = validated_copy(weights, previous, identity)
         model.load_state_dict(saved['model'])
         progress = saved['progress']
         early = []
-        digest = validation['weights_sha256']
     else:
         progress, early = teach(model, tokenizer, optimizer, scaler, batches)
         with weights.open('xb') as stream:
