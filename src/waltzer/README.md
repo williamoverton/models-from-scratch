@@ -378,6 +378,50 @@ Count a pair only when both questions have positive margins in both orders
 (`forward`, `backward`). Compare to the same two choices with no passages
 (`pair-question`). Reserve the `test` file and `--final` for frozen candidates.
 
+#### Can it continue a list or recall one it saw earlier?
+
+These are different tasks. Use a frozen 32K trial and leave `--final` for
+the two chosen checkpoints.
+
+```sh
+snapshot=trained-models/waltzer-rd-20261218/read-base-s42-b3/snapshot-76000.pt
+uv run --locked python -m pretraining.categories "$snapshot"
+uv run --locked python -m pretraining.induction "$snapshot"
+```
+
+`categories` samples four times per heading, first encoding the entire
+prompt and then allowing the last space to be part of the first new word.
+Both versions show exactly the same text, ending in `- `.
+`categories-periodic-STEP.json` stores every continuation. Count complete,
+fresh, on-topic items up to the first error, not just lines starting with a
+hyphen. Separately, `matches` counts how many of 48 unseen example items
+are more likely under the right prompt than under any of the seven others.
+Those items are never shown to the sampler.
+
+`induction` presents two arbitrary lists and then repeats the beginning of
+one. It tests distinct beginnings, ambiguous beginnings and a paragraph
+between the lists and the recall prompt. `induction-periodic-STEP.json`
+counts items through their newline, stopping at the first wrong greedy
+token. Predictions after an error have been given the right prefix and
+do not count. Compare the two requests within each `group`.
+
+For a controlled learning experiment, compare two temporary copies of
+that base on [Princeton WordNet 3.0](https://wordnet.princeton.edu/).
+One sees seven members of a category, the other sees the same lines
+redistributed across headings. Neither sees the development items.
+
+```sh
+lab=trained-models/waltzer-rd-20261218
+curl -fL https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/wordnet.zip -o "$lab/wordnet.zip"
+for condition in related shuffled; do
+  uv run --locked python scripts/waltzer_assistant/list_transfer.py "$snapshot" "$condition" --steps 192
+done
+```
+
+The script uses plain text, not chat framing. Check `line_sha256` and
+`targets` match across the two reports before comparing their generations,
+item rankings and ordinary passage loss. These copies are discarded.
+
 #### How much context helps?
 
 For a separate long-range check, run:
@@ -523,6 +567,37 @@ pass receives −1 and the last +1. Ordinary periodic scores also measure
 the loss change with this signal reversed or disabled. Timed runs have
 separate checkpoints and never change an existing run in place.
 These research checkpoints are not browser releases.
+
+### Short conversations and reading reviews
+
+Use a **fresh copy of a base**, not the tool assistant. This teaches short
+answers to everyday questions, two-turn conversations, questions about a
+paragraph and simple purchase reviews. Training never touches the source
+checkpoint. Each update has four replies of each kind.
+
+```sh
+lab=trained-models/waltzer-rd-20261218
+snapshot="$lab/read-base-s42-b3/snapshot-76000.pt"
+uv run --locked python scripts/waltzer_assistant/basic.py "$snapshot" --steps 512
+```
+
+`basic-validation-STEP-512.json` saves the generated replies after 200 and
+512 updates. Check `exact` (all turns, including a clean stop), `final_exact`
+(last turn only) and `margin` (preference for the right answer over a foil
+when given the correct history). The second turn uses the model's **own**
+first reply for generation. Compare both members of each `(kind, pair)`;
+in reviews the same product gets opposite opinions.
+
+After selection, load the validated `basic-STEP-512.pt` without further
+training. This also checks all 1,000 Amazon examples from [Kotzias (2015),
+Sentiment Labelled Sentences](https://doi.org/10.24432/C57604) (UCI, CC BY 4.0).
+Each original sentence becomes a review followed by “Did the customer
+like their order?” The positive/negative labels serve as yes/no references.
+
+```sh
+curl -fL 'https://archive.ics.uci.edu/static/public/331/sentiment+labelled+sentences.zip' -o "$lab/sentiment-uci.zip"
+uv run --locked python scripts/waltzer_assistant/basic.py "$snapshot" --steps 512 --final
+```
 
 ### Assistant transfer experiment
 

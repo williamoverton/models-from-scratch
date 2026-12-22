@@ -22,7 +22,8 @@ class GraphDecode:
     """Decode one sequence while model weights remain fixed."""
 
     def __init__(self, model: LanguageModel, ids: torch.Tensor, *, vocabulary: Mapping[int, bytes], fp16: bool,
-                 temperature: float, generator: torch.Generator, forbidden_token: int | None = None) -> None:
+                 temperature: float, generator: torch.Generator, forbidden_token: int | None = None,
+                 first_token_mask: torch.Tensor | None = None) -> None:
         self.model = model
         self.cache = DecodeCache()
         self.fp16 = fp16
@@ -41,20 +42,24 @@ class GraphDecode:
             eligible[token] = not piece.decode("utf-8", errors="replace").isspace()
         self.eligible = torch.tensor(eligible, dtype=torch.bool, device=ids.device)
         self.last_seen = ids.new_full((logits.size(-1),), -_LOOKBACK)
-        self._sample(logits)
+        self._sample(logits, first_token_mask)
 
     def _precision(self):
         """Capture casts inside the graph, never pointers into an autocast weight cache."""
         return torch.autocast("cuda", dtype=torch.float16, enabled=not self.fp16, cache_enabled=False)
 
-    def _sample(self, logits: torch.Tensor) -> None:
+    def _sample(self, logits: torch.Tensor, allowed: torch.Tensor | None = None) -> None:
         """Keep the next input on device and flag invalid scores without a host fence."""
         scores = logits.float()
         valid = torch.isfinite(scores).all()
-        # A bad speculative step must not trigger a device assertion in multinomial.
-        scores.masked_fill_(~valid, 0.0)
         if self.forbidden_token is not None:
             scores[..., self.forbidden_token] = -torch.inf
+        # A partial prompt token constrains prefill only, never graph replay.
+        if allowed is not None:
+            scores.masked_fill_(~allowed, -torch.inf)
+            valid &= torch.isfinite(scores).any()
+        # A bad speculative step must not trigger a device assertion in multinomial.
+        scores.masked_fill_(~valid, 0.0)
         scores = _penalize_repeats(scores, self.last_seen, self.position, self.eligible)
         scores, ids = scores.topk(min(50, scores.size(-1)), dim=-1)
         weights = scores.div_(self.temperature).softmax(dim=-1)

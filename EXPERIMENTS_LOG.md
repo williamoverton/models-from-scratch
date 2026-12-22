@@ -2043,6 +2043,53 @@ Paired reads got 113/805 changed boxes, vs standard's 97 and hierarchy's 109. Ne
 
 **Secondary inference experiment, separate from selection.** Rather than remove a user's typed space, let the first sampled token include it. For the six original list prefixes followed by one space, compare literal encoding with backing up exactly that space, admitting only tokens beginning with a space, then using the normal sampler. Reproduce the original list outputs as a control. To separate word choice from staying on topic, score the same five plausible items per list under all three prompts with the same marker (bullets or numbering). Count how often each item is most likely in its own list. Three candidate contexts, all ending in the same visible bytes. No change to the application sampler or the official scorecard.
 
+### 22 December 14:54 UTC · When should the model copy, and when should it invent a new item?
+
+Will's new priorities supersede the earlier emphasis on changing plans and tool routing. Prefer a generalist that can recall text, stay on topic and carry on a pattern. Reopen both pointer models. Keep broad language, novel-word prediction and learning per hour in the decision: blindly echoing the prompt isn't success. The earlier correction and tool scores stay in the record as secondary diagnostics.
+
+- **New items.** Use Will's exact `Mammals:\n- Cow\n- Monkey\n- ` including the last space, and seven other starter lists. Four fixed sampling seeds per heading. Run literal encoding and a separate inference intervention that allows the first token to include the space. Preserve the visible prompt; no answer menu or category restriction. Score the first five *complete* lines up to the first miss, crediting distinct, in-category answers only. A newline or EOD closes an item; truncation doesn't. Also count structural continuation independent of semantic correctness. Inspect proposed labels without checkpoint names. The separate likelihood check asks which of eight contexts best predicts each of 48 held-out items including its newline, conditioning on a space. An always-popular word can't earn credit for all categories.
+- **Verbatim recall.** Two arbitrary six-item lists, then a repeated heading and two items. Ask for either list, counterbalancing order, with different openings, identical openings or a paragraph in the way. Score unrestricted greedy predictions through each newline, stopping at the first mistake. 64 paired groups per condition. [Induction heads](https://aclanthology.org/2025.findings-naacl.283/) and [ambiguous prefix matches](https://arxiv.org/abs/2610.26722) motivate separating the easy, unambiguous prompt match from selecting the right list. These are behavioural tests, not identification of particular attention heads.
+
+### 22 December 14:55 UTC · Test the simplest assistant skills directly
+
+Use fresh copies, no tool lessons. Teach 512 batches of 16 short answers, four each for everyday questions, two-turn Q&A, reading a fact with a distractor, and positive/negative customer reviews. Same 32K vocabulary, assistant framing, 200-update warmup to 3e-5 and training seed 42. Include a space after a speaker marker so a name in the text can occupy the same token as in the answer. Reshuffle the training associations every 16 batches. This is a deliberately small exercise in learning a task, not a new base corpus.
+
+Record both update 200 and 512. **Primary:** actual clean greedy replies, including the model's own first answer in turn two. Compare cases with the same follow-up but different earlier information. A review pair keeps product, question and framing while reversing sentiment. Also ask about subjects not taught in these lessons. Score both members right to expose fixed-answer shortcuts. Separately rank the two possible final answers with reference history. The short exact answers ignore case and punctuation but reject extra words. A fluent paraphrase may thus count as a miss.
+
+Reserve separate words and facts, two new dialogue and reading templates and **all 1,000 real Amazon product-review sentences** for after selection. Source: [Kotzias, UCI Sentiment Labelled Sentences (2015)](https://archive.ics.uci.edu/dataset/331/sentiment+labelled+sentences), CC BY 4.0. Append the order question; use positive/negative sentiment as yes/no. This last check is transfer to natural text: the labels are not human answers to our exact question.
+
+### 22 December 15:02 UTC · How many simple lists did it actually read?
+
+Replayed training rows, citation filtering and document breaks. Verified the eight row digests and cumulative target counts against the earlier audit. Count a window once when it contains a run of complete `- ` lines with one to three ASCII words each and at least three distinct items. “Titled” requires a colon before that run. These are formatting counts, not automatic judgements that the list makes sense.
+
+| Updates | Windows | Any newline + `- ` | Simple run | ≥5 distinct | Titled simple run |
+|---:|---:|---:|---:|---:|---:|
+| 76k | 228,000 | 27,431 | 1,403 | 462 | 406 |
+| 104k | 312,000 | 37,498 | 1,953 | 628 | 560 |
+| 195k | 585,000 | 70,548 | 3,657 | 1,158 | 1,027 |
+
+At 76k, FineWeb and its educational subset supplied 1,342 of those 1,403 simple runs. “Cow” and “monkey” as separate words occurred together in nine windows within documents. Only one also contained “mammals”. Zero contained `mammals:` directly before a newline and `- `, even by 195k. No exact prompt match is *good* for testing transfer. This doesn't count plurals, other markers, lists cut by window boundaries or category information in prose. Local counts: `semantic-bullets-195000.json`.
+
+**Can other topics teach the skill?** [LeCat](https://arxiv.org/html/2611.18419#S5) separated memorizing an association from using it in context. Its controlled 68M experiment used two fictional associations, not lists. Here the question is whether examples of grouping transfer to new subjects. Use independent standard and pointer copies at 76k. Draw eight [WordNet 3.0](https://wordnet.princeton.edu/documentation/wndb5wn) headings per update with seven direct subtypes each. Exclude the eight development headings' words and items and skip entire domains such as animals, plants, artifacts and body parts. 192 updates, normal small adaptation warmup. In the control, rotate each column by a different nonzero distance. This keeps every line in the same batch while destroying the intended groupings. Check actual free lists, word preference and loss on ordinary paragraphs against the untouched base as well as the shuffled control. No release or base checkpoint is updated.
+
+### 22 December 15:15 UTC · Wider with paired attention residuals, 182.4M positions
+
+All 76k runs below share the earlier schedule and data. `read-wide` (a read after every block) was screened out at 12k, so there's no fabricated full-run score. `read-wide-pairs` finished with 29 skipped FP16 attempts, no restart, and 53,898,285 parameters. Its 24 longer generations matched the short prefixes.
+
+| Base | Active minutes | Validation ↓ | 256-token suffix ↓ | Exact story endings / 4,869 | Competing passages / 367 |
+|---|---:|---:|---:|---:|---:|
+| 640, no attention residuals | 171.3 | 3.2199 | 2.8123 | — | — |
+| 640, after each pair | 178.6 | 3.2155 | 2.8080 | 515 | 60 |
+| 512, after each pair | 229.5 | 3.1900 | 2.7843 | 540 | 63 |
+| 512, plus pointer | 231.3 | 3.1329 | 2.7303 | 804 | 7 |
+| Phrase hierarchy | 122.7 | 3.3214 | 2.9106 | 509 | 59 |
+
+The change from adding paired reads to wide is small (suffix −0.0043 [−0.0116, +0.0037]). The deeper 512-wide standard still wins at equal exposure (−0.0238 [−0.0317, −0.0161]). Wide got 623/884 science choices with a passage and question vs 631 with just the passage. It repeated fewer four-grams in long lists (8.66% after token 96), but wrote imaginary song titles instead of reptiles. Only 2/32 paired changes of fact succeeded. On 640-token excerpts, loss on unseen tokens was 5.512 vs 5.488 standard and 5.589 with the pointer.
+
+**Same elapsed training time:** at 178.6 minutes wide had 3.2155 validation vs 3.2531 standard and 3.1910 standard with pointer. The latter beat wide on seven of eight domains. At that minute the 315-minute hierarchy had 3.2595 and the 315-minute standard 3.2749. Different stages of decay: wide was at 3.53e-5, shorter 512 runs around 8.5e-5, longer runs at 1.4e-4. This is a check on learning per hour, not equal scheduling.
+
+**Last long-run decision rule:** compare the basic assistant, list and recall results before allocating the remaining 315-minute run. If the pointer's story advantage transfers to verbatim recall **and** simple dialogue without giving up new-item continuation, use the identical 104k standard schedule to test the pointer tradeoff directly. Otherwise run the 134k wide clock. The new basic assistant lessons replace an additional midpoint tool adaptation. Both plans preserve the ordinary base and the matched endpoint tool comparison.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
