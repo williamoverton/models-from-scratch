@@ -1797,6 +1797,44 @@ The new clocks started at 00:29 UTC. The first two runs use 104k standard and 19
 Freeze both candidates before evaluating [Warstadt et al.'s original BLiMP](https://aclanthology.org/2020.tacl-1.25/). Use the original 76k model as a reference, not a matched-time control. [Run the scorer](src/waltzer/README.md#does-waltzer-prefer-grammatical-english). Give the model one end-of-document token, then compare the summed log probabilities of two complete sentences, including the first word. No length normalization. A tie fails. Report all 67 paradigms together, equal-token-count pairs, and agreement with and without an intervening noun. Example: “The sisters of Cheryl bake” vs “The sisters of Cheryl bakes”. This tests sensitivity to structure, not whether a generated paragraph stays on topic.
 
 The [pinned archive](https://github.com/alexwarstadt/blimp/tree/3e56b06fcabca9b30822fc66435fca6b1aa40bb1) labels verb selection restrictions separately from argument structure, hence 13 raw categories rather than the paper's 12. Verified the mapping back to all 67,000 original pair IDs and both token sequences. 55,795 pairs have equal token counts. Lengths 3–35, 1,428,611 predictions in 1,138 batches per checkpoint. No grammar results used to choose the architectures.
+
+### 22 December 01:10 UTC · Did the parallel model ignore its branches entirely?
+
+The earlier [first-pass experiment](#19-december-1009-utc--is-the-first-pass-actually-doing-useful-work) didn't establish whether the branch output matters **on the last pass**. A small re-entry gate can mean the model ignores the first answer but still uses the second. It could also ignore both because the original 640-channel state goes straight around the branches. Test these possibilities on six saved 12k models. Paused the hierarchy at step 24,938 with optimizer and clock intact. No new branch training.
+
+- Zero the expanded branch update before adding it to the 640-wide skip, separately on each pass or on both. Preserve the keys and values produced inside pass one, and keep the full-width block in the integrated variants.
+- On pass two alone, keep the split, output projection, normalization and residual exchanges, but replace the updates from the first half, last half or **all** branch layers by identity. This separates using a projection from using the expensive internal computation.
+- In the learned exchanges on both passes, remove only the matrix blocks that connect different branches. This leaves same-branch updates and the shared RMS scale intact. Compare with zeroing every exchange. On the two ordinary midpoint models, omit one branch at a time immediately before the final expansion, keeping the original normalization.
+- Use the same 512 real suffixes, require the original and restored scores to reproduce, and check the previous full-exchange intervention. Save one loss per passage and condition in `branches-by-pass-12000.npz`. These are frozen-model interventions, not estimates of performance after retraining a smaller model.
+
+### 22 December 01:16 UTC · One branch learned a nearly constant output
+
+Loss increase in nats/target. P1 and P2 are the branch output removed on each pass. First and last half refer to the **second** pass. Cross drops off-diagonal exchange blocks on both passes. These effects are not additive.
+
+| Checkpoint | P1 | P2 | Both | First half | Last half | Cross |
+|---|---:|---:|---:|---:|---:|---:|
+| 8 × 64 | −0.00001 | 0.20262 | 0.20266 | 0.15966 | 0.01727 | −0.00002 |
+| No exchange | 0.00002 | 0.19379 | 0.19383 | 0.06394 | 0.01645 | — |
+| Three exchanges | −0.00002 | 0.19639 | 0.19655 | 0.25983 | 0.01080 | 0.00041 |
+| 4 × 128 | −0.00001 | 0.40407 | 0.40412 | 0.15024 | 0.03099 | 0.00132 |
+| Integrated 8 × 64 | 0.01395 | 0.26878 | 0.46379 | 0.16661 | 0.02125 | −0.00030 |
+| Integrated 4 × 128 | 0.00589 | 0.15924 | 0.23104 | 0.12260 | 0.02016 | −0.00012 |
+
+The ordinary 8 × 64 doesn't ignore **both** passes. The model needs its final output. But removing just branch 2 cost 0.15670 [0.14722, 0.16659], versus 0.00792 for the next most damaging. 4 × 128 had the same pattern on branch 1 (0.31023 vs 0.01822). Is that branch actually doing the reading?
+
+On pass two, project each branch through its slice of the expansion matrix and sum. Relative RMS reconstruction error <0.00045 vs the native forward in every batch. For the above two branches, the *squared norm of the mean projected vector* divided by *mean squared projected norm* was **99.8% and 95.6%**. Even before expansion, the share of squared signal for branch 2 in 8 × 64 went from 12.5% at entry to 86.2% after layer 8 and 96.2% at layer 16. The normalizer at the exit acts on all 512 channels together.
+
+Replace the direction of each selected branch at each position with another passage's, rotating four passages within a source and retaining the original magnitude. Intervene immediately before expansion. Intervals: 4,000 paired resamples within sources, conditional on these models, donors and branch choice.
+
+| Model | Erase largest | Swap direction of largest | Erase all others | Swap directions of others |
+|---|---:|---:|---:|---:|
+| 8 × 64 | +0.15670 | +0.00005 [−0.00007, +0.00017] | +0.03512 | +0.04899 [0.04441, 0.05333] |
+| 4 × 128 | +0.31023 | +0.00580 [0.00422, 0.00733] | +0.04385 | +0.05788 [0.05257, 0.06316] |
+
+**Erasing an expected constant can hurt much more than removing information about the text.** The other branches carry useful passage-specific directions. This experiment leaves magnitude and position information intact. It doesn't demonstrate that suppressing a large branch during training would help. The constant-like component resembles [Sun et al.](https://arxiv.org/html/2402.17762), but their result concerns individual activations in large models, not an entire branch here. A direct training test would normalize each branch separately before expansion.
+
+The second replay paused at 25,000 and resumed with validation 3.69937 followed by update 25,001. All six restored predictions matched exactly. The dominant-branch erasures reproduced in the separate measurement (`branch-energy-12000.npz`). The large loss when bypassing **all** narrow layers but still expanding the raw split (+1.15008 and +1.21055) is another warning: that creates an unfamiliar input to a projection, not a fair shallow network.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
