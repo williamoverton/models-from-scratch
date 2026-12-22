@@ -1835,6 +1835,55 @@ Replace the direction of each selected branch at each position with another pass
 
 The second replay paused at 25,000 and resumed with validation 3.69937 followed by update 25,001. All six restored predictions matched exactly. The dominant-branch erasures reproduced in the separate measurement (`branch-energy-12000.npz`). The large loss when bypassing **all** narrow layers but still expanding the raw split (+1.15008 and +1.21055) is another warning: that creates an unfamiliar input to a projection, not a fair shallow network.
 
+### 22 December 06:13 UTC · Halfway by time: the hierarchy retrieves more words
+
+Fresh schedules, seed 42. The two architectures are almost exactly at the same learning rate at each clock. Interpolate between 500-step validations only within the observed training times. Lower is better.
+
+| Active minutes | Standard `read-base` | `hierarchy-phrase-read` | Hierarchy lead in nats/target |
+|---:|---:|---:|---:|
+| 30 | 4.0348 | 3.8176 | 0.2172 |
+| 60 | 3.6726 | 3.5738 | 0.0989 |
+| 90 | 3.5192 | 3.4559 | 0.0633 |
+| 120 | 3.4205 | 3.3714 | 0.0491 |
+| 150 | 3.3379 | 3.3096 | 0.0282 |
+| 157.2 | 3.3217 | 3.2974 | 0.0243 |
+
+The hierarchy still leads on all eight validation sources, but the standard model was learning faster over the last 30 minutes (loss falling 0.152 vs 0.118 per hour). Don't extrapolate that line. Schedule matters: at the same 76k steps, the hierarchy on the longer schedule still had LR 0.000216 instead of 0.0000353. It scored 3.36487 instead of 3.32136, worse on all eight real suffix sets (+0.04165 [0.03271, 0.05030]). Net-changed boxes 103 vs 99/805, no clear improvement. At 97.5k it has now passed the old endpoint on validation.
+
+| Development task | Standard 52k · 157.2 min | Hierarchy 97.5k · 158.2 min |
+|---|---:|---:|
+| Validation loss | 3.32170 | 3.29604 |
+| Real suffix, 128 / 256 / 640 tokens | 2.976 / 2.910 / 2.740 | 2.962 / 2.889 / 2.729 |
+| Gain from true distant context beyond 384 positions | 0.0409 | 0.0372 |
+| Story endings / 4,869 | 529 | 677 |
+| Ending with earlier bigram / earlier word only / neither | 464 / 63 / 2 | 572 / 99 / 6 |
+| Property choice / paired invented-name variants | 48.5% / 41.6% | 54.7% / 42.9% |
+| Changed boxes / 805 · misleading recency subset / 482 | 115 · 60 | 99 · 46 |
+| Both locations right / 1,350 | 57 | 128 |
+| Strict swaps / 300 · unrestricted generation | 0 · 0 | 5 · 0 |
+| Competing science passages in both orders / 367 | 53 | 71 |
+| Same without the three possible overlaps / 364 | 52 | 70 |
+
+The 256-token advantage is measurable (−0.02046 [−0.03161, −0.00922]); the 640-token difference is less clear (−0.01077 [−0.02832, +0.00645]). The better story score (+3.04 percentage points [2.21, 3.85]) is almost entirely a gain on endings **mentioned earlier**. A phrase lookup still gets 704. Average loss on the 826 absent endings barely differs (−0.003 nats/word [−0.101, +0.095]). The hierarchy's camping list turned into “Two weights” and “Three weight cards”. Repeated four-grams in lists were 11.0% vs 3.3% in standard, but in prose 0.54% vs 0.97%.
+
+**Noticing the relationship vs following it.** When we change the moves and the queried object, the hierarchy shifts its average log preference the right way in 285/300 instead of 223/300 stories (+20.7 points [15.3, 26.0]). Mean signed effect +0.118 vs +0.015 nats. Even in ordinary stories, 99/100 shifts are positive, but **none** get all four choices right. All five successes are in the improbable subset. The hierarchy still gets just 34% when the correct location is less recent. Its better strict science result also needs context: removing the passages altogether and asking both questions gives it **178/367** rather than 71. Standard gets 161 rather than 53. Adding text with a competing answer often makes them worse.
+
+### 22 December 06:22 UTC · Assistant copies at the midpoint
+
+Verified identities, matched sample cursors and 240 weather phrasings per model, including the 48 originals. The 6,000 updates took 873 s on standard and 535 s on the hierarchy. Neither changed its base checkpoint.
+
+| Development result, after 6k updates | Standard 52k | Hierarchy 97.5k |
+|---|---:|---:|
+| Unseen multi-tool name / arguments given name / exact call, of 228 | 60 / 22 / 7 | 65 / 14 / 4 |
+| Both requests right in both catalog orders, of 105 | 1 | 1 |
+| Grounded after supplied result / also made the call, of 48 | 28 / 8 | 23 / 4 |
+| Exact chat without false call / unnecessary calls, of 48 | 29 / 0 | 29 / 9 |
+| Original destination / corrected destination without false call, of 12 each | 12 / 5 | 12 / 4 |
+| Unnecessary calls on ordinary QA with distractors, of 32 | 1 | 1 |
+| General suffix loss increase after adaptation | 0.1084 | 0.0944 |
+
+At 1,500 updates the hierarchy made 28/48 exact weather calls on the duplicated prompts. That **fell to 6**, while false calls on ordinary QA fell from 11 to 1. Its 35 apparent chat successes at 6k include six that also attempted a call. Neither model got the weather call right under all five phrasings for any of the 24 requests. No decisive multi-tool advantage: paired exact difference −1.3 points [−4.8, +1.3] by schema. Continue both bases. Better retrieval early is interesting, not proof of better eventual transfer.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
