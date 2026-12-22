@@ -2458,6 +2458,14 @@ The science contrast is the sharpest warning. Under two plausible answers the av
 
 Verified the content of all 878 local files, the pack fingerprint against the 52k checkpoint and the seven copies of the tokenizer. Staging only these files in a private R2 Standard bucket in Western Europe. No checkpoints, credentials or generated assistant data. The first validation and full training shard both matched SHA-256 after download. The transfer checks ETag and size, skips verified objects on resume and holds manifests until every referenced file is present. This changes neither the running sampler nor the training data.
 
+### 22 December 19:10 UTC · Training paused
+
+At 186.6 active minutes, the shared comparison point at update 60,000 for copy, validation was 3.2035 vs 3.2604 for standard and 3.2487 for hierarchy. Copy led on all eight sources. Over the preceding 30 active minutes the losses were falling by 0.111, 0.129 and 0.101 nats/hour respectively. The standard run was closing some of the gap. Don't extrapolate these slopes past the end of the learning-rate decay.
+
+Paused at Will's request. The last copy checkpoint is `read-copy-decay104000-s42-b3/pretrain-latest.pt` at 60,605 updates (145,452,000 nominal positions, 22 skipped attempts). Verified the model, optimizer, scaler and CPU/CUDA random state are present, the pack fingerprint matches, and the training process released the GPU. No change to the comparison budget or the data cursor. No confirmation scores opened.
+
+For a separate context check after selection, fixed 128 uninterrupted 4,097-token excerpts: 32 each from arXiv, FineWeb, YouTube and Wikipedia, seed 831524. Excluded all four rows of any excerpt overlapping a sampled row through 195k steps. Sample SHA-256 `e9e4c27cff17d8b8e664b3975e6197c4114c63b80d796173502ab10d54e769fc` (int64). Compare the same final 128 targets at 800, 1,024, 2,048 and 4,096 with unchanged weights, including a mismatched prefix beyond 800. Count gains on tokens mentioned only far away separately from costs on new tokens. No GPU work during the pause.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
