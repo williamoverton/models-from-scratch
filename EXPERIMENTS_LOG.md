@@ -2026,6 +2026,23 @@ For the exact token pair newline + hyphen, there were 518,159 occurrences with t
 
 This measures exposure, not causation. Flattened tables make some of the failure formats familiar; they don't explain why a model changes topic or gets stuck. If testing data cleanup, compare dropping table markup before extraction or preserving the column labels against the same amount of text. Don't discard Wikipedia or ban numbers.
 
+### 22 December 13:52 UTC · At 100.8M positions, the wider model is competitive but not clearly better
+
+`read-wide-pairs` reached 42k in 98.8 minutes. Verified the frozen snapshot, 24 regular generations, prefix comparison and knowledge results. Resumed for 76k with 16 total skipped attempts.
+
+| Architecture | Minutes to 42k | Validation at 42k | At minute 98.8 | Real suffix loss at 42k |
+|---|---:|---:|---:|---:|
+| Standard | 126.8 | 3.3778 | 3.4730 | 2.9567 |
+| Wide with paired reads | 98.8 | 3.4002 | 3.4002 | 2.9844 |
+| Wide without reads | 94.7 | 3.4035 | 3.3897 | 2.9883 |
+| Phrase hierarchy | 67.8 | 3.4933 | 3.3703 | 3.0773 |
+
+At identical exposure, wider with attention residuals beats the hierarchy by 0.0929 [0.0834, 0.1025] on real suffixes but trails standard by 0.0276 [0.0194, 0.0360]. It is hard to separate the two wide models (0.0040 [−0.0048, 0.0129]). **Different learning rates** in the equal-minute column: the faster models are further into decay. Use the independent clock runs for the decision.
+
+Paired reads got 113/805 changed boxes, vs standard's 97 and hierarchy's 109. Neither difference is clear. None solves a single plan-change or comparative case robustly. The wider model got Jack's boots but gave Anna a piano. Both reptile lists opened with digits. It repeated 0.48% of prose four-grams and 12.67% in lists.
+
+**Secondary inference experiment, separate from selection.** Rather than remove a user's typed space, let the first sampled token include it. For the six original list prefixes followed by one space, compare literal encoding with backing up exactly that space, admitting only tokens beginning with a space, then using the normal sampler. Reproduce the original list outputs as a control. To separate word choice from staying on topic, score the same five plausible items per list under all three prompts with the same marker (bullets or numbering). Count how often each item is most likely in its own list. Three candidate contexts, all ending in the same visible bytes. No change to the application sampler or the official scorecard.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
