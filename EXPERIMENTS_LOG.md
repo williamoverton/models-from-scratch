@@ -2258,6 +2258,28 @@ For the 42 feed-forward matrices, a rank-171 factorization approximately halves 
 
 **Increasing ability without increasing the file.** Training from richer targets or a better mixture has no inference footprint if the student architecture stays fixed. [A 58M-student comparison](https://aclanthology.org/2026.babylm-main.33/) found different corpora favoured grammatical contrasts versus entity tracking. Measure both, not just loss. For our own assistant question, also test a fresh pointer added **only at adaptation** to the standard and wide 76k trunks (+66,113 and +82,625 weights). Use the same 512 updates and copy every other weight, isolating what can be learned late. This doesn't substitute for pretraining a wide model with a pointer.
 
+### 22 December 16:35 UTC · Spend bits where we expect them to help
+
+Can we do better than uniform 4-bit weights for about 30 MB? The 4,096 most frequent token IDs account for **82.82% of 181,991,540 actual training targets** at 76k. The first 4,096 IDs cover 79.49%. Use frequencies, not ID order or validation data. The recent [variable-bit preprint](https://arxiv.org/abs/2607.02893) trains with different precisions and finds a benefit to reserving extra bits for frequent output words on TinyStories. That doesn't tell us whether it works **after** generalist pretraining or with a tied table.
+
+Two changes, crossed. Keep the 201,726 small parameters (not a matrix or under 16,384 entries) in FP16 throughout. In the other matrices:
+
+1. Use uniform 4-bit rounding or a **16-value lookup table**. Following [BOF4-S](https://proceedings.iclr.cc/paper_files/paper/2026/file/0bb9b8b55b0fd61c7788a8a4ddbd3ddd-Paper-Conference.pdf), divide each group of 64 by the *signed* entry of largest magnitude. Fit our own 16 levels per matrix to those weights alone. Initialize at −7/8 through 8/8, fix zero and +1. Assign to nearest level then recompute each centre, 48 times, using a 4,097-bin histogram weighted by squared group peak. Store FP16 levels and peaks, two codes per byte.
+2. Keep everything at four bits, or raise just 4,096 token vectors to eight bits. Compare the most frequent IDs against the same number of uniformly sampled IDs (NumPy seed 42, no replacement; 14.77% coverage). Count the 4,096-byte membership map in both.
+
+| Large weights | 8-bit rows | Packed MB | Gzip MB | Squared error, all | Squared error, table weighted by usage |
+|---|---|---:|---:|---:|---:|
+| Uniform | None | 28.848 | 28.424 | 0.990% | 1.117% |
+| Uniform | Random | 29.901 | 29.389 | 0.950% | 0.957% |
+| Uniform | Frequent | 29.901 | 29.394 | 0.953% | 0.182% |
+| Lookup | None | 28.850 | 27.733 | 0.632% | 0.723% |
+| Lookup | Random | 29.903 | 28.722 | 0.607% | 0.615% |
+| Lookup | Frequent | 29.903 | 28.723 | 0.608% | 0.116% |
+
+Denominator: squared original FP16 weight magnitude, with the same frequency weights in the last column. These numbers describe storage and reconstruction **only**. The output projection scores even infrequent alternatives at every step. This is one reason the apparently good result for frequent rows might not translate into smaller language errors.
+
+Before seeing the scores, fix the language check: 512 development passages with correct and shuffled prefixes, 384 repeat-list prompts, then pack a **separate** already adapted copy (same 512 updates) for the 128 elementary exchanges and 176 follow-ups. Use decoded values under the same CUDA autocast; measure the actual runtime footprint separately. Neither final confirmation examples nor test results choose quantization settings. The architecture race stays in full training precision.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
