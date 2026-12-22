@@ -134,6 +134,7 @@ MODELS = {
     'factor-32k': _FACTORIZED,
     'factor-64k': _FACTORIZED,
     'read-wide': _reads(_WIDE, (1, 2, 3, 4)),
+    'read-wide-pairs': _reads(_WIDE, (2, 4)),
     'read-16': _reads(_pyramid(16), (3, 6, 8, 11)),
     'read-deep': _reads(_pyramid(64, extra_pairs=2), (5, 8, 11, 14, 19)),
     'read-carry': _reads(_pyramid(64, extra_pairs=2), (5, 8, 11, 14, 19), carry=True),

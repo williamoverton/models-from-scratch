@@ -2,7 +2,7 @@
 
 **Question:** Which two general-purpose looping base models below 60 million trainable parameters should we try on a larger GPU? They must work on the RTX 2080. Judge language across domains, coherence, reasoning, use of changing context and learning per hour. Test whether separate copies can learn to use unfamiliar tools from their definitions. We're not training a fixed toolbox into the base or delivering a finished chat model.
 
-**Window:** 18 December 2026 22:47 to 22 December 2026 12:25 UTC (revised cutoff). Local data and checkpoints stay out of Git. Matched runs use the existing eight-source 32K packs; 64K has separate packs and matched-text evaluation. No external training or judging service.
+**Window:** 18 December 2026 22:47 to 22 December 2026 22:47 UTC (four days). Local data and checkpoints stay out of Git. Matched runs use the existing eight-source 32K packs; 64K has separate packs and matched-text evaluation. No external training or judging service.
 
 ## Find an experiment
 
@@ -1735,6 +1735,22 @@ Reused both orders' saved scores. For one question, average each answer's log pr
 - [Zhao et al.](https://aclanthology.org/2024.acl-long.427/) found that separating unrelated documents or grouping related ones helped in their setting. Waltzer already packs by source. A useful later data comparison is a small share of ordinary text containing competing passages, with balanced order and questions tied to either one, versus the same documents and questions individually. Match tokens and check unsupported questions too. This is a proposal, not a change to these runs.
 
 **Locality control:** at 1,500 assistant steps `read-local` got 88 names and nine exact calls, versus 64 and two for two local layers. By 6k both have six exact calls and zero complete catalog swaps. One local has a better score on templated direct replies without a false call (36 vs 2/48) but worse exact argument sequences (15 vs 23/228) and returned numbers (37 vs 48/48). Test whether the original **base** models with one and zero dedicated local layers resist competing passages better than two. No change to how much assistant data they receive.
+
+### 22 December 00:10 UTC · Test whether the question can override an answer preference
+
+Before looking at results, try one fixed scoring rule on the 76k standard, phrase and standard-copy bases. For each of the two candidate answers, take its log probability given the passages and question, **minus** its log probability with the same passages and `Question: N/A`. Compare the resulting scores. No fitted coefficient. Also score the same pair with no passages; that guards against mistaking topic associations for reading. Keep the unadjusted scores as the actual model result.
+
+This asks “which answer did the question help more?” It doesn't need the other question, but it needs the candidate strings and a second scoring pass. Not a general sampler. Adapted from [Zhao et al., contextual calibration](https://proceedings.mlr.press/v139/zhao21c.html) and [Holtzman et al., domain-conditional PMI](https://aclanthology.org/2021.emnlp-main.564/). Distinct from [using how well the passage predicts the question](https://aclanthology.org/2025.naacl-long.78/) to choose which passage to show.
+
+### 22 December 00:28 UTC · Two planned clocks and a third contender
+
+Keep both 315-minute generalist clocks exactly as registered. `read-base` is the strongest non-pointer standard model for broad language at equal exposure. With two, one and zero local layers, strict science pairs were 63, 48 and 58/367, and net-changed boxes 158, 109 and 100/805. Removing local attention didn't fix recency: moving an answer later raised its preference on 359, 358 and 358 pairs respectively. `hierarchy-phrase-read` is the contrast: far fewer full-resolution operations and more training examples per hour. It's not yet proven to solve harder problems.
+
+**Why add one more?** The earlier 640-wide four-block model matched or beat the hierarchy on language loss after two hours. Its adapted copy achieved 17/228 full unfamiliar calls vs 6 standard and 7 hierarchy, but only 2/105 complete catalog swaps. The architecture is interesting for general learning speed, not a switch to prioritizing tool use. Giving it depth attention after every block hurt at 12k. Try `read-wide-pairs`: the same Wide trunk, two passes, depth attention **after each convolution + global attention pair**, matching the grouping rule of the stronger standard model. No extra heads, layers or vocabulary. Keep the original controls.
+
+Run the same 12k, 42k and 76k exposure checks, then calibrate an independent 315-minute schedule from its measured speed. Compare three on development evidence, then freeze **two**, not three, for confirmation. This extra contender was motivated by the first screen. Don't treat its choice as pre-registered at the start of the project.
+
+Verified the common parameter shapes, two passes, JSON round trip and exact trainable counts: Wide 53,897,005, per-block reads 53,899,565, per-pair reads 53,898,285. Only the read queries change.
 
 ## Research notes and hypotheses
 

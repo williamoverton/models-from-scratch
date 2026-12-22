@@ -466,6 +466,11 @@ a convolution at block two. Compare it with `read-base` (64- and
 `read-base-carry` lets the second pass read the first pass's completed
 updates on the 512-wide model. `read-conv` and `read-wide` add four
 within-pass reads to `more-conv` and `wide` respectively.
+`read-wide-pairs` instead reads after blocks two and four of each pass.
+It keeps Wide's 640 channels, ten heads, 1,280-wide feed-forward layers
+and four shared blocks. Compare it with `wide` and `read-wide` to isolate
+how often to mix earlier layers, and with `read-base` for the same
+one-read-per-pair rule at different widths and depths.
 
 `middle-depth` and `middle-mlp` run six 576-wide layers twice, alternating
 two convolutions with global attention. The former spends its parameter
