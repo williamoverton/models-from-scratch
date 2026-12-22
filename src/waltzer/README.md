@@ -418,6 +418,28 @@ through the known target length; it does not check the next word boundary.
 This is a diagnostic, not an official LAMBADA score. Reserve `--final` for
 the chosen snapshots: the test passages come from different novels.
 
+#### Does Waltzer prefer grammatical English?
+
+Use [Warstadt et al.'s BLiMP](https://aclanthology.org/2020.tacl-1.25/)
+(CC BY 4.0) **only after selection**. This compares 67,000 English sentence
+pairs from the original archive, not the BabyLM evaluation. From the workspace
+root, download the pinned ZIP once, then score each chosen frozen 32K checkpoint:
+
+```sh
+lab=trained-models/waltzer-rd-20261218
+curl -fL https://raw.githubusercontent.com/alexwarstadt/blimp/3e56b06fcabca9b30822fc66435fca6b1aa40bb1/BLiMP.zip -o "$lab/BLiMP.zip"
+uv run --locked python -m pretraining.grammar "$lab/read-conv-s42-b3/snapshot-76000.pt"
+```
+
+The scorer verifies the archive and tokenizer. One `<END_OF_DOCUMENT>` token
+provides context for the first token. Only sentence tokens contribute to the
+summed negative log likelihood. The grammatical sentence must have a lower
+total loss to win; ties fail. `grammar-final-STEP.npz` beside the checkpoint
+stores `nll` and `lengths` in good, bad column order, with `paradigm`, original
+`row` (pair ID) and `phenomenon`. The scorer refuses to overwrite a result.
+
+#### Other loop experiments
+
 `memory` maintains eight 64-channel traces per pass. Each token chooses what
 to write, how long to retain it, and how to mix the traces back into the
 residual stream. `read-conv-memory` inserts the same slots immediately

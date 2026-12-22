@@ -1790,6 +1790,13 @@ This matters even if tool retrieval becomes perfect. Teach how names bind to val
 
 The new clocks started at 00:29 UTC. The first two runs use 104k standard and 195k phrase-loop updates. Compare at half time and full time, and recover the matched 76k checkpoints. No confirmation data opened.
 
+### 22 December 00:35 UTC · Independent check of general English after selection
+
+[BabyLM's 2026 reference results](https://github.com/babylm-org/babylm-eval#baselines) illustrate why we need more than fact questions: their Strict-Small GPT-2 scores 65.23% on BLiMP while COMPS is at 51.81%. This is motivation, **not** a comparison with our different data, tokenizer and protocol.
+
+Freeze both candidates before evaluating [Warstadt et al.'s original BLiMP](https://aclanthology.org/2020.tacl-1.25/). Use the original 76k model as a reference, not a matched-time control. [Run the scorer](src/waltzer/README.md#does-waltzer-prefer-grammatical-english). Give the model one end-of-document token, then compare the summed log probabilities of two complete sentences, including the first word. No length normalization. A tie fails. Report all 67 paradigms together, equal-token-count pairs, and agreement with and without an intervening noun. Example: “The sisters of Cheryl bake” vs “The sisters of Cheryl bakes”. This tests sensitivity to structure, not whether a generated paragraph stays on topic.
+
+The [pinned archive](https://github.com/alexwarstadt/blimp/tree/3e56b06fcabca9b30822fc66435fca6b1aa40bb1) labels verb selection restrictions separately from argument structure, hence 13 raw categories rather than the paper's 12. Verified the mapping back to all 67,000 original pair IDs and both token sequences. 55,795 pairs have equal token counts. Lengths 3–35, 1,428,611 predictions in 1,138 batches per checkpoint. No grammar results used to choose the architectures.
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
