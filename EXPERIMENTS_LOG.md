@@ -2573,6 +2573,16 @@ These disconnections do not establish that the hosts were outbid. Try
 explicitly approved on-demand leases to remove auction interruptions from
 the comparison. No change to the data, training recipe or validation set.
 
+### 23 December · Restoring Copy on demand
+
+The first on-demand Copy worker stopped during setup. One `URLError` opening
+a FineWeb shard ended the entire download after 352 verified objects. The
+old message did not identify the underlying connection error. The R2 pointer
+stayed at 12,500. Allow two more attempts to open a GET on temporary DNS,
+connection, rate-limit or server failures. Do not retry a partial body, a
+failed checksum, an authorization error or a checkpoint PUT. This protects
+the work already done on the same disk without changing training.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

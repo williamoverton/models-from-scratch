@@ -5,7 +5,11 @@ from collections.abc import Callable, Iterator
 from hashlib import md5, sha256
 from http.client import HTTPException
 from pathlib import Path
+from socket import EAI_AGAIN, gaierror
+from ssl import SSLEOFError
 from threading import Event
+from time import sleep
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
@@ -24,6 +28,32 @@ def describe(path: Path) -> dict:
             "md5": b64encode(checksum.digest()).decode("ascii")}
 
 
+def _transient_open(error: OSError) -> bool:
+    """Distinguish failed connections and temporary R2 responses from permanent errors."""
+    if isinstance(error, HTTPError):
+        error.close()
+        return error.code in {408, 429, 500, 502, 503, 504}
+    cause = error.reason if isinstance(error, URLError) else error
+    if isinstance(cause, gaierror):
+        return cause.errno == EAI_AGAIN
+    return isinstance(cause, (TimeoutError, ConnectionError, SSLEOFError))
+
+
+def _open_download(url: str, stop: Event | None):
+    """Retry only before reading a body, never a partial shard or a signed upload."""
+    for delay in (0, 1, 3):
+        if stop is not None:
+            if stop.wait(delay):
+                raise InterruptedError("Staging stopped")
+        elif delay:
+            sleep(delay)
+        try:
+            return urlopen(url, timeout=90)
+        except OSError as error:
+            if not _transient_open(error) or delay == 3:
+                raise
+
+
 def download(path: Path, item: dict, stop: Event | None = None) -> None:
     """Make a file visible only after its length and content match the committed manifest."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -31,7 +61,7 @@ def download(path: Path, item: dict, stop: Event | None = None) -> None:
     try:
         digest = sha256()
         size = 0
-        with urlopen(item["url"], timeout=90) as response, temporary.open("wb") as dest:
+        with _open_download(item["url"], stop) as response, temporary.open("wb") as dest:
             while block := response.read(_CHUNK):
                 if stop is not None and stop.is_set():
                     raise InterruptedError("Staging stopped")
@@ -47,7 +77,8 @@ def download(path: Path, item: dict, stop: Event | None = None) -> None:
         raise
     except (OSError, HTTPException) as error:
         # urllib exceptions can carry the signed URL.
-        raise RuntimeError(f"R2 download failed for {path.name}: {type(error).__name__} "
+        cause = error.reason if isinstance(error, URLError) and not isinstance(error, HTTPError) else error
+        raise RuntimeError(f"R2 download failed for {path.name}: {type(cause).__name__} "
                            f"{getattr(error, 'code', '')}") from None
     finally:
         temporary.unlink(missing_ok=True)

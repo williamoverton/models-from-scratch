@@ -310,6 +310,9 @@ or fees while the workstation cannot reach Vast. Use Vast's billing controls
 too. Each new rental downloads the pack again. The default disk is 180 GB.
 Startup validates object sizes, sends an allowlisted archive with locked wheel
 hashes, then streams and verifies each file against SHA-256 on the host.
+A temporary connection or server error opening an R2 download gets two
+more attempts on the same host. A partial file, invalid credentials or a
+checksum mismatch still stops the run. Uploads are never replayed.
 The shuffled sampler can request any shard on the first update. At a sustained
 1 Gbit/s the pack alone takes at least 15 minutes, or 51 minutes at 300 Mbit/s.
 Allow extra time for the CUDA installation and the final save. A replacement
