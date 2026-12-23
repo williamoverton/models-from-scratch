@@ -25,7 +25,7 @@ _MODULES = {
         "remote/transfer remote/worker remote/diloco remote/stage remote/replica remote/reduction"
     ),
     "src/waltzer/src/shared": (
-        "__init__ _checkpoint_io config copy_head corpus decode_residual decoding forward_trace "
+        "__init__ _checkpoint_io config copy_attention copy_head corpus decode_residual decoding forward_trace "
         "headless model pacing precision sampling"
     ),
     "libs/model-tokenizer/src/model_tokenizer": "__init__ encoding pairs pretokenization storage tokenizer training",

@@ -41,11 +41,19 @@ class CopyHead(nn.Module):
         return mixed + logits.logsumexp(-1, keepdim=True)
 
     def loss(self, inputs, states, logits, targets, reduction):
-        """Compute the exact target mixture without another [batch, time, vocab] buffer."""
-        mass = self(states, self.key(states))
-        copied = (mass * (inputs[:, None, :] == targets[:, :, None])).sum(-1)
+        """Score the mixture without materializing position-by-position copy scores or masks."""
+        from .copy_attention import copy_probabilities
+
+        query = self.query(states)
+        keys = self.key(states)
+        sink_scores = (query.float() * self.sink).sum(-1) / sqrt(keys.size(-1))
+        matched, sink = copy_probabilities(query, keys, inputs, targets, sink_scores)
+        gate = self.gate(states).float().squeeze(-1).sigmoid()
+        copied = gate * matched
+
+        # The vocabulary gets the closed part of the gate and any mass assigned to the sink.
         nll = F.cross_entropy(logits.flatten(0, 1), targets.flatten(), reduction="none").view_as(targets)
-        base = (1 - mass.sum(-1)).clamp_min(1e-30).log() - nll
+        base = ((1 - gate) + gate * sink).clamp_min(1e-30).log() - nll
         valid = targets != -100  # PyTorch cross-entropy ignore_index.
         log_prob = torch.logaddexp(base, copied.clamp_min(1e-30).log()).masked_fill(~valid, 0)
         if reduction == "none":

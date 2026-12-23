@@ -36,7 +36,11 @@ The vocabulary projection reuses the 32,768 × 512 input embedding table and add
 
 This helps with an unfamiliar name already in the prompt. It cannot tell the model which of two people owns a particular parcel. That requires choosing the right occurrence from context.
 
-During training, `model.loss(inputs, targets)` computes the mixture only for each target. Ignored targets contribute no loss, but their input tokens remain visible to later predictions. For partial evaluation, `model.scores(inputs, model.hidden(inputs), selection)` keeps the full prefix while scoring the requested positions.
+During training and validation, `model.loss(inputs, targets)` only needs the probability of the correct token. The [tiled copy calculation](../src/shared/copy_attention.py) scans the prefix in small blocks, keeping a running maximum, total weight and weight on matching IDs. It includes the sink in the total. Backward recomputes these blocks rather than keeping all the scores. Ignored assistant targets contribute no loss, but their input tokens remain visible to later predictions.
+
+For a 32,768-token sequence, a single full FP32 score matrix would take 4 GiB. The tiled calculation saves state proportional to sequence length instead. It still compares every causal pair. Longer contexts also cost more in global attention, hidden states and vocabulary logits. A 32K pack does not mean a 32K training batch fits on every GPU.
+
+For selected predictions, `model.scores(inputs, model.hidden(inputs), selection)` retains the prefix and computes the full copy distribution. Use the cached decoder for generation.
 
 ## Cached generation
 
