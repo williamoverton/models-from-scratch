@@ -1,4 +1,7 @@
-"""Can an assistant tell a confirmed change of station from a rejected suggestion?"""
+"""Can the spaced read-copy assistant distinguish a confirmed change from a rejected suggestion?
+
+uv run --locked python scripts/waltzer_assistant/corrections.py balanced --steps 100
+"""
 
 import argparse
 from itertools import batched, permutations, product
@@ -14,7 +17,10 @@ import torch
 from adapt import DEVICE, SETTINGS, assess, inputs, update
 from assess import evaluate
 from bindings import digest
-from pretraining.trial import ROOT, _notify, build_model, checkpoint_config
+from pretraining.trial import ROOT, _notify
+from shared.config import checkpoint_config
+from shared.model import LanguageModel
+from shared.precision import use_bf16
 from rephrase import encode
 from scenarios import _PLACES, examples
 from tool_calling.batching import pack_batch
@@ -134,7 +140,7 @@ def train(model, tokenizer, records, steps):
         raise ValueError('Lesson exceeds context length.')
     model.train()
     optimizer = torch.optim.AdamW(model.parameters(), lr=SETTINGS.learning_rate_for_update(1), **ADAMW_OPTIONS)
-    scaler = torch.amp.GradScaler('cuda')
+    scaler = torch.amp.GradScaler('cuda', enabled=not use_bf16())
     started = perf_counter()
     for step, batch in enumerate(batched(training, BATCH, strict=True), 1):
         optimizer.param_groups[0]['lr'] = SETTINGS.learning_rate_for_update(step)
@@ -163,7 +169,7 @@ def main():
     if saved['identity'] != identity or saved['step'] != 6000:
         raise ValueError('Expected the matching 6,000-step spaced assistant.')
     torch.manual_seed(SETTINGS.seed)
-    model = build_model(meta['vocab_size'], config, pass_conditioning=False).cuda()
+    model = LanguageModel(meta['vocab_size'], config).cuda()
     model.load_state_dict(saved['model'], strict=True)
     del saved
     cases = list(questions())

@@ -13,11 +13,12 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
+from shared.config import checkpoint_config
+from shared.model import LanguageModel
 from shared.precision import autocast
 
-from .draft import build_model
 from .train_tokenizer import TOKENIZER
-from .trial import ROOT, checkpoint_config
+from .trial import ROOT
 
 
 _SHA256 = '172a1a714d72e72a89e8384dd531483f3d0f8a9aee3d33dccaf7992d8cecbb73'
@@ -83,7 +84,7 @@ def main() -> None:
         raise ValueError('Expected the matched 32K tokenizer.')
     config = checkpoint_config(meta['settings'])
     groups, info = _examples(Tokenizer.load(TOKENIZER), config.context_length)
-    model = build_model(meta['vocab_size'], config, pass_conditioning=meta.get('pass_conditioning', False)).cuda().eval()
+    model = LanguageModel(meta['vocab_size'], config).cuda().eval()
     model.load_state_dict(saved['model'])
     nll, lengths = evaluate(model, groups, len(info['row']))
     with output.open('xb') as stream:

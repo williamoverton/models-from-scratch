@@ -1,4 +1,8 @@
-"""Compare storage precision on a frozen Waltzer trial. See src/waltzer/README.md."""
+"""Compare storage precision on a frozen read-base or read-copy snapshot.
+
+snapshot=trained-models/waltzer-rd-20261218/read-copy-s42-b3/snapshot-76000.pt
+uv run --locked python scripts/waltzer_weight_budget.py "$snapshot" --score --formats fp16 int8 int4
+"""
 
 import argparse
 from hashlib import sha256
@@ -15,9 +19,11 @@ from pretraining import induction
 from pretraining.context_quality import context_quality
 from pretraining.pretrain_citations import WikipediaCitationFilter
 from pretraining.pretrain_mix import SOURCES, source_updates
-from pretraining.pretrain_packs import ShuffledRows
+from pretraining.pretrain_packs import ShuffledRows, inspect_bundle
 from pretraining.train_tokenizer import TOKENIZER
-from pretraining.trial import _paths, build_model, checkpoint_config, inspect_bundle
+from pretraining.trial import _paths
+from shared.config import checkpoint_config
+from shared.model import LanguageModel
 from shared.precision import autocast
 
 
@@ -185,7 +191,7 @@ def main():
         parser.error('Expected the 32K Waltzer research tokenizer.')
     config = checkpoint_config(meta['settings'])
     with torch.device('meta'):
-        model = build_model(meta['vocab_size'], config, pass_conditioning=meta.get('pass_conditioning', False))
+        model = LanguageModel(meta['vocab_size'], config)
     model.load_state_dict(saved['model'], assign=True, strict=True)
     model.fuse_qkv_for_inference()
     weights = {k: p.detach().numpy().astype('<f2') for k, p in model.named_parameters()}

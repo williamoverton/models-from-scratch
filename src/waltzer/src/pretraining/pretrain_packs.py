@@ -38,6 +38,13 @@ class PackedSplit:
     def batch(self, indices: np.ndarray, device: torch.device,
               citation_filter: WikipediaCitationFilter | None = None) -> tuple[torch.Tensor, torch.Tensor]:
         """Gather shuffled windows and return shifted inputs and targets."""
+        batch, _ = self.counted_batch(indices, device, citation_filter)
+        return batch
+
+    def counted_batch(self, indices: np.ndarray, device: torch.device,
+                      citation_filter: WikipediaCitationFilter | None = None
+                      ) -> tuple[tuple[torch.Tensor, torch.Tensor], int]:
+        """Count supervised targets on the host before transferring a training batch."""
         rows = np.empty((len(indices), self.context_length + 1), dtype=np.int64)
         row_ids, slots = np.divmod(indices, self.windows_per_row) if self.windows_per_row > 1 else (indices, None)
         shard_ids = np.searchsorted(self.ends, row_ids, side="right")
@@ -51,9 +58,8 @@ class PackedSplit:
             else:
                 starts = slots[positions] * self.context_length
                 rows[positions] = shard[local_rows[:, None], starts[:, None] + self.columns]
-        padded = False
+        target_count = len(rows) * self.context_length
         if citation_filter is not None:
-            target_count = len(rows) * self.context_length
             for row in rows:
                 cleaned = citation_filter.clean(row)
                 if cleaned is None:
@@ -61,16 +67,15 @@ class PackedSplit:
                 kept = min(len(cleaned), len(row))
                 row[:kept] = cleaned[:kept]
                 row[kept:] = IGNORE_TARGET
-                padded |= kept < len(row)
                 target_count -= self.context_length - max(kept - 1, 0)
             if not target_count:
                 raise ValueError("Wikipedia citation filtering left the batch without next-token targets.")
         tokens = torch.from_numpy(rows).to(device)
         inputs = tokens[:, :-1]
         # Byte zero is a valid filler ID. Right padding cannot affect earlier causal predictions.
-        if padded:
+        if target_count < inputs.numel():
             inputs = inputs.clamp_min(0)
-        return inputs, tokens[:, 1:]
+        return (inputs, tokens[:, 1:]), target_count
 
 
 @dataclass(frozen=True)

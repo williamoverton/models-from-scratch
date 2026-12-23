@@ -9,13 +9,14 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
+from shared.config import checkpoint_config
+from shared.model import LanguageModel
 from shared.precision import autocast
 
 from .context_quality import _excerpts
-from .draft import build_model
 from .pretrain_mix import SOURCES
 from .pretrain_packs import inspect_bundle
-from .trial import _paths, checkpoint_config
+from .trial import _paths
 
 
 def _loss(model, ids):
@@ -69,18 +70,18 @@ def main():
     path = args.checkpoint
     saved = torch.load(path, map_location='cpu', mmap=True, weights_only=True)
     meta = saved['metadata']
-    step = saved['progress']['step']
+    step = saved['step'] if saved['kind'] == 'best' else saved['progress']['step']
     split = 'final' if args.final else 'periodic'
     output = path.parent / f'distant-{split}-{step}.npz'
     if output.exists():
         raise FileExistsError(output)
     stop = Event()
     config = checkpoint_config(meta['settings'])
-    bundle = inspect_bundle(**_paths(meta['vocab_size']), stop_event=stop, context_length=config.context_length)
+    bundle = inspect_bundle(**_paths(), stop_event=stop, context_length=config.context_length)
     if (bundle.manifest_sha256, bundle.tokenizer_sha256) != (meta['manifest_sha256'], meta['tokenizer_sha256']):
         raise ValueError('Evaluation needs the identical datasets and tokenizer.')
     validation = bundle.open_training(stop, verify_shards=False).validation
-    model = build_model(meta['vocab_size'], config, pass_conditioning=meta.get('pass_conditioning', False)).cuda().eval()
+    model = LanguageModel(meta['vocab_size'], config).cuda().eval()
     model.load_state_dict(saved['model'])
     with autocast():
         result = measure(model, validation, bundle.tokenizer.control_token_ids['<END_OF_DOCUMENT>'], args.final)

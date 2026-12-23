@@ -108,8 +108,9 @@ def _run_training(*, tool_config: ToolConfig | None = None, train=None) -> int:
     generate_text = None
     generation_prompt = ""
     if tool_config is None:
-        from pretraining.config import PretrainConfig
+        from pretraining.config import PretrainConfig, PretrainSettings
         from pretraining.pretraining import generate_pretraining_example, run_pretraining
+        from shared.config import MODELS
 
         launch = PretrainConfig()
         if not launch.sample_prompt.strip():
@@ -119,22 +120,16 @@ def _run_training(*, tool_config: ToolConfig | None = None, train=None) -> int:
         headless = launch.headless
         generation_prompt = launch.sample_prompt
         step_delay_seconds = launch.step_delay_seconds
-        train = partial(run_pretraining, data_dir=launch.data_dir, fineweb_dir=launch.fineweb_dir,
-                        arxiv_dir=launch.arxiv_dir, youtube_dir=launch.youtube_dir,
-                        primeintellect_math_dir=launch.primeintellect_math_dir,
-                        swallow_math_dir=launch.swallow_math_dir, fineweb_edu_dir=launch.fineweb_edu_dir,
-                        run_dir=run_dir,
-                        sample_prompt=lambda: generation_prompt,
+        inputs = dict(data_dir=launch.data_dir, fineweb_dir=launch.fineweb_dir, arxiv_dir=launch.arxiv_dir,
+                      youtube_dir=launch.youtube_dir, primeintellect_math_dir=launch.primeintellect_math_dir,
+                      swallow_math_dir=launch.swallow_math_dir, fineweb_edu_dir=launch.fineweb_edu_dir,
+                      run_dir=run_dir, config=PretrainSettings(model=MODELS[launch.model_name]))
+        train = partial(run_pretraining, **inputs, sample_prompt=lambda: generation_prompt,
                         verify_shards=launch.verify_shards, init_from=launch.init_from)
-        title = "Language Pretraining"
+        title = f"Language Pretraining · {launch.model_name}"
         if not headless:
             generation_request = Event()
-            generate_text = partial(generate_pretraining_example, data_dir=launch.data_dir,
-                                    fineweb_dir=launch.fineweb_dir, arxiv_dir=launch.arxiv_dir,
-                                    youtube_dir=launch.youtube_dir,
-                                    primeintellect_math_dir=launch.primeintellect_math_dir,
-                                    swallow_math_dir=launch.swallow_math_dir, fineweb_edu_dir=launch.fineweb_edu_dir,
-                                    run_dir=run_dir)
+            generate_text = partial(generate_pretraining_example, **inputs)
     else:
         run_dir = tool_config.run_dir
         history_path = run_dir / "metrics.sqlite3"

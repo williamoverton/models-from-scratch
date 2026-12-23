@@ -24,8 +24,8 @@ class Converter:
     """Compile the CPU hot path once and share its immutable tables across threads."""
 
     def __init__(self, old: Tokenizer, new: Tokenizer):
-        if new.pretokenization != LEADING_SPACE or new.vocab_size not in (32768, 65536):
-            raise ValueError("Expected a 32K or 64K leading-space tokenizer.")
+        if new.pretokenization != LEADING_SPACE or new.vocab_size != 32768:
+            raise ValueError("Expected the 32K leading-space tokenizer.")
         with TemporaryDirectory() as build:
             output = Path(build) / "repack.so"
             subprocess.run(["g++", "-std=c++20", "-O3", "-fPIC", "-shared",
@@ -116,21 +116,20 @@ def repack(root: Path, destination: Path, converter: Converter, pool: ThreadPool
 def main() -> None:
     """Retain exact source order, including the original held-out streams."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tokenizer", type=Path, default=TOKENIZER, help="32K or 64K leading-space tokenizer JSON")
     parser.add_argument("--output-root", type=Path, help="Parent directory for packs (default: beside input packs)")
     args = parser.parse_args()
     path = original_pack('wikipedia') / 'tokenizer.json'
     old = Tokenizer.load(path)
     old_hash = sha256(path.read_bytes()).hexdigest()
-    new = Tokenizer.load(args.tokenizer)
-    tokenizer = args.tokenizer.read_bytes()
+    new = Tokenizer.load(TOKENIZER)
+    tokenizer = TOKENIZER.read_bytes()
     converter = Converter(old, new)
     if args.output_root is not None:
         args.output_root.mkdir(parents=True, exist_ok=True)
     workers = max(1, (os.process_cpu_count() or 1) - 2)
     with ThreadPoolExecutor(workers) as pool:
         for root in dict.fromkeys(map(original_pack, SOURCES)):
-            name = root.name.replace('-8k-', f'-{new.vocab_size // 1024}k-')
+            name = root.name.replace('-8k-', '-32k-')
             destination = (args.output_root or root.parent) / name
             repack(root, destination, converter, pool, workers, tokenizer,
                    new.control_token_ids['<END_OF_DOCUMENT>'], old_hash)

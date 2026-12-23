@@ -1,4 +1,8 @@
-"""Teach short conversations on a fresh trial copy, then measure free answers and paired preferences."""
+"""Teach short conversations on a fresh trial copy, then measure free answers and paired preferences.
+
+snapshot=trained-models/waltzer-rd-20261218/read-base-s42-b3/snapshot-76000.pt
+uv run --locked python scripts/waltzer_assistant/basic.py "$snapshot" --steps 512
+"""
 
 import argparse
 from dataclasses import asdict, replace

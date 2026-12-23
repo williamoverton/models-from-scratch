@@ -1,15 +1,15 @@
 """Causal convolution and attention blocks for next-token prediction."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import torch
 from torch import nn
 from torch.nn import functional as F
-from flash_attn import flash_attn_func
 
-from .config import BlockReads, BlockSpec, Hourglass, Loop, ModelConfig, Parallel, Pyramid
-from .slot_memory import SlotMemory
+from .config import BlockReads, BlockSpec, Loop, ModelConfig
+from .copy_head import CopyHead
+from .precision import use_bf16
 
 
 CROSS_LOOP_WINDOW = 128
@@ -142,22 +142,14 @@ class InputEmbeddings(nn.Module):
     def __init__(self, vocab_size: int, config: ModelConfig):
         super().__init__()
         self.context_length = config.context_length
-        width = config.token_embedding_dim or config.embedding_dim
-        self.token_embedding = nn.Embedding(vocab_size, width)
+        self.token_embedding = nn.Embedding(vocab_size, config.embedding_dim)
         nn.init.normal_(self.token_embedding.weight, std=0.02)
-        self.projection = (nn.Linear(width, config.embedding_dim, bias=False)
-                           if config.token_embedding_dim is not None else None)
 
     def forward(self, token_ids: torch.Tensor) -> torch.Tensor:
         """Embed a prompt or a single incremental token."""
         if token_ids.ndim != 2 or not 0 < token_ids.shape[1] <= self.context_length:
             raise ValueError("Expected [batch, time] token IDs within the context length.")
-        vectors = self.token_embedding(token_ids)
-        if self.projection is None:
-            return vectors
-        # Keep the residual stream in FP32 under training autocast.
-        with torch.autocast(device_type=vectors.device.type, enabled=False):
-            return self.projection(vectors)
+        return self.token_embedding(token_ids)
 
 
 def _projection_input(vectors: torch.Tensor) -> torch.Tensor:
@@ -165,6 +157,33 @@ def _projection_input(vectors: torch.Tensor) -> torch.Tensor:
     if torch.is_autocast_enabled("cuda"):
         return vectors.to(torch.get_autocast_dtype("cuda"))
     return vectors
+
+
+def _residual_projection(layer: nn.Linear, inputs: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
+    """Keep Turing's sensitive projections in FP32; native BF16 has enough exponent range."""
+    if inputs.dtype == torch.bfloat16:
+        return layer(inputs).to(dtype)
+    with torch.autocast(device_type=inputs.device.type, enabled=False):
+        return layer(inputs.to(dtype))
+
+
+def _local_attention(queries, keys, values, window):
+    """Pack equal-length rows without allowing attention across their boundaries."""
+    bounds = (window - 1, 0)
+    if queries.dtype != torch.bfloat16 and not use_bf16():
+        from flash_attn import flash_attn_func
+
+        return flash_attn_func(queries, keys, values, causal=True, window_size=bounds)
+
+    from torch.nn.attention.varlen import varlen_attn
+
+    batch, length = queries.shape[:2]
+    offsets = torch.arange(0, (batch + 1) * length, length, device=queries.device, dtype=torch.int32)
+    output = varlen_attn(
+        queries.flatten(0, 1), keys.flatten(0, 1), values.flatten(0, 1),
+        offsets, offsets, length, length, window_size=bounds,
+    )
+    return output.unflatten(0, (batch, length))
 
 
 class CausalAttentionHead(nn.Module):
@@ -180,7 +199,7 @@ class CausalAttentionHead(nn.Module):
 
 
 class MultiHeadAttention(nn.Module):
-    """Mix causal attention heads, with optional local windows and token-wise gates."""
+    """Mix causal attention heads with token-wise gates and optional local windows."""
 
     def __init__(self, config: ModelConfig, window: int | None = None, *, passes: int = 1):
         super().__init__()
@@ -195,10 +214,7 @@ class MultiHeadAttention(nn.Module):
         self.cross_loop_gate = nn.Parameter(torch.zeros(self.num_heads)) if passes > 1 and window is None else None
         self.heads = nn.ModuleList(CausalAttentionHead(config) for _ in range(config.num_heads))
         self.register_parameter("qkv_weight", None)
-        self.head_gate = (
-            nn.Linear(config.embedding_dim, config.num_heads, bias=False)
-            if config.attention_head_gating else None
-        )
+        self.head_gate = nn.Linear(config.embedding_dim, config.num_heads, bias=False)
         self.output = nn.Linear(config.embedding_dim, config.embedding_dim)
 
     @staticmethod
@@ -258,7 +274,7 @@ class MultiHeadAttention(nn.Module):
         if self.cross_loop_gate is not None and memory is not None and previous is None:
             memory[self] = (keys, values)
         if step is None and window is not None:
-            outputs = flash_attn_func(queries, keys, values, causal=True, window_size=(window - 1, 0))
+            outputs = _local_attention(queries, keys, values, window)
         else:
             outputs = self._attend(queries, keys, values, mask)
         if previous is not None:
@@ -266,12 +282,8 @@ class MultiHeadAttention(nn.Module):
             global_output = self._attend(queries, *previous, global_mask)
             weight = self.cross_loop_gate.sigmoid().to(outputs.dtype).view(1, 1, -1, 1)
             outputs = torch.lerp(outputs, global_output, weight)
-        if self.head_gate is not None:
-            outputs = outputs * torch.sigmoid(self.head_gate(inputs)).unsqueeze(-1)
-        combined = outputs.flatten(2)
-        # Match the residual stream dtype, FP32 under training autocast.
-        with torch.autocast(device_type=vectors.device.type, enabled=False):
-            return self.output(combined.to(vectors.dtype))
+        outputs = outputs * torch.sigmoid(self.head_gate(inputs)).unsqueeze(-1)
+        return _residual_projection(self.output, outputs.flatten(2), vectors.dtype)
 
 
 class GatedShortConvolution(nn.Module):
@@ -318,12 +330,8 @@ class SwiGLUFeedForward(nn.Module):
         inputs = _projection_input(vectors)
         gate = F.silu(self.gate_projection(inputs))
         product = gate * self.value_projection(inputs)
-        if self.product_limit is not None:
-            # Bound what the down-projection sees without rescaling ordinary activations.
-            product = product.clamp(-self.product_limit, self.product_limit)
-        # Match the residual stream dtype, FP32 under training autocast.
-        with torch.autocast(device_type=vectors.device.type, enabled=False):
-            return self.output_projection(product.to(vectors.dtype))
+        product = product.clamp(-self.product_limit, self.product_limit)
+        return _residual_projection(self.output_projection, product, vectors.dtype)
 
 
 class TransformerBlock(nn.Module):
@@ -334,7 +342,6 @@ class TransformerBlock(nn.Module):
         # Each application controls its own writes while sharing the expensive projections.
         self.mixer_gates = nn.ModuleList(nn.Linear(config.embedding_dim, 1) for _ in range(passes))
         self.ffn_gates = nn.ModuleList(nn.Linear(config.embedding_dim, 1) for _ in range(passes))
-        self.register_parameter("pass_scale", None)
         self.attention_norm = nn.RMSNorm(config.embedding_dim, eps=1e-5)
         self.post_mixer_norm = nn.RMSNorm(config.embedding_dim, eps=1e-5)
         match spec:
@@ -348,41 +355,26 @@ class TransformerBlock(nn.Module):
                 raise ValueError(f"Invalid block specification: {spec!r}")
         self.feed_forward_norm = nn.RMSNorm(config.embedding_dim, eps=1e-5)
         self.post_feed_forward_norm = nn.RMSNorm(config.embedding_dim, eps=1e-5)
-        self.feed_forward = (
-            SwiGLUFeedForward(config) if config.feed_forward_type == "swiglu"
-            else nn.Sequential(
-                nn.Linear(config.embedding_dim, config.feed_forward_dim),
-                nn.ReLU(),
-                nn.Linear(config.feed_forward_dim, config.embedding_dim),
-            )
-        )
+        self.feed_forward = SwiGLUFeedForward(config)
 
     def forward(
         self, vectors: torch.Tensor, *, state: _MixerState | None = None, step: _GraphDecodeStep | None = None,
         pass_index: int = 0, memory: _LoopMemory | None = None,
     ) -> torch.Tensor:
         """Mix tokens, then apply the two residual updates for this pass."""
-        normalized = self._normalize(vectors, self.attention_norm, pass_index, 0)
+        normalized = self.attention_norm(vectors)
         if isinstance(self.mixer, GatedShortConvolution):
             mixed = self.mixer(normalized, state=state, step=step)
         else:
             mixed = self.mixer(normalized, state=state, step=step, memory=memory)
         return self.finish_block(vectors, normalized, mixed, pass_index, decoding=step is not None)
 
-    def _normalize(self, vectors: torch.Tensor, norm: nn.RMSNorm, pass_index: int, branch: int) -> torch.Tensor:
-        """Fold signed progress into the RMSNorm weights, not a per-token tensor."""
-        if self.pass_scale is None:
-            return norm(vectors)
-        progress = 2 * pass_index / (len(self.mixer_gates) - 1) - 1
-        weight = norm.weight * (1 + progress * self.pass_scale[branch])
-        return F.rms_norm(vectors, norm.normalized_shape, weight, norm.eps)
-
     def finish_block(self, vectors: torch.Tensor, normalized: torch.Tensor, mixed: torch.Tensor,
                      pass_index: int, *, decoding: bool = False) -> torch.Tensor:
         """Gate after normalization so small writes stay small, including in cached decoding."""
         gate = self.mixer_gates[pass_index](normalized)
         vectors = _residual_update(vectors, mixed, self.post_mixer_norm, gate, decoding)
-        normalized = self._normalize(vectors, self.feed_forward_norm, pass_index, 1)
+        normalized = self.feed_forward_norm(vectors)
         features = self.feed_forward(normalized)
         gate = self.ffn_gates[pass_index](normalized)
         return _residual_update(vectors, features, self.post_feed_forward_norm, gate, decoding)
@@ -399,33 +391,13 @@ def _residual_update(vectors: torch.Tensor, branch: torch.Tensor, norm: nn.RMSNo
     return torch.addcmul(vectors, gate.to(vectors.dtype).sigmoid(), update)
 
 
-class L2NormBlock(nn.Module):
-    """Normalize each token's hidden vector without learned parameters."""
-
-    def forward(self, vectors: torch.Tensor) -> torch.Tensor:
-        return F.normalize(vectors, dim=-1, eps=1e-6)
-
-
-def _build_block(config: ModelConfig, spec: BlockSpec, passes: int = 1) -> nn.Module:
-    """Build a non-loop block for either the outer stack or a shared core."""
-    if spec == "l2-norm":
-        return L2NormBlock()
-    if spec == "slots":
-        return SlotMemory(config.embedding_dim)
-    return TransformerBlock(config, spec, passes)
-
-
 def _apply_block(
-    block: nn.Module, vectors: torch.Tensor, states: Iterator[_MixerState] | None,
+    block: TransformerBlock, vectors: torch.Tensor, states: Iterator[_MixerState] | None,
     step: _GraphDecodeStep | None, pass_index: int = 0, memory: _LoopMemory | None = None,
 ) -> torch.Tensor:
-    """Give each cached mixer application its own history; token-wise blocks need none."""
-    if isinstance(block, TransformerBlock):
-        state = next(states) if states is not None else None
-        return block(vectors, state=state, step=step, pass_index=pass_index, memory=memory)
-    if isinstance(block, SlotMemory):
-        return block(vectors, state=next(states) if states is not None else None, step=step)
-    return block(vectors)
+    """Give each cached mixer application its own history."""
+    state = next(states) if states is not None else None
+    return block(vectors, state=state, step=step, pass_index=pass_index, memory=memory)
 
 
 class _SharedCore(nn.ModuleList):
@@ -439,58 +411,23 @@ class _SharedCore(nn.ModuleList):
         return vectors
 
 
-def _narrower(config: ModelConfig, width: int) -> ModelConfig:
-    """Round the FFN to 32-channel groups and shrink heads below the original head width."""
-    head_dim = min(width, config.embedding_dim // config.num_heads)
-    if width <= 0 or width % head_dim or head_dim % 2:
-        raise ValueError("A stage needs whole attention heads with even channel counts.")
-    groups = round(width * config.feed_forward_dim / (32 * config.embedding_dim))
-    return replace(config, embedding_dim=width, num_heads=width // head_dim,
-                   feed_forward_dim=32 * max(1, groups))
+class ResidualReadCore(nn.ModuleList):
+    """Read completed groups with the same learned queries and fresh history each pass."""
 
+    def __init__(self, config: ModelConfig, spec: BlockReads):
+        super().__init__(TransformerBlock(config, block, spec.passes) for block in spec.blocks)
+        self.read_after = {end: index for index, end in enumerate(spec.read_after)}
+        self.queries = nn.Parameter(torch.zeros(len(spec.read_after), config.embedding_dim))
 
-class PyramidCore(_SharedCore):
-    """Execute the mirrored width changes within a pass, never across tokens or passes."""
-
-    def __init__(self, config: ModelConfig, spec: Pyramid):
-        n = len(spec.blocks)
-        self.widths = spec.widths
-        if (len(self.widths) != n or self.widths[0] != config.embedding_dim
-                or self.widths != self.widths[::-1]
-                or any(self.widths[i] < self.widths[i + 1] for i in range(n // 2))):
-            raise ValueError("Pyramid widths must mirror a descending path from the embedding width.")
-        super().__init__(_build_block(_narrower(config, width), block, spec.passes)
-                         for width, block in zip(self.widths, spec.blocks, strict=True))
-
-        self.read_after = {}
-        self.across_passes = False
-        if isinstance(spec, BlockReads):
-            self.read_after = {end: index for index, end in enumerate(spec.read_after)}
-            self.across_passes = spec.across_passes
-            self.queries = nn.Parameter(torch.zeros(len(spec.read_after), min(self.widths)))
-
-    def forward(self, vectors, pass_index, states, step, memory, history=None):
-        """Save only channels leaving the active stream; restore them in reverse order."""
-        skips = []
-        if self.read_after:
-            # The leading channels survive every width change, even at the centre.
-            common = self.queries.size(1)
-            start = vectors[..., :common]
-            if history is None:
-                history = []
-            history.append(start)
-        for position, (width, block) in enumerate(zip(self.widths, self, strict=True), 1):
-            if width < vectors.size(-1):
-                skips.append(vectors[..., width:])
-                vectors = vectors[..., :width]
-            elif width > vectors.size(-1):
-                vectors = torch.cat((vectors, skips.pop()), dim=-1)
+    def forward(self, vectors, pass_index, states, step, memory):
+        start = vectors
+        history = [start]
+        for position, block in enumerate(self, 1):
             vectors = _apply_block(block, vectors, states, step, pass_index, memory)
             if position in self.read_after:
-                current = vectors[..., :common]
-                history.append(current - start)
-                start = _read_blocks(current, history, self.queries[self.read_after[position]])
-                vectors = start if width == common else torch.cat((start, vectors[..., common:]), dim=-1)
+                history.append(vectors - start)
+                vectors = _read_blocks(vectors, history, self.queries[self.read_after[position]])
+                start = vectors
         return vectors
 
 
@@ -499,8 +436,7 @@ def _read_blocks(current: torch.Tensor, history: list[torch.Tensor], query: torc
     values = torch.stack(history, dim=-2)
     keys = F.rms_norm(values, query.shape, eps=1e-5)
     logits = F.linear(keys, query[None]).float()
-    # Centre on uniform weights: zero queries preserve the existing residual stream,
-    # including the reentry gate when the history spans both passes.
+    # Centre on uniform weights so zero queries preserve the existing residual stream.
     correction = (logits.softmax(dim=-2) * len(history) - 1).to(values.dtype)
     return current + (correction * values).sum(dim=-2)
 
@@ -510,14 +446,10 @@ class LoopBlock(nn.Module):
 
     def __init__(self, config: ModelConfig, spec: Loop):
         super().__init__()
-        if isinstance(spec, Parallel):
-            from .parallel_core import ParallelCore
-
-            self.core = ParallelCore(config, spec)
-        elif isinstance(spec, Pyramid):
-            self.core = PyramidCore(config, spec)
+        if isinstance(spec, BlockReads):
+            self.core = ResidualReadCore(config, spec)
         else:
-            self.core = _SharedCore(_build_block(config, block, spec.passes) for block in spec.blocks)
+            self.core = _SharedCore(TransformerBlock(config, block, spec.passes) for block in spec.blocks)
         self.passes = spec.passes
         if self.passes > 1:
             self.reentry_norm = nn.LayerNorm(config.embedding_dim)
@@ -541,61 +473,27 @@ class LoopBlock(nn.Module):
     ) -> torch.Tensor:
         state = vectors
         memory: _LoopMemory = {}
-        carry = isinstance(self.core, PyramidCore) and self.core.across_passes
-        history = [] if carry else None
         for pass_index in range(self.passes):
             if pass_index:
                 state = self.reenter(vectors, state)
-            if carry:
-                state = self.core(state, pass_index, states, step, memory, history)
-            else:
-                state = self.core(state, pass_index, states, step, memory)
+            state = self.core(state, pass_index, states, step, memory)
         return state
 
 
-class _HourglassBlock(LoopBlock):
-    """Process the leading channels at reduced width, bypassing the others unchanged."""
-
-    def __init__(self, config: ModelConfig, spec: Hourglass):
-        if not 0 < spec.core_dim < spec.bridge_dim < config.embedding_dim:
-            raise ValueError("Hourglass widths must decrease toward the core.")
-        super().__init__(_narrower(config, spec.core_dim), spec)
-        self.bridge_dim = spec.bridge_dim
-        self.core_dim = spec.core_dim
-        bridge = _narrower(config, spec.bridge_dim)
-        self.down = TransformerBlock(bridge, "convolution")
-        self.up = TransformerBlock(bridge, "convolution")
-
-    def _run_passes(self, vectors, states=None, step=None):
-        """Keep both skips local to this invocation and aligned at the same token."""
-        bridge = _apply_block(self.down, vectors[..., :self.bridge_dim], states, step)
-        core = super()._run_passes(bridge[..., :self.core_dim], states, step)
-        expanded = torch.cat((core, bridge[..., self.core_dim:]), dim=-1)
-        output = _apply_block(self.up, expanded, states, step)
-        return torch.cat((output, vectors[..., self.bridge_dim:]), dim=-1)
-
-
 def _build_layer(config: ModelConfig, spec: BlockSpec | Loop) -> nn.Module:
-    """Choose the outer layer while keeping the repeated stack flat."""
-    if isinstance(spec, Hourglass):
-        return _HourglassBlock(config, spec)
     if isinstance(spec, Loop):
         return LoopBlock(config, spec)
-    return _build_block(config, spec)
+    return TransformerBlock(config, spec)
 
 
 class _TiedPrediction(nn.Module):
     """Map hidden states to token space and reuse the input table for scoring."""
 
-    def __init__(self, vocab_size: int, config: ModelConfig):
+    def __init__(self, vocab_size: int):
         super().__init__()
         self.bias = nn.Parameter(torch.zeros(vocab_size))
-        width = config.token_embedding_dim
-        self.projection = nn.Linear(config.embedding_dim, width, bias=False) if width is not None else None
 
     def forward(self, vectors: torch.Tensor, token_weight: torch.Tensor) -> torch.Tensor:
-        if self.projection is not None:
-            vectors = self.projection(vectors)
         return F.linear(vectors, token_weight, self.bias)
 
 
@@ -609,7 +507,8 @@ class LanguageModel(nn.Module):
         self.embeddings = InputEmbeddings(vocab_size, config)
         self.blocks = nn.ModuleList(_build_layer(config, spec) for spec in config.block_schedule)
         self.final_norm = nn.LayerNorm(config.embedding_dim)
-        self.prediction = _TiedPrediction(vocab_size, config)
+        self.prediction = _TiedPrediction(vocab_size)
+        self.pointer = CopyHead(config.embedding_dim, config.copy_dim) if config.copy_dim is not None else None
 
     def logits(self, vectors: torch.Tensor) -> torch.Tensor:
         """Project final hidden states with the current token embedding matrix."""
@@ -630,7 +529,20 @@ class LanguageModel(nn.Module):
 
     def scores(self, token_ids: torch.Tensor, vectors: torch.Tensor, selection=...) -> torch.Tensor:
         """Score selected positions, keeping the full input available to contextual heads."""
-        return self.logits(vectors[selection])
+        if self.pointer is None:
+            return self.logits(vectors[selection])
+        states = self.final_norm(vectors)
+        mass = self.pointer(states, self.pointer.key(states))
+        ids = token_ids[:, None, :].expand_as(mass)
+        logits = self.prediction(states[selection], self.embeddings.token_embedding.weight)
+        return self.pointer.mix(logits, ids[selection], mass[selection])
+
+    def copy_loss(self, inputs, vectors, targets, reduction):
+        """Score only the target token at each position during read-copy training."""
+        assert self.pointer is not None
+        states = self.final_norm(vectors)
+        logits = self.prediction(states, self.embeddings.token_embedding.weight)
+        return self.pointer.loss(inputs, states, logits, targets, reduction)
 
     def forward(self, token_ids: torch.Tensor, *, last_token_only: bool = False) -> torch.Tensor:
         """Return [batch, time, vocab] logits, or [batch, vocab] for the last position."""
@@ -659,7 +571,26 @@ class LanguageModel(nn.Module):
     def _cached_logits(self, token_ids, states, step):
         """Project the newest cached state, omitting scores for earlier prompt tokens."""
         vectors = self._cached_hidden(self.embeddings(token_ids), states, step)
-        return self.logits(vectors[:, -1])
+        if self.pointer is None:
+            return self.logits(vectors[:, -1])
+
+        # Keep one pointer key and input ID per position, independent of the loop caches.
+        hidden = self.final_norm(vectors)
+        keys = self.pointer.key(hidden)
+        cache = next(states)
+        if step is None:
+            padding = self.embeddings.context_length - token_ids.size(1)
+            cache.kv = (F.pad(keys, (0, 0, 0, padding)), F.pad(token_ids, (0, padding)))
+            mask = None
+        else:
+            key_buffer, id_buffer = cache.kv
+            key_buffer.index_copy_(1, step.position, keys)
+            id_buffer.index_copy_(1, step.position, token_ids)
+            keys, token_ids = key_buffer, id_buffer
+            mask = step.attention[key_buffer.size(1)][1]
+        mass = self.pointer(hidden[:, -1:], keys, mask)
+        logits = self.prediction(hidden[:, -1], self.embeddings.token_embedding.weight)
+        return self.pointer.mix(logits, token_ids, mass[:, 0])
 
     def _cached_hidden(
         self, vectors: torch.Tensor, states: Iterator[_MixerState], step: _GraphDecodeStep | None

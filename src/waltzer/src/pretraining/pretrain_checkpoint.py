@@ -9,6 +9,7 @@ import stat
 import torch
 
 from shared._checkpoint_io import atomic_save
+from shared.config import ModelConfig, checkpoint_config
 from shared.model import LanguageModel
 
 from .config import PretrainSettings
@@ -29,6 +30,7 @@ class Progress:
     """Counters describe committed Adam updates; skipped attempts never consume rows."""
 
     step: int = 0
+    completed_tokens: int = 0
     overflow_skips: int = 0
     validated_step: int = 0
     best_step: int = 0
@@ -63,10 +65,6 @@ def make_metadata(config: PretrainSettings, bundle: PackedBundle) -> dict:
         "tokenizer_sha256": bundle.tokenizer_sha256,
         "vocab_size": bundle.tokenizer.vocab_size,
     }
-    if config.microbatch_rows is not None:
-        metadata["microbatch_rows"] = config.microbatch_rows
-    if config.pass_conditioning:
-        metadata["pass_conditioning"] = True
     if bundle.discarded_targets:
         # Bind truncated layouts without changing resume identity for exact splits.
         metadata["discarded_targets_per_row"] = bundle.discarded_targets
@@ -83,6 +81,7 @@ def initialize_weights(path: Path, metadata: dict, model: LanguageModel, log: Lo
             raise ValueError("Unsupported pretraining checkpoint format.")
         if source["tokenizer_sha256"] != metadata["tokenizer_sha256"]:
             raise ValueError("Checkpoint tokenizer differs from the prepared bundle.")
+        _check_model(source, checkpoint_config(metadata["settings"]))
         model.load_state_dict(saved["model"], strict=True)
     except Exception as error:
         raise ValueError(f"Cannot initialize weights from {path}: {error}") from error
@@ -96,6 +95,12 @@ def _latest_metadata(saved: dict, bundle: PackedBundle) -> dict:
             or metadata["vocab_size"] != bundle.tokenizer.vocab_size):
         raise ValueError("Checkpoint format or prepared bundle differs.")
     return metadata
+
+
+def _check_model(metadata: dict, model: ModelConfig) -> None:
+    """Reject changes even when the new architecture accepts the same tensors."""
+    if checkpoint_config(metadata["settings"]) != model:
+        raise ValueError("Checkpoint model configuration differs from the selected model.")
 
 
 def _check_layout(metadata: dict, bundle: PackedBundle) -> None:
@@ -121,6 +126,7 @@ def restore_latest(path: Path, metadata: dict, bundle: PackedBundle, model: Lang
         if previous.get("optimizer") != _OPTIMIZER:
             raise ValueError("Checkpoint does not use fused AdamW; set PretrainConfig.init_from to load weights only.")
         _check_layout(previous, bundle)
+        _check_model(previous, checkpoint_config(metadata["settings"]))
         # The sampler derives its row positions from the saved step and these settings.
         for name in ("batch_size", "seed"):
             if previous["settings"][name] != metadata["settings"][name]:
@@ -128,9 +134,14 @@ def restore_latest(path: Path, metadata: dict, bundle: PackedBundle, model: Lang
         for name in ("pretrain_peak_lr", "pretrain_final_lr", "pretrain_warmup_tokens", "pretrain_token_budget"):
             if previous["settings"][name] != metadata["settings"][name]:
                 raise ValueError(f"Cannot resume with a changed pretraining schedule ({name}).")
+        if "completed_tokens" not in saved["progress"]:
+            raise ValueError("Checkpoint lacks the supervised target count; use init_from for weights only.")
         progress = Progress(**saved["progress"])
         if (any(type(value) is not int or value < 0 for value in
-                (progress.step, progress.overflow_skips, progress.validated_step, progress.best_step))
+                (progress.step, progress.completed_tokens, progress.overflow_skips,
+                 progress.validated_step, progress.best_step))
+                or not progress.step <= progress.completed_tokens <= (
+                    progress.step * metadata["settings"]["batch_size"] * bundle.context_length)
                 or not progress.best_step <= progress.validated_step <= progress.step
                 or (progress.best_step == 0) != (progress.best_loss is None)
                 or (progress.best_loss is not None and not isfinite(progress.best_loss))
@@ -141,7 +152,9 @@ def restore_latest(path: Path, metadata: dict, bundle: PackedBundle, model: Lang
         )
         model.load_state_dict(saved["model"], strict=True)
         optimizer.load_state_dict(saved["optimizer"])
-        scaler.load_state_dict(saved["scaler"])
+        # BF16 runs have no scale state. Switching to FP16 starts a fresh scale.
+        if scaler.is_enabled() and saved["scaler"]:
+            scaler.load_state_dict(saved["scaler"])
         torch.set_rng_state(saved["cpu_rng"])
         torch.cuda.set_rng_state(saved["cuda_rng"], device)
         return progress, previous
@@ -149,12 +162,13 @@ def restore_latest(path: Path, metadata: dict, bundle: PackedBundle, model: Lang
         raise ValueError(f"Cannot resume {path}: {error} For a fresh start, change PretrainConfig.run_dir.") from error
 
 
-def read_preview_weights(path: Path, bundle: PackedBundle) -> tuple[dict[str, torch.Tensor], int]:
+def read_preview_weights(path: Path, bundle: PackedBundle, model: ModelConfig) -> tuple[dict[str, torch.Tensor], int]:
     """Check that the latest checkpoint matches the inspected packs before sampling."""
     try:
         saved = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
         metadata = _latest_metadata(saved, bundle)
         _check_layout(metadata, bundle)
+        _check_model(metadata, model)
         step = saved["progress"]["step"]
         current_cursor(metadata, step, bundle.manifest_sha256)
         return saved["model"], step

@@ -13,11 +13,12 @@ from model_tokenizer import Tokenizer
 import torch
 from torch.nn import functional as F
 
+from shared.config import checkpoint_config
+from shared.model import LanguageModel
 from shared.precision import autocast
 
-from .draft import build_model
-from .train_tokenizer import TOKENIZER, TOKENIZER_64K
-from .trial import ROOT, checkpoint_config
+from .train_tokenizer import TOKENIZER
+from .trial import ROOT
 
 
 _DATA = ROOT / 'babylm/evaluation_data/full_eval'
@@ -122,12 +123,10 @@ def main() -> None:
     output = args.checkpoint.parent / f'knowledge-{split}-{step}.json'
     if output.exists():
         raise FileExistsError(output)
-    path = {32768: TOKENIZER, 65536: TOKENIZER_64K}[meta['vocab_size']]
-    if sha256(path.read_bytes()).hexdigest() != meta['tokenizer_sha256']:
+    if meta['vocab_size'] != 32768 or sha256(TOKENIZER.read_bytes()).hexdigest() != meta['tokenizer_sha256']:
         raise ValueError('Wrong tokenizer for this checkpoint.')
-    tokenizer = Tokenizer.load(path)
-    model = build_model(meta['vocab_size'], checkpoint_config(meta['settings']),
-                        pass_conditioning=meta.get('pass_conditioning', False)).cuda().eval()
+    tokenizer = Tokenizer.load(TOKENIZER)
+    model = LanguageModel(meta['vocab_size'], checkpoint_config(meta['settings'])).cuda().eval()
     model.load_state_dict(saved['model'])
     results = evaluate(model, tokenizer, _concepts(args.final))
     results.update(evaluate(model, tokenizer, _tracking(args.final)))

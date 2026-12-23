@@ -12,11 +12,12 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
+from shared.config import checkpoint_config
+from shared.model import LanguageModel
 from shared.precision import autocast
 
-from .draft import build_model
-from .train_tokenizer import TOKENIZER, TOKENIZER_64K
-from .trial import ROOT, checkpoint_config
+from .train_tokenizer import TOKENIZER
+from .trial import ROOT
 
 
 _SHA256 = {
@@ -106,12 +107,11 @@ def main() -> None:
     output = args.checkpoint.parent / f'narrative-{split}-{step}.npz'
     if output.exists():
         raise FileExistsError(output)
-    path = {32768: TOKENIZER, 65536: TOKENIZER_64K}[meta['vocab_size']]
-    if sha256(path.read_bytes()).hexdigest() != meta['tokenizer_sha256']:
+    if meta['vocab_size'] != 32768 or sha256(TOKENIZER.read_bytes()).hexdigest() != meta['tokenizer_sha256']:
         raise ValueError('Wrong tokenizer for this checkpoint.')
     config = checkpoint_config(meta['settings'])
-    groups, info = _examples(Tokenizer.load(path), config.context_length, args.final)
-    model = build_model(meta['vocab_size'], config, pass_conditioning=meta.get('pass_conditioning', False)).cuda().eval()
+    groups, info = _examples(Tokenizer.load(TOKENIZER), config.context_length, args.final)
+    model = LanguageModel(meta['vocab_size'], config).cuda().eval()
     model.load_state_dict(saved['model'])
     nll, hit = evaluate(model, groups, len(info['pieces']))
     with output.open('xb') as stream:

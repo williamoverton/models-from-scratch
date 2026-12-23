@@ -1,4 +1,8 @@
-"""Adapt a frozen trial snapshot in a separate, resumable assistant run."""
+"""Adapt a frozen read-base or read-copy snapshot in a separate, resumable run.
+
+lab=trained-models/waltzer-rd-20261218
+uv run --locked python scripts/waltzer_assistant/adapt.py "$lab/read-base-s42-b3/snapshot-76000.pt" "$lab/assistant-32k" "$lab/adapt-read-base-76000" --until-step 1000
+"""
 
 import argparse
 from contextlib import ExitStack
@@ -18,9 +22,11 @@ import torch
 from assess import evaluate
 from routing import evaluate_catalogs, evaluate_routing, relevance_cases
 from pretraining.knowledge import evaluate as score_choices
-from pretraining.trial import _notify, build_model, checkpoint_config
+from pretraining.trial import _notify
 from shared._checkpoint_io import atomic_save, lock_run
-from shared.precision import autocast
+from shared.config import checkpoint_config
+from shared.model import LanguageModel
+from shared.precision import autocast, use_bf16
 from tool_calling.batching import IGNORE_TARGET, TokenBatcher, _open_split
 from tool_calling.prepare_data import _sha256, _write_json
 from tool_calling.settings import ADAMW_OPTIONS, ToolSettings
@@ -68,7 +74,7 @@ def load_assistant(snapshot: Path, data: Path, adapted: Path):
     state = torch.load(adapted / 'latest.pt', map_location='cpu', weights_only=True, mmap=True)
     if state['identity'] != identity or state['step'] <= 0:
         raise ValueError('Expected a trained assistant from this corpus and base snapshot')
-    model = build_model(metadata['vocab_size'], config, pass_conditioning=metadata.get('pass_conditioning', False))
+    model = LanguageModel(metadata['vocab_size'], config)
     model.load_state_dict(state['model'])
     return model.cuda().eval(), tokenizer, splits, state['step'], state['batcher_rng']
 
@@ -159,8 +165,7 @@ def run(args, stop):
         raise ValueError(f'Incompatible endpoint {args.until_step} for saved step {step}.')
 
     torch.manual_seed(SETTINGS.seed)
-    model = build_model(metadata['vocab_size'], config,
-                        pass_conditioning=metadata.get('pass_conditioning', False)).to(DEVICE)
+    model = LanguageModel(metadata['vocab_size'], config).to(DEVICE)
     model.load_state_dict((state or base)['model'], strict=True)
     del base
     if args.confirmation:
@@ -174,11 +179,12 @@ def run(args, stop):
         batcher = TokenBatcher(rows, SETTINGS.batch_size, SETTINGS.seed)
         optimizer = torch.optim.AdamW(model.parameters(), lr=SETTINGS.learning_rate_for_update(1),
                                       **ADAMW_OPTIONS)
-        scaler = torch.amp.GradScaler('cuda')
+        scaler = torch.amp.GradScaler('cuda', enabled=not use_bf16())
         seconds = 0.0
         if state:
             optimizer.load_state_dict(state['optimizer'])
-            scaler.load_state_dict(state['scaler'])
+            if scaler.is_enabled() and state['scaler']:
+                scaler.load_state_dict(state['scaler'])
             batcher.generator.set_state(state['batcher_rng'])
             seconds = state['training_seconds']
             del state

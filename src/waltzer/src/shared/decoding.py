@@ -21,12 +21,13 @@ def _penalize_repeats(scores: torch.Tensor, last_seen: torch.Tensor, position: t
 class GraphDecode:
     """Decode one sequence while model weights remain fixed."""
 
-    def __init__(self, model: LanguageModel, ids: torch.Tensor, *, vocabulary: Mapping[int, bytes], fp16: bool,
+    def __init__(self, model: LanguageModel, ids: torch.Tensor, *, vocabulary: Mapping[int, bytes],
+                 autocast_dtype: torch.dtype | None,
                  temperature: float, generator: torch.Generator, forbidden_token: int | None = None,
                  first_token_mask: torch.Tensor | None = None) -> None:
         self.model = model
         self.cache = DecodeCache()
-        self.fp16 = fp16
+        self.autocast_dtype = autocast_dtype
         self.temperature = temperature
         self.generator = generator
         self.forbidden_token = forbidden_token
@@ -46,7 +47,8 @@ class GraphDecode:
 
     def _precision(self):
         """Capture casts inside the graph, never pointers into an autocast weight cache."""
-        return torch.autocast("cuda", dtype=torch.float16, enabled=not self.fp16, cache_enabled=False)
+        return torch.autocast("cuda", dtype=self.autocast_dtype, enabled=self.autocast_dtype is not None,
+                              cache_enabled=False)
 
     def _sample(self, logits: torch.Tensor, allowed: torch.Tensor | None = None) -> None:
         """Keep the next input on device and flag invalid scores without a host fence."""

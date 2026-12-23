@@ -1,4 +1,8 @@
-"""Compare ordinary and problem-heavy pretraining from one frozen phrase-read snapshot."""
+"""Compare ordinary and problem-heavy pretraining from one frozen finalist snapshot.
+
+lab=trained-models/waltzer-rd-20261218
+uv run --locked python scripts/waltzer_assistant/mix.py "$lab/read-copy-s42-b3/snapshot-42000.pt" control "$lab/mix-read-copy-control" --steps 4000
+"""
 
 import argparse
 from collections import Counter
@@ -14,19 +18,17 @@ from time import perf_counter
 import torch
 
 from pretraining.config import PretrainSettings
-from pretraining.draft import build_model
-from pretraining.pretrain_checkpoint import make_metadata
 from pretraining.pretrain_citations import WikipediaCitationFilter
-from pretraining.pretrain_mix import MIX, MIX_COUNTS, SOURCES, source_updates
+from pretraining.pretrain_mix import MIX, MIX_COUNTS, SOURCES, current_cursor, source_updates
 from pretraining.pretrain_packs import ShuffledRows, inspect_bundle
 from pretraining.pretraining import _TrainingGraph, _learning_rate, _validate
-from pretraining.trial import MODELS, ROOT, _notify, _paths
+from pretraining.trial import _notify, _paths
+from shared.config import MODELS, checkpoint_config
+from shared.model import LanguageModel
+from shared.precision import use_bf16
 from tool_calling.prepare_data import _sha256
 
 
-START = 42000
-BASE = ROOT / 'hierarchy-phrase-read-s42-b3' / 'snapshot-42000.pt'
-ORIGINAL = PretrainSettings(model=MODELS['hierarchy-phrase-read'], seed=42, batch_size=3)
 CONDITIONS = ('control', 'problems')
 RECEIVERS = {'fineweb': ('qa',), 'youtube': ('primeintellect_math', 'swallow_math')}
 
@@ -59,14 +61,13 @@ def row_plan(metadata, start, steps, condition):
 
 
 def train(model, bundle, train_splits, config, plan, condition, steps):
-    """Replay the normal joint objective with a new optimizer and pilot-local LR clock."""
+    """Replay the next-token objective with a new optimizer and pilot-local LR clock."""
     device = torch.device('cuda')
     samplers = {name: ShuffledRows(len(train_splits[name]), config.seed, i)
                 for i, name in enumerate(SOURCES)}
     citations = WikipediaCitationFilter(bundle.tokenizer)
-    eod = bundle.tokenizer.control_token_ids['<END_OF_DOCUMENT>']
     optimizer = torch.optim.AdamW(model.parameters(), lr=config.pretrain_peak_lr, fused=True)
-    scaler = torch.amp.GradScaler('cuda')
+    scaler = torch.amp.GradScaler('cuda', enabled=not use_bf16())
     scale = scaler.get_scale()
     graph = None
     counts = Counter()
@@ -81,7 +82,7 @@ def train(model, bundle, train_splits, config, plan, condition, steps):
         tokens = step * config.batch_size * config.model.context_length
         optimizer.param_groups[0]['lr'] = _learning_rate(config, tokens)
         if graph is None:
-            graph = _TrainingGraph(model, batch, scaler, eod=eod)
+            graph = _TrainingGraph(model, batch, scaler)
         while True:
             loss = graph(batch).item()
             if not isfinite(loss):
@@ -109,38 +110,46 @@ def train(model, bundle, train_splits, config, plan, condition, steps):
 def run(snapshot, condition, steps, directory):
     """Validate the original trial identity, then save scoring weights, not resume state."""
     started = perf_counter()
-    if snapshot.resolve() != BASE.resolve():
-        raise ValueError(f'Expected {BASE}.')
-    stop = Event()
-    bundle = inspect_bundle(**_paths(), stop_event=stop, context_length=800)
     base = torch.load(snapshot, map_location='cpu', weights_only=True, mmap=True)
+    if base['kind'] != 'latest':
+        raise ValueError('Expected a latest checkpoint with the source cursor.')
+    start = base['progress']['step']
     metadata = base['metadata']
-    if (base['kind'] != 'latest' or base['progress']['step'] != START
-            or bundle.tokenizer.vocab_size != 32768 or ORIGINAL.model.context_length != 800
-            or metadata != make_metadata(ORIGINAL, bundle)):
-        raise ValueError('Expected the original 42K trial, schedule, packs and tokenizer.')
+    settings = metadata['settings']
+    architecture = checkpoint_config(settings)
+    batch, seed = settings['batch_size'], settings['seed']
+    if (start <= 0 or start % 1000 or seed not in (42, 73) or batch not in (2, 3)
+            or not any(architecture == replace(model, context_length=architecture.context_length)
+                       for model in MODELS.values())):
+        raise ValueError('Expected a finalist trial at a positive multiple of 1000 updates.')
+    stop = Event()
+    bundle = inspect_bundle(**_paths(), stop_event=stop, context_length=architecture.context_length)
+    current_cursor(metadata, start, bundle.manifest_sha256)
+    if metadata['vocab_size'] != bundle.tokenizer.vocab_size or metadata['tokenizer_sha256'] != bundle.tokenizer_sha256:
+        raise ValueError('Expected the original tokenizer.')
     if any(t.is_floating_point() and t.dtype != torch.float32 for t in base['model'].values()):
         raise ValueError('Expected FP32 weights.')
     snapshot_sha = _sha256(snapshot)
-    tokens = ORIGINAL.batch_size * ORIGINAL.model.context_length
-    config = replace(ORIGINAL, pretrain_peak_lr=1e-4, pretrain_final_lr=3e-5,
-                     pretrain_warmup_tokens=100 * tokens, pretrain_decay_end_tokens=steps * tokens)
+    tokens = batch * architecture.context_length
+    config = PretrainSettings(model=architecture, batch_size=batch, seed=seed, eval_batches=60 // batch,
+                              pretrain_peak_lr=1e-4, pretrain_final_lr=3e-5,
+                              pretrain_warmup_tokens=100 * tokens, pretrain_decay_end_tokens=steps * tokens)
     splits = bundle.open_training(stop, verify_shards=False)
     torch.manual_seed(config.seed)
-    model = build_model(bundle.tokenizer.vocab_size, config.model, pass_conditioning=False).cuda()
+    model = LanguageModel(bundle.tokenizer.vocab_size, config.model).cuda()
     model.load_state_dict(base['model'], strict=True)
     del base
-    plan = row_plan(metadata, START, steps, condition)
+    plan = row_plan(metadata, start, steps, condition)
     stats = train(model, bundle, splits.train, config, plan, condition, steps)
     # Always measure the same 60 validation rows per source, with the original weights.
     losses, _ = _validate(model, splits.validation, config, torch.device('cuda'), stop, lambda: 0.0)
     weighted_loss = sum(losses[s] * n for s, n in MIX_COUNTS.items()) / len(MIX)
-    end = START + steps
+    end = start + steps
     identity = {key: metadata[key] for key in ('manifest_sha256', 'tokenizer_sha256', 'vocab_size')}
     provenance = dict(snapshot=str(snapshot), snapshot_sha256=snapshot_sha, condition=condition,
                       seed=config.seed, batch_size=config.batch_size, context_length=config.model.context_length,
-                      start_step=START, steps=steps, end_step=end, sources=SOURCES,
-                      start_source_updates=source_updates(metadata, START), optimizer='fresh fused AdamW',
+                      start_step=start, steps=steps, end_step=end, sources=SOURCES,
+                      start_source_updates=source_updates(metadata, start), optimizer='fresh fused AdamW',
                       lr_schedule='linear warmup then cosine', warmup_steps=config.pretrain_warmup_tokens // tokens,
                       peak_lr=config.pretrain_peak_lr, final_lr=config.pretrain_final_lr,
                       validation_by_source=losses, validation_loss=weighted_loss,

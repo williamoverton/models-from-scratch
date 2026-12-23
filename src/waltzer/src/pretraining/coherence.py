@@ -7,6 +7,7 @@ import torch
 
 from shared.decoding import GraphDecode
 from shared.model import LanguageModel
+from shared.precision import amp_dtype
 
 from .transfer_probes import pairs as transfer_pairs
 
@@ -52,9 +53,9 @@ def _samples(model, tokenizer, device, final):
         budget = min(_LIMIT, model.embeddings.context_length - ids.size(1))
         if budget <= 0:
             raise ValueError(f"No context left for continuation: {prompt!r}")
+        dtype = amp_dtype() if model.embeddings.token_embedding.weight.dtype == torch.float32 else None
         for seed in _SEEDS:
-            decoder = GraphDecode(model, ids, vocabulary=tokenizer.vocabulary,
-                                  fp16=model.embeddings.token_embedding.weight.dtype == torch.float16,
+            decoder = GraphDecode(model, ids, vocabulary=tokenizer.vocabulary, autocast_dtype=dtype,
                                   temperature=_TEMPERATURE, generator=torch.Generator(device=device).manual_seed(seed))
             tokens = list(decoder.tokens(budget, {eod}))
             del decoder  # Release the capture and KV cache before the next prefill.

@@ -5,153 +5,97 @@ from dataclasses import asdict, dataclass
 from typing import Any, Literal, Self
 
 
-type BlockSpec = Literal["convolution", "global", "l2-norm", "slots"] | tuple[Literal["local"], int]
+type BlockSpec = Literal["convolution", "global"] | tuple[Literal["local"], int]
 
 
 @dataclass(frozen=True)
 class Loop:
-    """Run one shared sequence of ordinary blocks for the given number of passes."""
+    """The frozen release runs the same blocks without residual reads."""
 
     blocks: tuple[BlockSpec, ...]
     passes: int
 
-    def __post_init__(self) -> None:
-        """Reject empty cores and invalid pass counts."""
-        if not self.blocks or type(self.passes) is not int or self.passes < 1:
-            raise ValueError("A loop needs at least one block and a positive integer pass count.")
-
 
 @dataclass(frozen=True)
-class Hourglass(Loop):
-    """Surround a narrower shared core with two single-use transition blocks."""
-
-    bridge_dim: int
-    core_dim: int
-
-
-@dataclass(frozen=True)
-class Pyramid(Loop):
-    """Narrow to the centre of each pass and restore the channels in reverse order."""
-
-    widths: tuple[int, ...]
-
-
-@dataclass(frozen=True)
-class BlockReads(Pyramid):
-    """Read residual groups at these one-based boundaries on the common channels."""
+class BlockReads(Loop):
+    """Read the input and completed residual groups independently on each pass."""
 
     read_after: tuple[int, ...]
-    across_passes: bool
-
-    def __post_init__(self) -> None:
-        """Each group must end after a real block; the last read supplies the output."""
-        super().__post_init__()
-        if not self.read_after or self.read_after[-1] != len(self.blocks) or any(
-            end <= start for start, end in zip((0, *self.read_after), self.read_after)
-        ):
-            raise ValueError("Use increasing block boundaries ending at the last block.")
 
 
-@dataclass(frozen=True)
-class Parallel(Loop):
-    """Run equal-depth paths; each group batches branches of one width."""
-
-    branches: int | tuple[int, ...]
-    branch_width: int | tuple[int, ...]
-    mix_after: tuple[int, ...]
-    read_branches: bool
-
-    @property
-    def groups(self) -> tuple[tuple[int, int], ...]:
-        """Pair branch counts with their widths in projection order."""
-        counts = (self.branches,) if isinstance(self.branches, int) else self.branches
-        widths = (self.branch_width,) if isinstance(self.branch_width, int) else self.branch_width
-        return tuple(zip(counts, widths, strict=True))
-
-    def __post_init__(self) -> None:
-        """Keep every path the same depth and all exchanges inside the core."""
-        super().__post_init__()
-        if not self.groups or any(n < 2 or (d != 32 and (d <= 0 or d % 64)) for n, d in self.groups):
-            raise ValueError("Each group needs at least two branches with width 32 or a multiple of 64.")
-        if any(b != "global" and not (isinstance(b, tuple) and b[0] == "local") for b in self.blocks):
-            raise ValueError("Parallel paths use local or global attention.")
-        if any(not 0 < i < len(self.blocks) for i in self.mix_after):
-            raise ValueError("Mix only at interior branch boundaries.")
-        if self.read_branches and len(self.blocks) % 4:
-            raise ValueError("Branch reads require complete groups of four layers.")
+_CORE = (
+    "convolution", ("local", 64), "convolution", "global",
+    "convolution", ("local", 128), "convolution", "global",
+)
 
 
-@dataclass(frozen=True)
-class Integrated(Parallel):
-    """Process the joined paths at full width before the next loop pass."""
+def _schedule(loop: Loop) -> tuple[BlockSpec | Loop, ...]:
+    return ("global", "convolution", "global", loop, "convolution", "global", "convolution")
 
-    expansion: BlockSpec
+
+_RELEASE = _schedule(Loop(_CORE, passes=2))
+_READS = _schedule(BlockReads(_CORE, passes=2, read_after=(2, 4, 6, 8)))
 
 
 @dataclass(frozen=True)
 class ModelConfig:
     """Architecture settings needed to construct model weights and run inference."""
 
-    context_length: int = 800
+    context_length: int = 1024
     embedding_dim: int = 512
-    feed_forward_dim: int = 512*2
-    feed_forward_type: Literal["swiglu", "relu"] = "swiglu"
-    swiglu_product_limit: float | None = 2048.0
-    block_schedule: tuple[BlockSpec | Loop, ...] = (
-        "global", "convolution", "global",
-        Loop(
-            blocks=(
-                "convolution", ("local", 64), "convolution", "global",
-                "convolution", ("local", 128), "convolution", "global",
-            ),
-            passes=2,
-        ),
-        "convolution", "global", "convolution",
-    )
+    feed_forward_dim: int = 1024
+    swiglu_product_limit: float = 2048.0
+    block_schedule: tuple[BlockSpec | Loop, ...] = _READS
     conv_kernel_size: int = 7
     num_heads: int = 8
-    attention_head_gating: bool = True
-    token_embedding_dim: int | None = None
+    copy_dim: int | None = None
 
     def __post_init__(self) -> None:
-        """Validate the model's input dimensions."""
         if type(self.context_length) is not int or self.context_length < 1:
             raise ValueError("ModelConfig.context_length must be a positive integer.")
-        width = self.token_embedding_dim
-        if width is not None and (type(width) is not int or width < 1):
-            raise ValueError("ModelConfig.token_embedding_dim must be a positive integer or None.")
+        if self.block_schedule not in (_READS, _RELEASE):
+            raise ValueError("Unsupported Waltzer block schedule.")
+        if self.copy_dim is not None and (self.block_schedule != _READS or self.copy_dim != 64):
+            raise ValueError("Only read-copy uses a 64-channel pointer.")
 
     def to_mapping(self) -> dict[str, Any]:
-        """Keep the checkpoint settings of unprojected models unchanged."""
+        """Keep the original finalist and frozen release checkpoint identities."""
         settings = asdict(self)
-        if self.token_embedding_dim is None:
-            del settings["token_embedding_dim"]
+        settings.update(feed_forward_type="swiglu", attention_head_gating=True)
+        if self.copy_dim is None:
+            del settings["copy_dim"]
+        if self.block_schedule == _READS:
+            settings["block_schedule"][3].update(widths=(self.embedding_dim,) * len(_CORE), across_passes=False)
         return settings
 
     @classmethod
     def from_mapping(cls, settings: Mapping[str, Any]) -> Self:
-        """Decode frozen model settings, restoring loop and local-window specifications."""
-        def block(spec):
-            return tuple(spec) if isinstance(spec, list) else spec
+        """Match complete architectures, allowing JSON lists in place of checkpoint tuples."""
+        def tuples(value):
+            if isinstance(value, (list, tuple)):
+                return tuple(tuples(item) for item in value)
+            if isinstance(value, Mapping):
+                return {key: tuples(item) for key, item in value.items()}
+            return value
 
-        def layer(spec):
-            if not isinstance(spec, Mapping):
-                return block(spec)
-            fields = dict(spec, blocks=tuple(block(item) for item in spec["blocks"]))
-            if "branches" in fields:
-                fields.update(branches=block(fields["branches"]), branch_width=block(fields["branch_width"]),
-                              mix_after=tuple(fields["mix_after"]))
-                if "expansion" in fields:
-                    return Integrated(**dict(fields, expansion=block(fields["expansion"])))
-                return Parallel(**fields)
-            if "bridge_dim" in fields:
-                return Hourglass(**fields)
-            if "read_after" in fields:
-                return BlockReads(**dict(fields, widths=tuple(fields["widths"]),
-                                         read_after=tuple(fields["read_after"])))
-            if "widths" in fields:
-                return Pyramid(**dict(fields, widths=tuple(fields["widths"])))
-            return Loop(**fields)
+        saved = tuples(settings)
+        for schedule in (_READS, _RELEASE):
+            if schedule == _RELEASE and "copy_dim" in saved:
+                continue
+            config = cls(context_length=saved.get("context_length"), block_schedule=schedule,
+                         copy_dim=saved.get("copy_dim"))
+            if config.to_mapping() == saved:
+                return config
+        raise ValueError("Expected read-base, read-copy or frozen Waltzer release settings.")
 
-        schedule = tuple(layer(spec) for spec in settings["block_schedule"])
-        return cls(**dict(settings, block_schedule=schedule))
+
+MODELS = {"read-base": ModelConfig(), "read-copy": ModelConfig(copy_dim=64)}
+
+
+def checkpoint_config(settings: dict) -> ModelConfig:
+    """Extract the architecture from flat checkpoint metadata without guessing missing fields."""
+    unsupported = {"draft_weight", "future_objective", "token_embedding_dim"}
+    if unsupported.intersection(settings) or settings.get("pass_conditioning"):
+        raise ValueError("Unsupported experimental Waltzer checkpoint.")
+    names = MODELS["read-copy"].to_mapping().keys()
+    return ModelConfig.from_mapping({name: settings[name] for name in names if name in settings})

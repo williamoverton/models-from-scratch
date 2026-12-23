@@ -1,4 +1,7 @@
-"""Build a tokenizer-paired assistant research corpus from local v3 interactions."""
+"""Build an assistant research corpus for both finalists from local v3 interactions.
+
+uv run --locked python scripts/waltzer_assistant/prepare.py trained-models/waltzer-rd-20261218/assistant-32k --tokenizer trained-models/tokenizers/waltzer-v1.1-32k.json
+"""
 
 import argparse
 from collections import defaultdict
@@ -13,6 +16,7 @@ from model_tokenizer import Tokenizer
 import pyarrow.parquet as pq
 
 from scenarios import examples, rebind_weather
+from shared.config import MODELS
 from tool_calling.framing import format_record
 from tool_calling.prepare_data import ENCODED_SCHEMA, _EncodedSplit, _sha256, _write_json
 
@@ -101,6 +105,7 @@ def sample(provenance: dict) -> dict[str, list[dict]]:
 
 def write_split(directory: Path, split: str, rows: list[dict], tokenizer: Tokenizer) -> dict:
     """Keep inspectable histories aligned with the assistant-only encoded targets."""
+    limit = min(config.context_length for config in MODELS.values())
     structured = directory / "structured" / f"{split}.jsonl"
     parquet = directory / f"{split}.parquet"
     with structured.open("x", encoding="utf-8") as output, pq.ParquetWriter(parquet, ENCODED_SCHEMA) as writer:
@@ -108,8 +113,8 @@ def write_split(directory: Path, split: str, rows: list[dict], tokenizer: Tokeni
         for number, row in enumerate(rows, 1):
             formatted = format_record(tokenizer, row)
             shifted = len(formatted["tokens"]) - 1
-            if shifted > 800:
-                raise ValueError(f"{split}:{number}: {shifted} inputs exceed 800; refusing to truncate or resample")
+            if shifted > limit:
+                raise ValueError(f"{split}:{number}: {shifted} inputs exceed {limit}; refusing to truncate or resample")
             formatted["schema_id"] = row["execution"]["schema_id"]
             encoded.append(formatted)
             output.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")

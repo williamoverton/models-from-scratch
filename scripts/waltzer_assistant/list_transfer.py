@@ -1,4 +1,8 @@
-"""Can learning lists on other topics teach a frozen 32K base how to extend a category?"""
+"""Can learning lists on other topics teach a frozen 32K base how to extend a category?
+
+snapshot=trained-models/waltzer-rd-20261218/read-base-s42-b3/snapshot-76000.pt
+uv run --locked python scripts/waltzer_assistant/list_transfer.py "$snapshot" related --steps 192
+"""
 
 import argparse
 from collections import defaultdict
@@ -17,8 +21,10 @@ from torch.nn.utils.rnn import pad_sequence
 from adapt import DEVICE, SETTINGS, update
 from bindings import training_copy
 from pretraining.categories import _BANKS, evaluate
+from pretraining.context_quality import context_quality
+from pretraining.pretrain_packs import inspect_bundle
 from pretraining.train_tokenizer import TOKENIZER
-from pretraining.trial import ROOT, _paths, context_quality, inspect_bundle
+from pretraining.trial import ROOT, _paths
 from shared.precision import autocast
 from tool_calling.batching import IGNORE_TARGET
 from tool_calling.prepare_data import _sha256
@@ -100,7 +106,7 @@ def main():
     if args.steps < 1:
         parser.error('Choose a positive number of updates.')
     base = torch.load(args.snapshot, map_location='meta', weights_only=True, mmap=True)
-    step = base['progress']['step']
+    step = base['step'] if base['kind'] == 'best' else base['progress']['step']
     path = args.snapshot.with_name(f'lists-{args.condition}-{step}-{args.steps}.json')
     if path.exists():
         raise FileExistsError(path)

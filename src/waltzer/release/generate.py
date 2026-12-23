@@ -31,7 +31,7 @@ def _sample_tokens(model: LanguageModel, tokenizer: Tokenizer, prefix: list[int]
         rng.seed()
     else:
         rng.manual_seed(seed)
-    decode = GraphDecode(model, ids, vocabulary=tokenizer.vocabulary, fp16=fp16,
+    decode = GraphDecode(model, ids, vocabulary=tokenizer.vocabulary, autocast_dtype=None if fp16 else torch.float16,
                          temperature=temperature, generator=rng)
     for token_id in decode.tokens(budget, {eod}):
         if token_id == eod:

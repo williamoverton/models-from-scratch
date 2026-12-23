@@ -1,4 +1,8 @@
-"""Score story endings, pick-up locations and matched object queries without generating actions."""
+"""Score story endings, pick-up locations and matched object queries without generating actions.
+
+snapshot=trained-models/waltzer-rd-20261218/read-base-s42-b3/snapshot-76000.pt
+uv run --locked python scripts/waltzer_assistant/locations.py "$snapshot"
+"""
 
 import argparse
 from collections import defaultdict
@@ -10,8 +14,10 @@ import re
 from model_tokenizer import Tokenizer
 import torch
 
-from pretraining.train_tokenizer import TOKENIZER, TOKENIZER_64K
-from pretraining.trial import ROOT, build_model, checkpoint_config
+from pretraining.train_tokenizer import TOKENIZER
+from pretraining.trial import ROOT
+from shared.config import checkpoint_config
+from shared.model import LanguageModel
 from shared.precision import autocast
 from tool_calling.prepare_data import _sha256
 
@@ -197,8 +203,7 @@ def main():
     meta = state['metadata']
     base_step = state['step'] if state['kind'] == 'best' else state['progress']['step']
     step, model_hash, checkpoint = base_step, base_hash, args.snapshot
-    path = {32768: TOKENIZER, 65536: TOKENIZER_64K}[meta['vocab_size']]
-    digest = _sha256(path)
+    digest = _sha256(TOKENIZER)
     if digest != meta['tokenizer_sha256']:
         raise ValueError('Wrong tokenizer for this snapshot.')
     if args.adapted:
@@ -212,11 +217,10 @@ def main():
     output = checkpoint.parent / f'locations-{step}.json'
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
-    tokenizer = Tokenizer.load(path)
+    tokenizer = Tokenizer.load(TOKENIZER)
     if tokenizer.vocab_size != meta['vocab_size']:
         raise ValueError('Wrong tokenizer vocabulary size.')
-    model = build_model(meta['vocab_size'], checkpoint_config(meta['settings']),
-                        pass_conditioning=meta.get('pass_conditioning', False)).cuda().eval()
+    model = LanguageModel(meta['vocab_size'], checkpoint_config(meta['settings'])).cuda().eval()
     model.load_state_dict(state['model'], strict=True)
     del state
     report = dict(snapshot=str(args.snapshot), base_sha256=base_hash, base_step=base_step,

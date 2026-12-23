@@ -1,4 +1,8 @@
-"""Compare grouped and shuffled next-token updates on two-person possession stories."""
+"""Compare grouped and shuffled next-token updates on two-person possession stories.
+
+snapshot=trained-models/waltzer-rd-20261218/read-base-s42-b3/snapshot-76000.pt
+uv run --locked python scripts/waltzer_assistant/bindings.py "$snapshot" paired --steps 512
+"""
 
 import argparse
 from hashlib import sha256
@@ -14,8 +18,9 @@ import torch
 from adapt import DEVICE, SETTINGS, update
 from pretraining.coherence import _probes, transfer
 from pretraining.train_tokenizer import TOKENIZER
-from pretraining.trial import build_model, checkpoint_config
-from shared.precision import autocast
+from shared.config import checkpoint_config
+from shared.model import LanguageModel
+from shared.precision import autocast, use_bf16
 from tool_calling.batching import IGNORE_TARGET
 from tool_calling.prepare_data import _sha256
 from tool_calling.settings import ADAMW_OPTIONS
@@ -186,13 +191,12 @@ def training_copy(snapshot, tokenizer_path):
     if any(t.is_floating_point() and t.dtype != torch.float32 for t in base['model'].values()):
         raise ValueError('Expected an FP32 model snapshot.')
     torch.manual_seed(SETTINGS.seed)
-    model = build_model(tokenizer.vocab_size, config,
-                        pass_conditioning=metadata.get('pass_conditioning', False)).to(DEVICE)
+    model = LanguageModel(tokenizer.vocab_size, config).to(DEVICE)
     model.load_state_dict(base['model'], strict=True)
     del base
     optimizer = torch.optim.AdamW(model.parameters(), lr=SETTINGS.learning_rate_for_update(1),
                                   **ADAMW_OPTIONS)
-    return metadata, tokenizer, model, optimizer, torch.amp.GradScaler('cuda')
+    return metadata, tokenizer, model, optimizer, torch.amp.GradScaler('cuda', enabled=not use_bf16())
 
 
 def training_rows(tokenizer, order, steps, varied):

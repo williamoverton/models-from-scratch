@@ -1,4 +1,4 @@
-"""Train matched Waltzer vocabularies from a stratified sample of frozen 8K packs."""
+"""Train the shared 32K Waltzer vocabulary on a stratified sample of frozen 8K packs."""
 
 import argparse
 from collections.abc import Iterator
@@ -16,7 +16,6 @@ from .pretrain_mix import MIX_COUNTS, SOURCES
 
 DATASETS = Path("/mnt/StorageBox/datasets")
 TOKENIZER = Path("trained-models/tokenizers/waltzer-v1.1-32k.json")
-TOKENIZER_64K = TOKENIZER.with_name("waltzer-v1.1-64k.json")
 
 
 def original_pack(source: str) -> Path:
@@ -65,19 +64,17 @@ def training_text(tokenizer: Tokenizer) -> Iterator[str]:
 
 def main() -> None:
     """Fit only on training text, then report compression on unseen excerpts."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--vocab-size", type=int, choices=(32768, 65536), default=32768)
-    size = parser.parse_args().vocab_size
-    path = TOKENIZER_64K if size == 65536 else TOKENIZER
-    if path.exists():
-        raise FileExistsError(path)
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    size = 32768
+    if TOKENIZER.exists():
+        raise FileExistsError(TOKENIZER)
     old = Tokenizer.load(original_pack("wikipedia") / "tokenizer.json")
     new = train_tokenizer(training_text(old), size, tuple(old.control_token_ids), pretokenization=LEADING_SPACE)
     if new.vocab_size != size:
         raise ValueError("Not enough distinct merges for the target vocabulary.")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new.save(path)
-    print(f"{path}: {sha256(path.read_bytes()).hexdigest()}", flush=True)
+    TOKENIZER.parent.mkdir(parents=True, exist_ok=True)
+    new.save(TOKENIZER)
+    print(f"{TOKENIZER}: {sha256(TOKENIZER.read_bytes()).hexdigest()}", flush=True)
     for source in SOURCES:
         before = after = 0
         for text in sample(source, "validation", 16, old):

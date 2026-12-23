@@ -13,10 +13,12 @@ from model_tokenizer import Tokenizer
 import pyarrow.parquet as pq
 import torch
 
-from .draft import build_model
+from shared.config import checkpoint_config
+from shared.model import LanguageModel
+
 from .knowledge import evaluate
 from .train_tokenizer import TOKENIZER
-from .trial import ROOT, checkpoint_config
+from .trial import ROOT
 
 
 _SHA256 = {
@@ -101,11 +103,11 @@ def main() -> None:
     source = ROOT / 'sciq/data' / f'{split}-00000-of-00001.parquet'
     if sha256(source.read_bytes()).hexdigest() != _SHA256[split]:
         raise ValueError(f'Wrong SciQ {split} file.')
-    if sha256(TOKENIZER.read_bytes()).hexdigest() != meta['tokenizer_sha256']:
+    if meta['vocab_size'] != 32768 or sha256(TOKENIZER.read_bytes()).hexdigest() != meta['tokenizer_sha256']:
         raise ValueError('Expected the matched 32K tokenizer.')
     tokenizer = Tokenizer.load(TOKENIZER)
     config = checkpoint_config(meta['settings'])
-    model = build_model(meta['vocab_size'], config, pass_conditioning=meta.get('pass_conditioning', False)).cuda().eval()
+    model = LanguageModel(meta['vocab_size'], config).cuda().eval()
     model.load_state_dict(saved['model'])
 
     # Group similar input lengths to avoid padding short questions to long passages.

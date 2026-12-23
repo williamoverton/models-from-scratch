@@ -16,7 +16,7 @@ import torch
 from shared._checkpoint_io import lock_run
 from shared.model import LanguageModel
 from shared.pacing import pace
-from shared.precision import autocast
+from shared.precision import autocast, use_bf16
 from shared.sampling import SAMPLE_INTERVAL
 
 from .batching import DIRECT_ANSWER_PERCENT, BundleManifest, Record, TokenBatcher, open_bundle, read_bundle_manifest
@@ -186,14 +186,14 @@ def _train_bundle(report: ProgressCallback, stop_event: Event, path: Path, base:
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=settings.learning_rate_for_update(step + 1), **ADAMW_OPTIONS,
     )
-    scaler = torch.amp.GradScaler("cuda")
+    scaler = torch.amp.GradScaler("cuda", enabled=not use_bf16())
     batcher = TokenBatcher(train_records, settings.batch_size, settings.seed, direct_answers=qa_train)
     if state is not None:
         restore_checkpoint(path, state, model, optimizer, scaler, batcher, device)
         del state
-    log.info("%s at step %s: %s, FP16 mixed precision, fused AdamW, %s parameters, context %s, "
+    log.info("%s at step %s: %s, %s mixed precision, fused AdamW, %s parameters, context %s, "
              "%s train / %s validation rows",
-             "Fresh run" if step == 0 else "Resuming", step, device,
+             "Fresh run" if step == 0 else "Resuming", step, device, "FP16" if scaler.is_enabled() else "BF16",
              sum(parameter.numel() for parameter in model.parameters()), config.context_length,
              len(train_records), len(validation_records))
     report(TrainingStarted(step))

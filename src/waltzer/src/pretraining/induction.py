@@ -12,11 +12,11 @@ from model_tokenizer import Tokenizer
 import torch
 from torch.nn import functional as F
 
+from shared.config import checkpoint_config
+from shared.model import LanguageModel
 from shared.precision import autocast
 
-from .draft import build_model
 from .train_tokenizer import TOKENIZER
-from .trial import checkpoint_config
 
 
 _BANKS = (
@@ -129,7 +129,7 @@ def main() -> None:
         raise ValueError('Expected a checkpoint with the matching 32K tokenizer.')
     config = checkpoint_config(meta['settings'])
     examples = list(_cases(Tokenizer.load(TOKENIZER), config.context_length, args.final))
-    model = build_model(meta['vocab_size'], config, pass_conditioning=meta.get('pass_conditioning', False)).cuda().eval()
+    model = LanguageModel(meta['vocab_size'], config).cuda().eval()
     model.load_state_dict(saved['model'])
     for batch in batched(sorted(examples, key=lambda pair: len(pair[0]) + len(pair[1]['target_ids'])), 16):
         _score(model, batch)

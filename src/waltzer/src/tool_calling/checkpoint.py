@@ -7,6 +7,7 @@ import torch
 
 from shared._checkpoint_io import atomic_save
 from shared.config import ModelConfig
+from shared.precision import use_bf16
 
 from .batching import TokenBatcher
 from .settings import ADAMW_OPTIONS, ToolSettings
@@ -21,7 +22,7 @@ def _resume_settings(config: ModelConfig, settings: ToolSettings) -> dict:
     return {
         "model": config.to_mapping(),
         "optimizer": {"name": "AdamW", **ADAMW_OPTIONS},
-        "precision": "cuda-fp16",
+        "precision": "cuda-bf16" if use_bf16() else "cuda-fp16",
         "schedule": "linear-warmup-then-constant",
         "batch_size": settings.batch_size,
         "seed": settings.seed,
@@ -65,7 +66,7 @@ def read_checkpoint(path: Path, config: ModelConfig, settings: ToolSettings,
         state = torch.load(path, map_location="cpu", weights_only=True)
         if (not isinstance(state, dict) or state.get("format") != _FORMAT
                 or type(state.get("version")) is not int or state["version"] != _VERSION):
-            raise ValueError("Unsupported checkpoint format; expected a CUDA FP16/fused AdamW checkpoint.")
+            raise ValueError("Unsupported checkpoint format; expected a CUDA/fused AdamW checkpoint.")
         if state["manifest_sha256"] != manifest_digest:
             raise ValueError("Prepared bundle differs from the one used by this checkpoint.")
         expected = _resume_settings(config, settings)

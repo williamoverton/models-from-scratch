@@ -1,4 +1,9 @@
-"""Compare literal application responses on two assistants trained on the same questions."""
+"""Compare literal responses on two assistants trained on the same questions.
+
+After evaluating basic.py on the same snapshot and step count:
+snapshot=trained-models/waltzer-rd-20261218/read-base-s42-b3/snapshot-76000.pt
+uv run --locked python scripts/waltzer_assistant/instructions.py "$snapshot" --steps 512
+"""
 
 import argparse
 import json

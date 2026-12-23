@@ -7,6 +7,7 @@ import torch
 
 from .config import ModelConfig
 from .decoding import GraphDecode
+from .precision import amp_dtype
 
 SAMPLE_INTERVAL = 500
 _SAMPLE_SEED = 42
@@ -30,7 +31,7 @@ def sample_tokens(model, tokenizer: Tokenizer, prefix: list[int], terminators: s
         generator.seed()
     else:
         generator.manual_seed(_SAMPLE_SEED)
-    decode = GraphDecode(model, ids, vocabulary=tokenizer.vocabulary, fp16=False,
+    decode = GraphDecode(model, ids, vocabulary=tokenizer.vocabulary, autocast_dtype=amp_dtype(),
                          temperature=temperature, generator=generator,
                          forbidden_token=forbidden_token)
     generated = []

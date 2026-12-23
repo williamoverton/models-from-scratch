@@ -128,7 +128,7 @@ def evaluate(model, tokenizer, records, cases, *, generate: bool):
                 batch = records[start:start + 6]
                 inputs, targets = pack_batch(batch, torch.device('cuda'))
                 keep = targets != IGNORE_TARGET
-                # Project only supervised states; full 64K logits over padding would dominate memory.
+                # Project only supervised states; logits over padding would dominate memory.
                 logits = model.scores(inputs, model.hidden(inputs), keep)
                 losses = token_losses(logits.unsqueeze(0), targets[keep].unsqueeze(0), 'none')
                 if not torch.isfinite(losses).all().item():

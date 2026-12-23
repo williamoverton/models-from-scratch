@@ -9,13 +9,13 @@ from pathlib import Path
 from model_tokenizer import Tokenizer
 import torch
 
+from shared.config import checkpoint_config
 from shared.decoding import GraphDecode
-from shared.precision import autocast
+from shared.model import LanguageModel
+from shared.precision import amp_dtype, autocast
 
 from .coherence import _scores
-from .draft import build_model
 from .train_tokenizer import TOKENIZER
-from .trial import checkpoint_config
 
 
 # First two examples go into the prompt. The remaining six are for scoring only:
@@ -53,7 +53,7 @@ def _sample(model, tokenizer, prompt, seed, mask):
     if ids.size(1) + _LIMIT > model.embeddings.context_length:
         raise ValueError('List exceeds the context length.')
     eod = tokenizer.control_token_ids['<END_OF_DOCUMENT>']
-    decoder = GraphDecode(model, ids, vocabulary=tokenizer.vocabulary, fp16=False, temperature=0.9,
+    decoder = GraphDecode(model, ids, vocabulary=tokenizer.vocabulary, autocast_dtype=amp_dtype(), temperature=0.9,
                           generator=torch.Generator(device='cuda').manual_seed(seed), first_token_mask=mask)
     tokens = list(decoder.tokens(_LIMIT, {eod}))
     text = prefix + tokenizer.decode(tokens, skip_control_tokens=True)
@@ -108,8 +108,7 @@ def main():
         raise FileExistsError(output)
     if meta['vocab_size'] != 32768 or sha256(TOKENIZER.read_bytes()).hexdigest() != meta['tokenizer_sha256']:
         raise ValueError('Expected a checkpoint with the matching 32K tokenizer.')
-    model = build_model(meta['vocab_size'], checkpoint_config(meta['settings']),
-                        pass_conditioning=meta.get('pass_conditioning', False)).cuda().eval()
+    model = LanguageModel(meta['vocab_size'], checkpoint_config(meta['settings'])).cuda().eval()
     model.load_state_dict(saved['model'])
     result = evaluate(model, Tokenizer.load(TOKENIZER), args.final)
     result.update(checkpoint=str(args.checkpoint), step=step, split=split, tokenizer_sha256=meta['tokenizer_sha256'])
