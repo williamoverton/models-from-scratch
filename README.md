@@ -14,7 +14,7 @@ The code, notebooks, and design notes are meant to be read and experimented with
 | Project | What it explores |
 | --- | --- |
 | [Doggie Diffusion](src/doggie-diffusion/README.md) | Pixel-space diffusion for 64×64 dog images, with fixed-seed comparisons of denoising steps and EMA weights. |
-| [Waltzer](src/waltzer/README.md) | A small looped language model trained from scratch, with synthetic tool-call fine-tuning. |
+| [Waltzer](src/waltzer/README.md) | Two looped language models with and without a copy head. Train locally or [on an interruptible GPU](src/waltzer/README.md#train-on-an-interruptible-gpu), then try tool-call fine-tuning. |
 
 ## Running the experiments
 
@@ -28,7 +28,7 @@ uv run doggie-diffusion
 
 ## Shared tools and notes
 
-- [Training dashboard](libs/model-training/README.md): terminal training controls, loss, and previews of generated images or text.
+- [Training dashboard](libs/model-training/README.md): training controls, live and saved metrics, and previews of generated images or text.
 - [Tokenizer](libs/model-tokenizer/README.md): train a vocabulary and inspect how text maps to token IDs.
 - [Console experiments](scripts/): smaller scripts for isolating pieces of a training run.
 - [Waltzer experiment log](EXPERIMENTS_LOG.md): architecture trials, matched evaluations, and what we learned on one GPU.

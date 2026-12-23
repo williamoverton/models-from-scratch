@@ -9,11 +9,13 @@ description = "A small language model trained on synthetic tool calls"
 requires-python = ">=3.12"
 dependencies = [
     "torch==2.15.0", "model-training", "model-tokenizer", "pyarrow", "numpy", "safetensors", "tzdata",
+    "botocore>=1.38",
     "flash-attn; sys_platform == 'linux' and platform_machine == 'x86_64' and python_version == '3.14'",
 ]
 
 [project.scripts]
 waltzer = "tool_calling.__main__:main"
+waltzer-remote = "pretraining.remote.cli:main"
 
 [tool.uv.sources]
 model-training = { workspace = true }

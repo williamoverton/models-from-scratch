@@ -5,7 +5,18 @@
 Waltzer is a small looped language model. Pretrain it on ordinary text, then
 fine-tune the base model on synthetic tool calls to propose a call and write
 an answer from its simulated result. Neither the dashboard nor the model executes
-a generated call. The workspace CLI is `waltzer`.
+a generated call. Use `waltzer` locally or [train on an interruptible GPU](#train-on-an-interruptible-gpu)
+with `waltzer-remote`. Run commands from the workspace root.
+
+| Candidate | Parameters | How it predicts the next token |
+| --- | ---: | --- |
+| `read-base` | 53,678,525 | Scores the 32K vocabulary with the input embedding table. |
+| `read-copy` | 53,744,638 | Adds a learned choice to copy a token from the preceding text. |
+
+Both use [two passes through the same eight blocks](#block-schedule) and
+1,024-token contexts. The [experiment log](../../EXPERIMENTS_LOG.md) records
+the comparisons and retired variants. The frozen 800-token release below
+predates these two candidates. Its exports are not interchangeable with them.
 
 ## Install the Turing attention extension
 
@@ -171,18 +182,6 @@ preserves document boundaries. Each `-32k-ctx1024` directory appears only
 after all its shards are written. Rerun to skip completed packs. The original
 `-8k-ctx1024` packs are unchanged.
 
-For the 64K vocabulary experiment, use the same excerpts and original
-streams, with separate outputs. This uses every unsigned 16-bit ID:
-the end-of-document marker is 65,535. Neither the tokenizer nor the
-resulting packs can be substituted into an existing 32K checkpoint.
-
-```sh
-uv run --locked python -m pretraining.train_tokenizer --vocab-size 65536
-uv run --locked python -m pretraining.repack \
-  --tokenizer trained-models/tokenizers/waltzer-v1.1-64k.json \
-  --output-root trained-models/pretrain-packs
-```
-
 Alternatively, to rebuild only Wikipedia/Q&A from raw files into a new directory:
 
 ```sh
@@ -205,11 +204,10 @@ Run from the workspace root. `PretrainConfig` in
 `primeintellect_math_dir`, and `swallow_math_dir`),
 the run directory, and launch behavior.
 `pretrain` takes no training arguments.
-Waltzer v1.1 uses three 800-token sequences per update. It starts from
-scratch in `trained-models/tool-calling/runs/waltzer-v1.1-54m` and resumes
-there. Do not initialize from the old 46M checkpoints: their token IDs and
-output weights are incompatible. Keep the batch size fixed within a run
-because it determines which training rows come next.
+Set `PretrainConfig.model_name` to `read-base` (default) or `read-copy`.
+Each starts from scratch in `trained-models/waltzer/runs/<model_name>` and
+resumes there. The local preset uses two 1,024-token sequences per update.
+Keep the batch size fixed: it determines which rows come next.
 
 Pretraining enables expandable CUDA memory segments by default. Set
 `PYTORCH_ALLOC_CONF` or `PYTORCH_CUDA_ALLOC_CONF` to override the allocator.
@@ -221,8 +219,7 @@ remain outside the CUDA Graph.
 `PretrainSettings.model` selects the architecture for pretraining. Its
 `ModelConfig.context_length` sets the model's input limit. The default bundle
 stores 1,024 targets per row (1,025 IDs for shifted inputs and targets).
-The current model uses the first 800 targets and skips the remaining 224.
-A future 1,024-token model can use the whole row without repacking. Smaller
+Both candidates use all 1,024 positions without repacking. Smaller
 contexts use complete, non-overlapping windows, such as two at 512 or four at 256.
 To train with a context longer than the stored windows, select or prepare a
 wider bundle.
@@ -241,8 +238,8 @@ the bundle or reset the checkpoint. A marker split across windows is not
 removed; legitimate text like `[72]` is indistinguishable from a citation.
 Q&A and held-out validation windows are unchanged. Shortened windows keep
 their original tensor shape, but padding is excluded from the loss. The
-learning-rate schedule and token counters still use the original window
-size, preserving the schedule position when resuming.
+learning-rate schedule uses the original window size. The token counter
+and training throughput count only targets that actually contribute to loss.
 
 Startup checks the manifest, tokenizer hash, and shard paths and sizes. It
 does not scan shard contents by default. Set `PretrainConfig.verify_shards`
@@ -252,13 +249,113 @@ same-size shard changes aren't detected at startup.
 ### Track training progress
 
 Open **Training Progress** to see total tokens and training tokens/s over
-active time. The tab appears after the first token report. Counts include
-2,400 nominal targets per completed update, not unique tokens. The clock
+active time. The tab appears after the first token report. **Rates** plots
+learning rate and tokens/s by update. Press **R** to narrow the range.
+Counts include repeated exposures, not just unique tokens. The clock
 updates with each report and excludes time stopped. Older reports without
 timestamps use estimated durations.
 
 The 100M, 500M, 1B and 5B estimates use recent progress including validation
 and checkpoint time. They are not stop conditions.
+
+### Train on an interruptible GPU
+
+Run the controller on a Linux workstation with the workspace synced, an
+active systemd user manager, OpenSSH and the authenticated `vastai` CLI.
+Register your normal SSH public key on Vast. Keep the workstation awake
+and online: it owns billing, checkpoints and recovery. Closing a monitor
+is safe. Closing the controller terminates the run.
+
+The default data is the private, content-addressed 32K/1024 pack in
+`waltzer-pretraining` (114.66 GB). A new controller needs a Cloudflare
+[Object Read & Write key](https://developers.cloudflare.com/r2/api/tokens/)
+restricted to that bucket. With the single-account `cf` CLI logged in, run
+`uv run --locked waltzer-remote configure` once and enter the two S3 fields
+at the hidden prompts. The key stays in `$XDG_CONFIG_HOME/waltzer/r2.json`
+(default `~/.config/waltzer/r2.json`, mode 0600). Neither account key, the
+Git checkout nor a private SSH key goes to the GPU. The host **can** read
+the staged corpus and model. Use only data allowed on a third-party host.
+
+Search first. This command cannot rent. The bid is the GPU price you're
+prepared to pay per hour; the separate hourly cap includes disk. Check both
+transfer charges in USD per GB. Prices below illustrate the syntax, not a
+current quote.
+
+```sh
+uv run --locked waltzer-remote offers --gpu 'RTX 5090' --bid 0.40 --max-hourly 0.50
+```
+
+**Paid operation:** `run --yes` creates a verified UK/EU interruptible
+instance, never an on-demand one. Use a distinct name per run. Review
+the lease and transfer caps before starting. This example allows at most
+one replacement within the **same** three-hour lease:
+
+```sh
+uv run --locked waltzer-remote run base-01 --model read-base \
+  --gpu 'RTX 5090' --bid 0.40 --max-hourly 0.50 \
+  --minutes 180 --budget 4 --replacements 1 --yes
+```
+
+The controller reserves the full hourly cap plus setup, data and checkpoint
+transfers at the specified limits (`--max-download 0.002`, `--max-upload 0.01`
+by default). `--budget` is a conservative planning limit in USD, **not a
+provider billing guarantee**. It doesn't meter unrelated traffic, R2 storage
+or fees while the workstation cannot reach Vast. Use Vast's billing controls
+too. Each new rental downloads the pack again. The default disk is 180 GB.
+Startup validates object sizes, sends an allowlisted archive with locked wheel
+hashes, then streams and verifies each file against SHA-256 on the host.
+The shuffled sampler can request any shard on the first update. At a sustained
+1 Gbit/s the pack alone takes at least 15 minutes, or 51 minutes at 300 Mbit/s.
+Allow extra time for the CUDA installation and the final save. A replacement
+uses the remaining time on the original lease, not a new clock.
+
+The remote recipe uses four rows per update, fused AdamW and BF16 on a
+single modern GPU. It warms up to `6e-4` over 4M positions and holds there.
+This is an early-learning candidate, not a proven long-run optimum. It
+reports every 100 updates, validates 60 rows per source after update 1
+and every 5,000, and skips text previews. Training has no implicit update
+limit. For a bounded experiment only, add `--until-step` with a positive
+multiple of 100 or 1. The lease clock includes setup and starts a cooperative
+save two minutes before its deadline.
+
+From a second terminal:
+
+```sh
+uv run --locked waltzer-remote watch base-01
+uv run --locked waltzer-remote stop base-01
+```
+
+`watch` reads the controller's live SQLite history and log under
+`trained-models/waltzer/remote/base-01/`. **Q** detaches only. `stop` or
+Ctrl+C in the controller requests a final checkpoint. Wait for confirmation
+that the instance was destroyed. A separate user service watches the
+controller PID and deadline. After a crash, if a lease receipt remains,
+use `uv run --locked waltzer-remote cleanup base-01 --yes` on the original
+workstation. It checks the exact rental label and refuses an active local run.
+If the workstation goes offline, verify the contract in Vast directly.
+
+Local GPU saves run every 2,500 updates and on improvements. R2 publishes
+after update 1, every 12,500 updates (about 51M positions) and on graceful stop.
+Only a complete latest checkpoint, any changed best weights and a matching
+SQLite snapshot move `runs/base-01/current.json`. An abrupt loss rolls back
+to that committed step, including charts, optimizer, RNGs and data cursors.
+`--replacements` defaults to zero. Replacements require another eligible
+machine, enough reserved funds and confirmed removal of the previous one.
+Training or storage errors do not authorize another rental.
+
+To continue later, repeat the original `run` command with `--resume` and
+a **new** lease allowance. The model, pack, source mix and training settings
+must match. The controller claims the run name before bidding, so if no offer
+was available after that point, use `--resume` even at update zero.
+To restore files without renting, use:
+
+```sh
+uv run --locked waltzer-remote fetch base-01 --history-only
+uv run --locked waltzer-remote fetch base-01
+```
+
+The second command also downloads the hashed latest and best checkpoints
+and prints their local paths. It never loads remote model files into Python.
 
 ### Compare architectures
 
@@ -268,72 +365,19 @@ the regular trainer first. Only research trials require an explicit stopping
 point. Pick a multiple of 500; use a larger target to resume the same trial.
 
 ```sh
-PYTORCH_ALLOC_CONF=expandable_segments:True uv run --locked python -m pretraining.trial train three --until-step 12000
-uv run --locked python -m pretraining.trial score trained-models/waltzer-rd-20261218/three-s42-b3/pretrain-latest.pt
+PYTORCH_ALLOC_CONF=expandable_segments:True uv run --locked python -m pretraining.trial train read-copy --until-step 12000
+snapshot=trained-models/waltzer-rd-20261218/read-copy-s42-b2-ctx1024/pretrain-latest.pt
+uv run --locked python -m pretraining.trial score "$snapshot"
+uv run --locked python -m pretraining.byte_quality "$snapshot"
 ```
 
-`control`, `three`, `wide`, `hourglass`, `wide-edges`, `memory`, `mtp`,
-`pyramid-16`, `pyramid-64`, `deep-64`, `more-conv`, `less-conv` and `no-conv` start from scratch in
-separate directories. `--seed 73` selects a second run. `--batch 2` reduces
-memory and changes the data cursor. Compare like batches. `score` writes
-per-example measurements and text beside the checkpoint; reserve `--final`
-for confirmation on unused prompts and passages.
-
-For equal-time studies, estimate updates from each model's measured
-seconds per step. For example, `train read-base --schedule-steps 320000
---until-step 40000` warms up for 6,400 updates and reaches the learning-rate
-floor at 320,000. It pauses at 40,000 for evaluation. Use the same
-`--schedule-steps` on every resume; it selects a separate
-`read-base-decay320000-s42-b3` directory. Both counts must be positive
-multiples of 500. Only `--until-step` stops a trial.
-
-`hierarchy` samples contextual states at positions 0, 4, 8, … and runs a
-two-pass core at 0, 16, 32, … . Each finer position gets the latest available
-coarse state plus its own skip path. The three `hierarchy-bow`,
-`hierarchy-semantic` and `hierarchy-contrastive` trials add training-only
-predictions of the next 16 and 64 tokens at the respective scales. They use
-the same 32K packs. Targets stop before the document delimiter. Reported
-loss stays next-token-only. Periodic scoring also measures the change in
-suffix loss when each coarse message is zeroed independently.
-
-`hierarchy-phrase-read` keeps contrastive supervision but moves four of the
-six repeated blocks from the 50-position concept stream to the 200-position
-phrase stream after adding the concept message. The phrase loop reweights
-residuals after its second and fourth blocks.
-
-`hierarchy-routed` uses the same blocks and 32K tokenizer, but learns
-phrase and concept boundaries from the cosine distance between successive
-projected states. Like [H-Net](https://arxiv.org/abs/2507.07955), it
-selects contextual states and smooths each returned message according to
-boundary confidence. A training penalty targets one boundary per four inputs
-at each level. A one-position cooldown limits each level to half its input
-length. CUDA graphs process padded buffers, so fewer boundaries do not
-automatically mean fewer operations. Future targets follow the original
-token positions of the learned boundaries.
-
-`hierarchy-refine` keeps the learned boundaries and phrase residual reads.
-It runs three passes each at concept and phrase rates, then runs the
-three output blocks twice at token rate with shared weights. Compare
-against `hierarchy-routed` for the combined effect of extra passes.
-
-`read-copy` and `hierarchy-copy` add a 64-wide causal pointer to `read-base`
-and `hierarchy-phrase-read`. A learned gate mixes the vocabulary prediction
-with probabilities assigned to input positions. Repeated occurrences of a
-token contribute to the same output ID. A learned sink can return mass to
-the vocabulary instead. Use `model.scores(inputs, hidden, selection)` for
-partial scoring: `model.logits(hidden)` alone omits the pointer.
-
-`factor-32k` and `factor-64k` keep the `read-conv` core at width 512
-and use one 256-wide token table for input and output. Separate linear
-layers expand the inputs and narrow the output states. `factor-64k`
-requires the isolated packs above. For these three profiles compare bits
-per UTF-8 byte on the same 512 periodic passages, not loss per token.
-The command writes `bytes-STEP.json` beside a latest-format checkpoint.
-Keep the 32K reference packs available for this comparison.
-
-```sh
-uv run --locked python -m pretraining.byte_quality trained-models/waltzer-rd-20261218/factor-64k-s42-b3/pretrain-latest.pt
-```
+`read-base` and `read-copy` use independent directories. `--schedule-steps`
+sets a separate 2% warmup and cosine schedule, not a stopping point. Use
+the same schedule, batch and seed on resume. `score` records per-example
+measurements, generations and the change in suffix loss when all depth
+preferences are set to zero. The later examples also use preserved
+800-token research snapshots. Reserve `--final` for an unused split
+after choosing the candidates.
 
 For an independent check of concept knowledge and box tracking, download
 only the public COMPS and regular entity-tracking records from the
@@ -349,7 +393,7 @@ hf download BabyLM-community/BabyLM-2026-Strict-Evals --repo-type dataset \
   --local-dir trained-models/waltzer-rd-20261218/babylm \
   --include 'evaluation_data/full_eval/comps/*.jsonl' \
   --include 'evaluation_data/full_eval/entity_tracking/regular.jsonl'
-uv run --locked python -m pretraining.knowledge trained-models/waltzer-rd-20261218/three-s42-b3/pretrain-latest.pt
+uv run --locked python -m pretraining.knowledge "$snapshot"
 ```
 
 #### Can Waltzer use a science passage to answer the right question?
@@ -449,7 +493,7 @@ lab=trained-models/waltzer-rd-20261218
 mkdir -p "$lab/lambada"
 curl -fL 'https://zenodo.org/records/2630551/files/lambada-dataset.tar.gz?download=1' |
   tar -xz -C "$lab/lambada" lambada_development_plain_text.txt lambada_test_plain_text.txt
-uv run --locked python -m pretraining.narrative "$lab/read-conv-s42-b3/snapshot-76000.pt"
+uv run --locked python -m pretraining.narrative "$lab/read-base-s42-b3/snapshot-76000.pt"
 ```
 
 The three score columns use the full story, just the last 12 whitespace
@@ -472,7 +516,7 @@ root, download the pinned ZIP once, then score each chosen frozen 32K checkpoint
 ```sh
 lab=trained-models/waltzer-rd-20261218
 curl -fL https://raw.githubusercontent.com/alexwarstadt/blimp/3e56b06fcabca9b30822fc66435fca6b1aa40bb1/BLiMP.zip -o "$lab/BLiMP.zip"
-uv run --locked python -m pretraining.grammar "$lab/read-conv-s42-b3/snapshot-76000.pt"
+uv run --locked python -m pretraining.grammar "$lab/read-base-s42-b3/snapshot-76000.pt"
 ```
 
 The scorer verifies the archive and tokenizer. One `<END_OF_DOCUMENT>` token
@@ -481,92 +525,6 @@ summed negative log likelihood. The grammatical sentence must have a lower
 total loss to win; ties fail. `grammar-final-STEP.npz` beside the checkpoint
 stores `nll` and `lengths` in good, bad column order, with `paradigm`, original
 `row` (pair ID) and `phenomenon`. The scorer refuses to overwrite a result.
-
-#### Other loop experiments
-
-`memory` maintains eight 64-channel traces per pass. Each token chooses what
-to write, how long to retain it, and how to mix the traces back into the
-residual stream. `read-conv-memory` inserts the same slots immediately
-after the fourth block's depth read in `read-conv`, leaving both passes
-and all four read locations relative to the original eight blocks intact.
-`mtp` learns a second-token prediction at every eighth
-position. Its training and validation charts still show plain next-token loss.
-Teacher-forced draft agreement in the score file is not decoding throughput.
-`hourglass` keeps every token, bypassing 64 channels at each narrowing
-step (512 → 448 → 384) and restoring them in reverse order around two
-passes through twelve 384-wide blocks.
-`wide-edges` instead puts the budget into the tied vocabulary matrix
-and outer blocks (640 → 512 → 384), keeping eight shared blocks.
-Both `pyramid` trials instead compress and expand **within each pass**.
-Their eleven blocks narrow from 640 through 320, 128 and 64 to a floor
-of 16 or 64 and then reverse the process. `centre_bypass_delta` is the change
-in suffix loss when the centre block's output is replaced by its input on
-both passes. Positive means the trained model did better with the centre intact.
-`deep-64` extends `pyramid-64` from five to thirteen 64-wide blocks per
-pass. Only the central global block is bypassed for the diagnostic, not
-the whole narrow stack.
-`no-conv` replaces all short convolutions with 64- or 128-position local
-attention. Global layers and cross-loop history are unchanged.
-
-`read-three` runs the same core and depth reads as `read-base` for three
-passes. With batch size three it accumulates gradients over two rows then
-one, preserving the number of supervised targets per update.
-
-`read-base`, `read-16` and `read-deep` let each token revisit groups of
-earlier updates on the channels that survive the narrowest block. They
-match the original, Pyramid-16 and Deep-64 trunks, respectively.
-`read-carry` additionally lets Deep-64 read the first pass's groups in
-pass two. These are centred corrections to ordinary residuals, not a
-replacement for the learned gates. `uniform_read_delta` measures the
-increase in suffix loss with all depth preferences zeroed.
-
-`read-relu` replaces `read-conv`'s three 1,024-channel SwiGLU projections
-with two 1,536-channel ReLU projections. The matrix parameter count stays
-fixed. Residual gates, depth reads and both loop passes stay in place.
-
-`read-local` keeps the 128-token local attention at block six but uses
-a convolution at block two. Compare it with `read-base` (64- and
-128-token local layers) and `read-conv` (neither). All three still mix
-128-token current-pass attention with global first-pass history on pass two.
-
-`read-base-carry` lets the second pass read the first pass's completed
-updates on the 512-wide model. `read-conv` and `read-wide` add four
-within-pass reads to `more-conv` and `wide` respectively.
-`read-wide-pairs` instead reads after blocks two and four of each pass.
-It keeps Wide's 640 channels, ten heads, 1,280-wide feed-forward layers
-and four shared blocks. Compare it with `wide` and `read-wide` to isolate
-how often to mix earlier layers, and with `read-base` for the same
-one-read-per-pair rule at different widths and depths.
-
-`middle-depth` and `middle-mlp` run six 576-wide layers twice, alternating
-two convolutions with global attention. The former spends its parameter
-budget on three outer layers per side and a 960-wide feed-forward layer.
-The latter uses two per side and a 1,280-wide feed-forward layer.
-
-`branch-8` runs eight independent 64-channel paths for 16 layers with
-a residual exchange at layer 8. Compare `branch-independent` (no exchange),
-`branch-frequent` (every four layers), `branch-read` (midpoint exchange plus
-a selective read of all branches every four layers at exit), and `branch-4`
-(four 128-channel paths, eight layers, one midpoint exchange). Every pass
-projects from 640 channels and expands all branch results back to 640.
-`branch-integrated` and `branch-4-integrated` move the first 640-wide
-output block inside the loop. It now receives all branch outputs on
-**each** pass before the model decides what to send into the next one.
-
-`branch-12` and `branch-mixed` both run 16 layers with a layer-8 exchange
-across 768 channels. The first has twelve 64-wide branches, the second
-combines two 128s, four 64s and eight 32s. `branch-mixed-read` also reads
-32-channel tiles from all groups at the exit. These trials split a
-three-row training batch into individual rows, summing gradients for
-one update. `branch-integrated` uses two rows then one to leave room for
-preview generation. Only the non-branch trials support signed pass conditioning.
-
-Append `-timed` to a non-branch trial name (for example `control-timed`) to scale
-the normalized input channels using the current loop pass. The first
-pass receives −1 and the last +1. Ordinary periodic scores also measure
-the loss change with this signal reversed or disabled. Timed runs have
-separate checkpoints and never change an existing run in place.
-These research checkpoints are not browser releases.
 
 ### Weight size versus quality
 
@@ -784,7 +742,7 @@ patterns make these diagnostics, not independent benchmark questions.
 
 ### Does a short change in the pretraining mix help?
 
-Branch twice from the same frozen hierarchical checkpoint. Keep the ordinary
+Branch twice from the same frozen finalist checkpoint. Keep the ordinary
 schedule for `control`. For `problems`, replace 10 percentage points of
 general web text with Q&A and 10 points of video transcripts with equal
 shares of the two math sources. Wikipedia stays at 15%. The other 80% of
@@ -792,7 +750,7 @@ updates use the exact same windows at the same steps.
 
 ```sh
 lab=trained-models/waltzer-rd-20261218
-snapshot="$lab/hierarchy-phrase-read-s42-b3/snapshot-42000.pt"
+snapshot="$lab/read-base-s42-b3/snapshot-42000.pt"
 for arm in control problems; do
   out="$lab/mix-$arm-s42-b3"
   uv run --locked python scripts/waltzer_assistant/mix.py "$snapshot" "$arm" "$out" --steps 4000
@@ -948,7 +906,7 @@ and averages the eight sources equally for diagnostics. The training log and
 `pretrain-metrics.sqlite3` contain the same `loop 1 …` measurements. For example:
 
 ```sh
-sqlite3 trained-models/tool-calling/runs/waltzer-v1.1-54m/pretrain-metrics.sqlite3 \
+sqlite3 trained-models/waltzer/runs/read-base/pretrain-metrics.sqlite3 \
   "SELECT name, round(value, 4) FROM metrics WHERE name GLOB 'loop *'
    AND step = (SELECT max(step) FROM metrics WHERE name GLOB 'loop *') ORDER BY name;"
 ```
@@ -982,7 +940,7 @@ batches or slowing previews.
 ### Run without the dashboard
 
 Set `PretrainConfig.headless` to `True` to start pretraining immediately
-without a TTY. The `train` command still uses `--headless`.
+without a TTY. `ToolConfig.headless` does the same for `train`.
 
 Metrics, text previews, and errors stream to stderr and are written to the
 [training log](#training-logs). Send `SIGTERM` to the training PID printed at
@@ -1004,7 +962,7 @@ warms up over 4M target tokens to `3e-4`, then decays to `3e-5` at
 `PretrainSettings.pretrain_decay_end_tokens` (200M by default) and stays there. Only
 completed updates advance the schedule. Progress reports appear every 100
 updates and checkpoints every 200. Validation runs after the first update
-and every 500 updates, using 20 batches per source (60 windows). A new best
+and every 500 updates, using 30 batches per source (60 windows). A new best
 validation score also saves a checkpoint. Stopping saves the latest completed update.
 
 Each training loss point averages the successful updates since the previous
@@ -1014,17 +972,16 @@ reports any partial interval. Skipped FP16 retries do not count.
 `pretrain-latest.pt` stores resumable state; `pretrain-best.pt` stores weights
 at the best weighted validation loss. To resume pretraining, use the same
 bundle manifests, source mix, run directory, model context, batch size, seed,
-and learning-rate schedule. The block
-schedule may change if the parameter names and shapes still match. Resume keeps
-AdamW moments, scaler, data cursor, and schedule position. A change to the
-block schedule or validation samples can make the saved best loss incomparable.
-Full resume supports the current source mix only.
+and learning-rate schedule. Resume checks the model schedule, not just
+tensor shapes. It restores AdamW moments, scaler where applicable, RNGs,
+data cursor and scored-target counter. Checkpoints without that counter
+are for evaluation or weight initialization, not full resume.
 
 To reuse weights without continuing old run state, set `PretrainConfig.init_from`
-to the path of a latest or best pretraining checkpoint and set `run_dir`
-to a separate run directory.
+to the path of a latest or best pretraining checkpoint. The selected
+candidate's run directory must not contain checkpoints.
 
-This requires the same tokenizer and matching parameter names and shapes.
+This requires the same tokenizer and model settings, including context.
 Step, data cursor, validation history, optimizer state, and scaler start fresh.
 Once the new run has a checkpoint, set `PretrainConfig.init_from` back to `None` to resume it.
 
@@ -1242,7 +1199,16 @@ architecture from the selected base release. The default block order is:
 The model uses a 512-dimensional hidden state, eight attention heads of 64
 dimensions each, and a 1,024-dimensional SwiGLU intermediate layer.
 The 32,768 × 512 token embedding also scores next-token candidates. Each
-token has its own output bias. The model has 53,676,477 trainable parameters.
+token has its own output bias. Both candidates reweight completed pairs of
+core blocks after blocks 2, 4, 6 and 8 of each pass. Each token reads the
+pass input and that token's earlier updates. Uniform weights leave the
+ordinary residual unchanged. The history starts fresh each pass.
+
+`read-copy` adds a 64-dimensional causal pointer. A learned gate allocates
+probability to preceding positions including the current input. Repeated
+occurrences of the same token add together. A learned sink returns unused
+mass to the vocabulary. Use `model.scores(inputs, hidden, selection)` for
+partial scoring: `model.logits(hidden)` alone omits this distribution.
 
 Every attention layer normalizes queries and keys with separate RMSNorm
 scales shared across heads, then rotates adjacent channel pairs with RoPE
@@ -1263,28 +1229,15 @@ A separate sigmoid gate scales each normalized update before the residual additi
 The core shares the mixers and feed-forward layers but learns different gates
 for each pass. The 14 distinct blocks run 22 times per forward pass in total.
 
-Use `("local", 64)` for a 64-token causal window (including the current token),
-`"global"` for full causal attention, or `"convolution"` for causal convolution.
-Use `"l2-norm"` anywhere in the outer stack or inside a `Loop` to normalize
-each token's hidden vector to unit L2 norm. It follows the residual stream
-dtype and has no learned parameters or feed-forward network. Loops do not nest.
+`Local-64` includes the current token and up to 63 earlier positions.
+On the RTX 2080, local attention uses the pinned Turing fork in FP16.
+On Ampere and newer GPUs, pretraining uses PyTorch's native windowed
+attention and BF16. Global attention uses causal PyTorch SDPA. One matrix
+multiply projects queries, keys and values for all heads. Parameters and
+optimizer state retain the original per-head order.
 
-`ModelConfig.swiglu_product_limit` clamps the signed SwiGLU product before its
-down-projection in every block, including every shared-core pass. The default
-is `2048.0`; `None` disables it. The clamp leaves in-range products unchanged
-and cannot repair NaNs produced earlier. Under training autocast, the SwiGLU
-down-projection and its residual addition run in FP32 to give large
-activations more headroom. The gate and value projections use FP16.
-
-Short convolution uses FP16 autocast for its input projection, then FP32 for
-both gate products, the depthwise convolution, and the output projection.
-
-Local attention uses the Turing fork's native FP16 sliding-window kernels.
-Global attention uses causal PyTorch SDPA. A single matrix multiply projects
-queries, keys and values for all heads. Training stacks the per-head weights
-rather than copying activations for each head, so checkpoint names and AdamW
-state stay the same. Both attention mixers keep their output projection in FP32
-under autocast. Floating-point rounding can differ from separate projections.
-
-Pretraining can resume parameter-compatible schedule changes or initialize a
-separate run as described above. Existing prepared pretraining data can be reused.
+Both paths keep FP32 parameters, residuals, convolution gate products,
+depthwise convolution and convolution output. The SwiGLU product is clamped
+to ±2,048. On Turing the attention output and SwiGLU down projections also
+run in FP32 for headroom, with gradient scaling. Native BF16 runs both
+projections in BF16 without scaling.
