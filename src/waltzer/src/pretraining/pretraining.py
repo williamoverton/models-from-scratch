@@ -54,8 +54,8 @@ class TrainingStream(Protocol):
         """Wait for a verified initial sample from every source, or Stop."""
         ...
 
-    def sample(self, source: str, count: int) -> np.ndarray:
-        """Draw from the windows currently available for this source."""
+    def sample(self, source: str, count: int) -> np.ndarray | None:
+        """Draw verified windows, or return None to stop at the last completed update."""
         ...
 
 
@@ -307,6 +307,8 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
             rows = samplers[source].take(batch_index * config.batch_size, config.batch_size)
         else:
             rows = stream.sample(source, config.batch_size)
+            if rows is None:
+                break
         batch = splits.train[source].batch(rows, batch_device)
         learning_rate = _learning_rate(config, (progress.step + 1) * tokens_per_step)
         for group in optimizer.param_groups:

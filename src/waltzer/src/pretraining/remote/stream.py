@@ -13,7 +13,7 @@ import numpy as np
 from ..pretrain_mix import MIX_COUNTS
 from ..pretrain_packs import PackedSplit
 from .protocol import send
-from .transfer import download
+from .transfer import InterruptedDownload, download
 
 
 def journal_path(manifest: str) -> Path:
@@ -34,6 +34,7 @@ class RemoteRows:
         self.rng = np.random.default_rng()
         self.ready: SimpleQueue[Future] = SimpleQueue()
         self.done = 0
+        self.failure: InterruptedDownload | None = None
 
     def _fetch(self, source: str, index: int) -> tuple[str, int]:
         """Expose a shard only after download has verified its size and SHA-256."""
@@ -97,10 +98,16 @@ class RemoteRows:
             self.pool.submit(self._fetch, source, index).add_done_callback(self.ready.put)
         return not self.stop.is_set()
 
-    def sample(self, source: str, count: int) -> np.ndarray:
-        """Draw uniformly across available windows, not equally across differently sized files."""
+    def sample(self, source: str, count: int) -> np.ndarray | None:
+        """Draw from verified windows or stop for a checkpoint after exhausted GET retries."""
         while self.done < len(self.files) and not self.ready.empty():
-            self._accept(self.ready.get_nowait())
+            try:
+                self._accept(self.ready.get_nowait())
+            except InterruptedDownload as error:
+                logging.error("%s; saving the last completed update", error)
+                self.failure = error
+                self.stop.set()
+                return None
         return self.rng.integers(len(self.train[source]), size=count)
 
 

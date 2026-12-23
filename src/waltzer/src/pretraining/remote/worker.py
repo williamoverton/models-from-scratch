@@ -169,6 +169,8 @@ def _train(channel: Channel, stream: RemoteRows, uploads: CheckpointUploads) -> 
     if saved != uploads.committed:
         uploads.submit(saved)
         uploads.wait()
+    if stream.failure is not None:
+        raise stream.failure
     send(sys.stdout, "stopped", step=uploads.committed)
 
 
