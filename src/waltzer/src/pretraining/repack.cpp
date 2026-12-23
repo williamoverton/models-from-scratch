@@ -1,6 +1,7 @@
 // Offline conversion of frozen 8K streams. Python supplies Unicode classes and BPE ranks.
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <queue>
 #include <string>
@@ -80,6 +81,26 @@ void append(std::string_view text, Tokens& out) {
     out.insert(out.end(), entry.ids.begin(), entry.ids.end());
 }
 
+// Compact original bytes in place. Never rescan text joined by a deletion.
+void strip_citations(std::string& text) {
+    size_t kept = 0, written = 0;
+    for (size_t open = text.find('['); open != std::string::npos; open = text.find('[', open + 1)) {
+        size_t end = open + 1;
+        while (end < text.size() && end <= open + 4 && text[end] >= '0' && text[end] <= '9')
+            ++end;
+        if (end == open + 1 || end == text.size() || text[end] != ']') continue;
+        if (written != kept)
+            std::memmove(text.data() + written, text.data() + kept, open - kept);
+        written += open - kept;
+        kept = end + 1;
+        open = end;
+    }
+    if (kept) {
+        std::memmove(text.data() + written, text.data() + kept, text.size() - kept);
+        text.resize(written + text.size() - kept);
+    }
+}
+
 // Match LEADING_SPACE exactly. A split can end with an incomplete UTF-8 character;
 // retain its bytes rather than inserting replacement characters.
 void document(std::string_view text, Tokens& out) {
@@ -138,22 +159,26 @@ extern "C" void configure(const char* bytes, const uint32_t* offsets, size_t cou
     new_eod = to;
 }
 
-extern "C" int64_t convert(const Id* ids, size_t count, const Id** result) {
+extern "C" int64_t convert(const Id* ids, size_t count, bool clean, const Id** result) {
     try {
         thread_local Tokens out;
         out.clear();
         std::string text;
+        auto flush = [&] {
+            if (clean) strip_citations(text);
+            document(text, out);
+            text.clear();
+        };
         for (size_t i = 0; i < count; ++i) {
             if (ids[i] == old_eod) {
-                document(text, out);
+                flush();
                 out.push_back(new_eod);
-                text.clear();
             } else {
                 if (ids[i] >= pieces.size()) return -1;
                 text += pieces[ids[i]];
             }
         }
-        document(text, out);
+        flush();
         *result = out.data();
         return out.size();
     } catch (...) {

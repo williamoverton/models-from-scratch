@@ -1,4 +1,4 @@
-"""Remove numeric citation markers from packed Wikipedia token rows."""
+"""Remove numeric references once, on Wikipedia training documents or uncleaned windows."""
 
 from bisect import bisect_left, bisect_right
 from itertools import accumulate
@@ -7,7 +7,23 @@ import re
 from model_tokenizer import Tokenizer
 import numpy as np
 
-_CITATION = re.compile(rb"(?:\[[0-9]{1,4}\])+")
+WIKIPEDIA_CLEANUP = "numeric-brackets-v1"
+_DOCUMENT_CITATION = re.compile(r"(?:\[[0-9]{1,4}\])+")
+_CITATION = re.compile(_DOCUMENT_CITATION.pattern.encode("ascii"))
+
+
+def strip_citations(text: str) -> str:
+    """Remove complete groups of one to four bracketed ASCII digits before tokenization."""
+    return _DOCUMENT_CITATION.sub("", text)
+
+
+def cleaned_wikipedia(source: dict) -> bool:
+    """Only a recognized training transform permits skipping cleanup at batch load."""
+    if "train_cleanup" not in source:
+        return False
+    if source["train_cleanup"] != WIKIPEDIA_CLEANUP:
+        raise ValueError(f"Unrecognized Wikipedia training cleanup: {source['train_cleanup']!r}")
+    return True
 
 
 class WikipediaCitationFilter:

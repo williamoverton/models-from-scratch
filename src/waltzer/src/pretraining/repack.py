@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import ctypes as ct
+from functools import partial
 from hashlib import sha256
 import json
 import os
@@ -16,6 +17,7 @@ from model_tokenizer import Tokenizer
 from model_tokenizer.pretokenization import LEADING_SPACE
 import numpy as np
 
+from .pretrain_citations import WIKIPEDIA_CLEANUP, cleaned_wikipedia
 from .pretrain_data import _WindowWriter
 from .train_tokenizer import SOURCES, TOKENIZER, original_pack
 
@@ -42,13 +44,13 @@ class Converter:
         self.lib.configure.restype = None
         self.lib.configure(b"".join(pieces), offsets.ctypes.data, len(pieces), pairs.ctypes.data, len(pairs),
                            kinds, old.control_token_ids["<END_OF_DOCUMENT>"], new.control_token_ids["<END_OF_DOCUMENT>"])
-        self.lib.convert.argtypes = [ct.c_void_p, ct.c_size_t, ct.POINTER(ct.c_void_p)]
+        self.lib.convert.argtypes = [ct.c_void_p, ct.c_size_t, ct.c_bool, ct.POINTER(ct.c_void_p)]
         self.lib.convert.restype = ct.c_int64
 
-    def __call__(self, ids: np.ndarray) -> bytes:
+    def __call__(self, ids: np.ndarray, *, clean: bool = False) -> bytes:
         """Copy output before reusing this worker's native scratch space."""
         result = ct.c_void_p()
-        count = self.lib.convert(ids.ctypes.data, ids.size, ct.byref(result))
+        count = self.lib.convert(ids.ctypes.data, ids.size, clean, ct.byref(result))
         if count < 0:
             raise ValueError("Cannot re-encode source stream.")
         return ct.string_at(result, count * 2)
@@ -87,8 +89,14 @@ def repack(root: Path, destination: Path, converter: Converter, pool: ThreadPool
     source_hash = sha256(manifest_bytes).hexdigest()
     if manifest['tokenizer_sha256'] != old_hash or manifest['context_length'] != 1024:
         raise ValueError(f"Unexpected input pack: {root}")
+    sources = manifest['sources']
+    clean_train = 'wikipedia' in sources and not cleaned_wikipedia(sources['wikipedia'])
     if destination.exists():
         prior = json.loads((destination / 'manifest.json').read_bytes())
+        if 'wikipedia' in sources and prior.get('sources', {}).get('wikipedia', {}).get('train_cleanup') != WIKIPEDIA_CLEANUP:
+            raise FileExistsError(
+                f"{destination} has missing or incompatible Wikipedia training cleanup; use a clean --output-root."
+            )
         if prior.get('repacked_from') != source_hash or prior['tokenizer_sha256'] != token_hash:
             raise FileExistsError(destination)
         print(f"Already packed: {destination}", flush=True)
@@ -97,16 +105,21 @@ def repack(root: Path, destination: Path, converter: Converter, pool: ThreadPool
         staging = Path(tmp) / 'pack'
         staging.mkdir()
         (staging / 'tokenizer.json').write_bytes(tokenizer)
-        for source, splits in manifest['sources'].items():
+        for source, splits in sources.items():
             for split in ('validation', 'train'):
+                convert = converter
+                if source == 'wikipedia' and split == 'train' and clean_train:
+                    convert = partial(converter, clean=True)
                 blocks = segments(root, splits[split], manifest['end_of_document_id'])
                 with closing(_WindowWriter(staging, f'{source}-{split}', manifest['context_length'] + 1, None)) as writer:
-                    for encoded in pool.map(converter, blocks, buffersize=workers * 3):
+                    for encoded in pool.map(convert, blocks, buffersize=workers * 3):
                         writer.append(encoded)
                 if not writer.total:
                     raise ValueError(f'Empty split: {source} {split}')
                 splits[split] = writer.shards
                 print(f'{source} {split}: {writer.total:,} windows', flush=True)
+        if 'wikipedia' in sources:
+            sources['wikipedia']['train_cleanup'] = WIKIPEDIA_CLEANUP
         manifest.update(tokenizer_sha256=token_hash, end_of_document_id=eod,
                         repacked_from=source_hash, window_limits={'train': None, 'validation': None})
         (staging / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')

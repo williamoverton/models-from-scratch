@@ -18,7 +18,6 @@ import torch
 from pretraining import induction
 from pretraining.config import PretrainConfig
 from pretraining.context_quality import context_quality
-from pretraining.pretrain_citations import WikipediaCitationFilter
 from pretraining.pretrain_mix import SOURCES, source_updates
 from pretraining.pretrain_packs import ShuffledRows, inspect_bundle
 from pretraining.train_tokenizer import TOKENIZER
@@ -83,14 +82,13 @@ def frequent_rows(saved, tokenizer, train):
     if updates is None or set(updates) != set(SOURCES) or sum(updates.values()) != step:
         raise ValueError('Expected a trial snapshot with a complete eight-source training history')
     counts = torch.zeros(tokenizer.vocab_size, device='cuda', dtype=torch.long)
-    citations = WikipediaCitationFilter(tokenizer)
     for index, name in enumerate(SOURCES):
         split = train[name]
         order = ShuffledRows(len(split), settings['seed'], index)
         rows = updates[name] * settings['batch_size']
         for start in range(0, rows, 1024):
             ids = order.take(start, min(1024, rows - start))
-            _, targets = split.batch(ids, counts.device, citations if name == 'wikipedia' else None)
+            _, targets = split.batch(ids, counts.device)
             counts += torch.bincount(targets[targets >= 0], minlength=tokenizer.vocab_size)
     return np.argsort(-counts.cpu().numpy(), kind='stable')[:4096]
 

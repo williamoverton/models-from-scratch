@@ -22,6 +22,8 @@ import pyarrow.parquet as pq
 
 from shared.corpus import QA_SOURCE, VALIDATION_MODULUS, held_out_document, qa_input_files, qa_pairs
 
+from .pretrain_citations import WIKIPEDIA_CLEANUP, strip_citations
+
 _MANIFEST_FORMAT = "tool-calling-pretrain-data"
 _MANIFEST_VERSION = 1
 _ROWS_PER_SHARD = 65_536
@@ -200,6 +202,9 @@ def _encode_records(source: str, records: list[_Record],
                 continue
             if title:
                 text = f"{title}\n\n{text}"
+        # Clean whole articles before BPE so subsequent text fills the window without padding.
+        if source == "wikipedia" and not held_out:
+            text = strip_citations(text)
         tokens = validation if held_out else train
         tokens.extend(_tokenizer.encode(text))
         tokens.append(_eod)
@@ -329,6 +334,7 @@ def prepare_pretraining(
                 with closing(records):
                     splits = _pack_source(staging, source, records, pool, workers, context_length + 1, limits)
                 sources[source] = {**splits, "provenance": provenance}
+        sources["wikipedia"]["train_cleanup"] = WIKIPEDIA_CLEANUP
 
         manifest = {
             "format": _MANIFEST_FORMAT,

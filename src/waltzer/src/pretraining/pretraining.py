@@ -24,7 +24,6 @@ from .config import PretrainSettings
 from .distributed import DistributedBatch, check_devices, distributed_batch
 from .generation import create_pretraining_preview
 from .loop_telemetry import observe_loops
-from .pretrain_citations import WikipediaCitationFilter
 from .pretrain_checkpoint import (
     BEST, LATEST, Progress, initialize_weights, make_metadata, read_preview_weights, restore_latest,
     write_best, write_latest,
@@ -223,10 +222,10 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
             on_checkpoint(progress.step)
 
     tokens_per_step = config.batch_size * config.model.context_length
-    citation_filter = WikipediaCitationFilter(bundle.tokenizer)
     log.info("Training mix: %s.", ", ".join(
         f"{source} {100 * count / len(MIX):.1f}%" for source, count in MIX_COUNTS.items()))
-    log.info("Filtering numeric citations from Wikipedia training windows; validation is unchanged.")
+    log.info("Wikipedia training citations: %s. Validation is unchanged.",
+             "removed before packing" if bundle.wikipedia_cleaned else "filtering at batch load")
     log.info("Pretraining runs until stopped; warmup: %s positions, peak LR %g.",
              config.pretrain_warmup_tokens, config.pretrain_peak_lr)
     if config.pretrain_decay_end_tokens is None:
@@ -308,9 +307,7 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
             rows = samplers[source].take(batch_index * config.batch_size, config.batch_size)
         else:
             rows = stream.sample(source, config.batch_size)
-        batch, targets = splits.train[source].counted_batch(
-            rows, batch_device, citation_filter if source == "wikipedia" else None,
-        )
+        batch, targets = splits.train[source].counted_batch(rows, batch_device)
         learning_rate = _learning_rate(config, (progress.step + 1) * tokens_per_step)
         for group in optimizer.param_groups:
             group["lr"] = learning_rate

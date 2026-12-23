@@ -17,6 +17,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from botocore.session import get_session
 
 from ..pretrain_checkpoint import BEST, LATEST
+from ..pretrain_citations import cleaned_wikipedia
 from .credentials import BUCKET, load
 from .protocol import HISTORY, ROOTS
 from .transfer import describe, download
@@ -72,6 +73,8 @@ class Bucket:
                 tokenizer = tokenizer or manifest["tokenizer_sha256"]
                 if manifest["context_length"] != 1024 or manifest["tokenizer_sha256"] != tokenizer:
                     raise ValueError(f"Incompatible R2 pack: {root}")
+                if root == ROOTS["data_dir"]:
+                    cleaned_wikipedia(manifest["sources"]["wikipedia"])
                 expected = {"manifest.json": (len(raw), sha256(raw).hexdigest(), False),
                             "tokenizer.json": (sizes[f"{prefix}/{root}/tokenizer.json"], tokenizer, False)}
                 for splits in manifest["sources"].values():

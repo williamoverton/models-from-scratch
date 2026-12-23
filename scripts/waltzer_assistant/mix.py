@@ -17,7 +17,6 @@ from time import perf_counter
 import torch
 
 from pretraining.config import PretrainConfig, PretrainSettings
-from pretraining.pretrain_citations import WikipediaCitationFilter
 from pretraining.pretrain_mix import MIX, MIX_COUNTS, SOURCES, current_cursor, source_updates
 from pretraining.pretrain_packs import ShuffledRows, inspect_bundle
 from pretraining.pretraining import _TrainingGraph, _learning_rate, _validate
@@ -59,12 +58,11 @@ def row_plan(metadata, start, steps, condition):
         yield source, index
 
 
-def train(model, bundle, train_splits, config, plan, condition, steps):
+def train(model, train_splits, config, plan, condition, steps):
     """Replay the next-token objective with a new optimizer and pilot-local LR clock."""
     device = torch.device('cuda')
     samplers = {name: ShuffledRows(len(train_splits[name]), config.seed, i)
                 for i, name in enumerate(SOURCES)}
-    citations = WikipediaCitationFilter(bundle.tokenizer)
     optimizer = torch.optim.AdamW(model.parameters(), lr=config.pretrain_peak_lr, fused=True)
     scaler = torch.amp.GradScaler('cuda', enabled=not use_bf16())
     scale = scaler.get_scale()
@@ -77,7 +75,7 @@ def train(model, bundle, train_splits, config, plan, condition, steps):
     started = perf_counter()
     for step, (source, index) in enumerate(plan, 1):
         rows = samplers[source].take(index * config.batch_size, config.batch_size)
-        batch = train_splits[source].batch(rows, device, citations if source == 'wikipedia' else None)
+        batch = train_splits[source].batch(rows, device)
         tokens = step * config.batch_size * config.model.context_length
         optimizer.param_groups[0]['lr'] = _learning_rate(config, tokens)
         if graph is None:
@@ -137,7 +135,7 @@ def run(snapshot, condition, steps, directory):
     model.load_state_dict(base['model'], strict=True)
     del base
     plan = row_plan(metadata, start, steps, condition)
-    stats = train(model, bundle, splits.train, config, plan, condition, steps)
+    stats = train(model, splits.train, config, plan, condition, steps)
     # Always measure the same 60 validation rows per source, with the original weights.
     losses, _ = _validate(model, splits.validation, config, torch.device('cuda'), stop, lambda: 0.0)
     weighted_loss = sum(losses[s] * n for s, n in MIX_COUNTS.items()) / len(MIX)

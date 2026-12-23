@@ -2700,6 +2700,10 @@ The [matched 5090 runs](#23-december--base-and-copy-at-one-billion-positions) se
 
 The [fleet trial](#23-december--can-cheap-gpus-train-one-waltzer-together) changed the update rule and the amount of data seen per merge. For a cleaner comparison, [single-host training](design-log/2026-12-23-waltzer-single-node-ddp.md) can now split one global batch across GPUs and synchronize gradients every update. Keep four rows total for the first one-versus-two comparison. Check loss at matched updates and measure end-to-end time and cost, including staging, validation and saves. No synchronized GPU result yet.
 
+### 23 December · Remove Wikipedia references before packing
+
+[Future packs](design-log/2026-12-23-waltzer-wikipedia-packing.md) remove complete numeric references before tokenization. This should replace ignored padding with more training text and avoid rescanning rows at every update. Keep the original packs and validation streams for existing comparisons. No corpus regenerated and no speed gain measured.
+
 ## Research notes and hypotheses
 
 **Can we finish sooner for the same spend?** Compare time and cost to the same held-out loss, then check recall, list continuation and instruction transfer. A perfectly parallel ten-hour run on ten identical cards takes one hour. At 80% effective scaling it takes 75 minutes and costs 25% more before fixed charges. Check the learning effect of larger global batches from the same `copy-01` checkpoint first: use one card with accumulation, fixed passages and equal position budgets. Four rows beat eight early, but the [useful batch size can change during training](https://proceedings.neurips.cc/paper_files/paper/2025/file/a99f732df9b668284b449da0214a3286-Paper-Conference.pdf). If larger batches hold up, try same-host [NCCL gradient reduction](https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md#allreduce). At 53.74M parameters, eight GPUs exchanging BF16 gradients move about 188 MB per GPU per update. Measure effective bandwidth, don't infer it from a PCIe listing.

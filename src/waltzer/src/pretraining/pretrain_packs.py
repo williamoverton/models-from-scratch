@@ -13,7 +13,7 @@ from model_tokenizer import Tokenizer
 import numpy as np
 import torch
 
-from .pretrain_citations import WikipediaCitationFilter
+from .pretrain_citations import WikipediaCitationFilter, cleaned_wikipedia
 from .pretrain_mix import SOURCES
 
 _TOKEN_DTYPE = np.dtype("<u2")
@@ -23,9 +23,11 @@ IGNORE_TARGET = -100
 class PackedSplit:
     """Index model-sized windows within an ordered set of packed shards."""
 
-    def __init__(self, descriptors: tuple["_Shard", ...], stored_context: int, context_length: int):
+    def __init__(self, descriptors: tuple["_Shard", ...], stored_context: int, context_length: int,
+                 *, citation_filter: WikipediaCitationFilter | None):
         """Index local shards in manifest order, or remote shards as they become ready."""
         self.descriptors = descriptors
+        self._citation_filter = citation_filter
         self.shards: list[np.memmap] = []
         self._ends = np.empty(len(descriptors), dtype=np.int64)
         self.width = stored_context + 1
@@ -41,10 +43,9 @@ class PackedSplit:
     def __len__(self) -> int:
         return int(self._ends[len(self.shards) - 1]) * self.windows_per_row if self.shards else 0
 
-    def batch(self, indices: np.ndarray, device: torch.device,
-              citation_filter: WikipediaCitationFilter | None = None) -> tuple[torch.Tensor, torch.Tensor]:
+    def batch(self, indices: np.ndarray, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
         """Gather shuffled windows and return shifted inputs and targets."""
-        batch, _ = self.counted_batch(indices, device, citation_filter)
+        batch, _ = self.counted_batch(indices, device)
         return batch
 
     def open_shard(self, index: int, stop: Event, *, verify_vocab: int | None = None) -> bool:
@@ -61,9 +62,7 @@ class PackedSplit:
         self.shards.append(shard)
         return True
 
-    def counted_batch(self, indices: np.ndarray, device: torch.device,
-                      citation_filter: WikipediaCitationFilter | None = None
-                      ) -> tuple[tuple[torch.Tensor, torch.Tensor], int]:
+    def counted_batch(self, indices: np.ndarray, device: torch.device) -> tuple[tuple[torch.Tensor, torch.Tensor], int]:
         """Count supervised targets on the host before transferring a training batch."""
         rows = np.empty((len(indices), self.context_length + 1), dtype=np.int64)
         row_ids, slots = np.divmod(indices, self.windows_per_row) if self.windows_per_row > 1 else (indices, None)
@@ -80,9 +79,9 @@ class PackedSplit:
                 starts = slots[positions] * self.context_length
                 rows[positions] = shard[local_rows[:, None], starts[:, None] + self.columns]
         target_count = len(rows) * self.context_length
-        if citation_filter is not None:
+        if self._citation_filter is not None:
             for row in rows:
-                cleaned = citation_filter.clean(row)
+                cleaned = self._citation_filter.clean(row)
                 if cleaned is None:
                     continue
                 kept = min(len(cleaned), len(row))
@@ -145,6 +144,7 @@ class PackedBundle:
     context_length: int
     _splits: dict[str, dict[str, tuple[_Shard, ...]]]
     stream_training: bool
+    wikipedia_cleaned: bool
 
     @property
     def discarded_targets(self) -> int:
@@ -158,7 +158,11 @@ class PackedBundle:
         verify_vocab = self.tokenizer.vocab_size if verify_shards else None
         for source in SOURCES:
             for split, by_source in splits.items():
-                data = PackedSplit(self._splits[split][source], self.stored_context, self.context_length)
+                citations = None
+                if source == "wikipedia" and split == "train" and not self.wikipedia_cleaned:
+                    citations = WikipediaCitationFilter(self.tokenizer)
+                data = PackedSplit(self._splits[split][source], self.stored_context, self.context_length,
+                                   citation_filter=citations)
                 by_source[source] = data
                 if self.stream_training and split == "train":
                     continue
@@ -211,6 +215,7 @@ def inspect_bundle(data_dir: Path, fineweb_dir: Path, arxiv_dir: Path, youtube_d
         sources = manifest["sources"]
         if not isinstance(sources, dict) or set(sources) != {"wikipedia", "qa"}:
             raise ValueError("Expected exactly the wikipedia and qa sources in the base bundle.")
+        wikipedia_cleaned = cleaned_wikipedia(sources["wikipedia"])
         roots = {"wikipedia": data_dir, "qa": data_dir, **extra_roots}
         # Checkpoints bind the hash of concatenated raw manifest digests in schedule source order.
         identity = sha256(sha256(manifest_bytes).digest())
@@ -260,7 +265,7 @@ def inspect_bundle(data_dir: Path, fineweb_dir: Path, arxiv_dir: Path, youtube_d
                     shards.append(_Shard(path, rows, digest))
                 by_source[source] = tuple(shards)
         return PackedBundle(tokenizer, identity.hexdigest(), tokenizer_hash, stored_context, context_length,
-                            splits, stream_manifest is not None)
+                            splits, stream_manifest is not None, wikipedia_cleaned)
     except (OSError, ValueError, KeyError, TypeError) as error:
         locations = ", ".join(map(str, (data_dir, *extra_roots.values())))
         raise ValueError(f"Invalid pretraining data ({locations}): {error}") from error

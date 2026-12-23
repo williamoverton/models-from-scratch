@@ -41,11 +41,13 @@ With `g++` supporting C++20 and the tokenizer in place, run:
 uv run --locked python -m pretraining.repack
 ```
 
-[Repacking](../src/pretraining/repack.py) converts **all** frozen training and validation streams. It checks the input hashes, removes overlapping boundary IDs and preserves document splits. It publishes each complete pack beside the original, leaving the 8K data untouched. Rerun to skip packs with matching source and tokenizer hashes. Use `--output-root` to write elsewhere and point the launch configuration at the results.
+[Repacking](../src/pretraining/repack.py) converts **all** frozen training and validation streams. It checks the input hashes, removes overlapping boundary IDs and preserves document splits. It publishes each complete pack beside the original, leaving the 8K data untouched. Rerun to skip packs with matching source, tokenizer and cleanup rules. If a previous Wikipedia pack already exists, use `--output-root /path/to/new-packs` and point the launch configuration at the new directories. Never overwrite a pack used by an existing run.
 
 A row has 1,025 IDs. Inputs omit the last ID, targets omit the first, so one row supplies 1,024 next-token positions. A shorter context uses only complete non-overlapping windows: two at 512 or four at 256. A partial tail is discarded. A longer context needs wider packs.
 
-When fetching Wikipedia training rows, the trainer removes complete numeric citations such as `[72][73]` and ignores the resulting padding in the loss. It cannot distinguish a legitimate `[72]` from a citation. Markers split across windows stay intact. This never changes the files, source cursor, other sources or validation data.
+Both preparation routes remove numeric references such as `[72][73]` from **Wikipedia training documents** before tokenization. The next words fill the space. The repacker rejoins old windows first, so it catches references split across rows. The rule matches one to four ASCII digits in brackets and can also remove literal numbers. Validation, Q&A and other sources keep their text.
+
+The trainer reads `sources.wikipedia.train_cleanup` from the manifest. It skips citation scanning for cleaned packs. With the original packs it still filters complete markers per training window and ignores any resulting padding. **A repack changes the corpus fingerprint and row cursor.** Use a new run directory and, for remote training, a new pack ID and run name. Resume existing checkpoints with their original packs.
 
 ## Build Wikipedia and QA from raw files
 
