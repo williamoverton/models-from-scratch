@@ -1,0 +1,87 @@
+# Package Waltzer v1.1
+
+[Waltzer guides](README.md)
+
+Run these commands from the workspace root, in the same shell. Use the trained `trained-models/tokenizers/waltzer-v1.1-32k.json`. A different vocabulary of the same size won't work: preparation checks its SHA-256, the checkpoint settings and all tensor names and shapes against the [frozen release config](../release/config.json).
+
+## Select a checkpoint
+
+For a local run, select the lowest validation loss or change `pretrain-best.pt` to `pretrain-latest.pt` for the last save. A completed checkpoint is safe to read while training continues.
+
+```sh
+run=trained-models/waltzer/runs/waltzer-v1.1-54M-base
+checkpoint="$run/pretrain-best.pt"
+```
+
+Alternatively, with [R2 access configured](remote-training.md), fetch the committed `copy-01` snapshot. This restores local history and prints the verified checkpoint paths. It does not rent a GPU. Paste one printed `.pt` path at the prompt, not a directory or a wildcard over previous generations.
+
+```sh
+uv run --locked waltzer-remote fetch copy-01
+run=trained-models/waltzer/remote/copy-01
+printf 'Checkpoint path: '
+read -r checkpoint
+```
+
+## Build a standalone bundle
+
+Choose a new destination for each export. The default with `--include-weights` is FP32. Omit that flag to stage code, tokenizer and card without weights or checkpoint statistics.
+
+```sh
+release=src/waltzer/release
+bundle=trained-models/releases/waltzer-v1.1-54M-base
+uv run --locked python "$release/prepare.py" --checkpoint "$checkpoint" \
+  --include-weights --output "$bundle"
+uv run --locked python "$bundle/generate.py" 'The city of Nottingham' --max-new-tokens 64
+```
+
+The CUDA runner streams up to end-of-document or 1,024 tokens including the prompt. The [standalone model card](../release/README.md) covers dependencies and sampling. Only distribute the completed output directory. Preparation copies inference source and writes `model.safetensors`, not optimizer state. It appends the selected update and only reports validation loss when the checkpoint records it for that update. It never uploads files.
+
+For a precision comparison, use the same fixed checkpoint for all exports. A live run can replace a best or latest file between commands.
+
+```sh
+uv run --locked python "$release/prepare.py" --checkpoint "$checkpoint" \
+  --include-weights --fp16 --output "$bundle-fp16"
+uv run --locked python "$release/prepare.py" --checkpoint "$checkpoint" \
+  --include-weights --int8 --output "$bundle-int8"
+```
+
+Run each bundle's own `generate.py`. FP16 runs without autocast. FP32 and INT8 use FP16 autocast, and all three sample in FP32. Local INT8 stores embedding, linear and convolution weights with one scale per output row. It dequantizes on demand rather than using integer kernels. Depth queries and the pointer's no-copy vector stay FP32.
+
+## Plot validation loss
+
+Pick a completed validation update in the selected run, not necessarily its last save. The plot needs at least two validation points and ends exactly at the requested step. SQLite supplies precise metrics. Local logs can supply additional early points.
+
+```sh
+printf 'Validation update: '
+read -r step
+uv run --locked python "$release/plot_validation.py" "$run" \
+  --through-step "$step" > "$bundle-validation-$step.svg"
+```
+
+## Export ONNX
+
+Start from the standalone FP32 bundle. Replace the graph and its metadata together. `--verify` compares prompt and incremental scores with full-prefix PyTorch. The caller must stop at 1,024 tokens, counting the prompt.
+
+```sh
+uv run --locked --with onnx --with onnxruntime python "$release/export_onnx.py" \
+  "$bundle" "$bundle-onnx" --verify
+```
+
+Load `model.onnx` with its matching `model.json`. Initialize the listed cache slots with their declared shapes and dtypes. Feed the prompt once at offset zero, then one token per call, updating the absolute offset and passing back the returned state. The cache includes pointer keys and token IDs as well as attention and convolution history. The graph computes depth reads within each pass. The last-position scores already include copy probability.
+
+## Pack native WebGPU weights
+
+This route starts from the pretraining checkpoint, not the ONNX graph or local INT8 bundle. It produces data files, not a browser runtime.
+
+```sh
+uv run --locked python "$release/export_webgpu.py" "$checkpoint" "$bundle-fp16.waltzer"
+uv run --locked python "$release/quantize_webgpu.py" \
+  "$bundle-fp16.waltzer" "$bundle-int8.waltzer"
+```
+
+Read a four-byte little-endian JSON byte length, the UTF-8 header, then the payload. Require the `waltzer-v1.1-54M-base/` format prefix and the matching layout:
+
+- `f16-3`: row-major FP16 tensors, aligned to 16 bytes. Offsets count half elements.
+- `int8-g64-3`: signed bytes grouped independently per tensor, padded to 64 elements. Offsets count signed bytes. Starting at `scalesByteOffset` in the payload, each group has one little-endian FP32 absolute maximum. Multiply the signed value by that maximum divided by 127.
+
+Use `shapes` for logical sizes, not the distance between padded offsets. The header carries the tokenizer, Unicode classes, model settings and payload SHA-256. The decoder must implement the [Waltzer architecture](architecture.md), including all queries then keys then values in head order for fused QKV, separate pass gates, depth reads and cross-loop attention. Reuse the embedding table with `prediction.bias`, then mix in the causal pointer, summing repeated token IDs. A vocabulary-only decoder cannot consume these snapshots.

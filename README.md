@@ -1,8 +1,8 @@
 # Models from scratch
 
 I build and train small AI models from scratch to investigate how they learn
-under a tight compute budget. The featured projects use PyTorch and target a
-single NVIDIA GPU.
+under a tight compute budget. The featured projects use PyTorch and can train
+on a single NVIDIA GPU.
 
 How far can a small model go? I use controlled examples where the expected
 behavior is clear, then look at harder problems like image generation and tool
@@ -14,7 +14,7 @@ The code, notebooks, and design notes are meant to be read and experimented with
 | Project | What it explores |
 | --- | --- |
 | [Doggie Diffusion](src/doggie-diffusion/README.md) | Pixel-space diffusion for 64×64 dog images, with fixed-seed comparisons of denoising steps and EMA weights. |
-| [Waltzer](src/waltzer/README.md) | Two looped language models with and without a copy head. Train locally or [on a Vast.ai GPU](src/waltzer/README.md#train-on-a-vastai-gpu), then try tool-call fine-tuning. |
+| [Waltzer v1.1](src/waltzer/README.md) | A 54M-parameter language model that loops through the same core twice and learns when to copy from its context. [Training, evaluation and tool-calling guides](src/waltzer/docs/README.md). |
 
 ## Running the experiments
 
@@ -31,5 +31,5 @@ uv run doggie-diffusion
 - [Training dashboard](libs/model-training/README.md): training controls, live and saved metrics, and previews of generated images or text.
 - [Tokenizer](libs/model-tokenizer/README.md): train a vocabulary and inspect how text maps to token IDs.
 - [Console experiments](scripts/): smaller scripts for isolating pieces of a training run.
-- [Waltzer experiment log](EXPERIMENTS_LOG.md): architecture trials, matched evaluations, and what we learned on one GPU.
+- [Waltzer experiment log](EXPERIMENTS_LOG.md): architecture trials, matched evaluations, and single- and multi-GPU training results.
 - [Design log](design-log/): decisions and tradeoffs behind the models and training runs.

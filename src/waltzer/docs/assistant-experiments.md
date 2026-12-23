@@ -1,0 +1,154 @@
+# Run assistant experiments
+
+[Waltzer guides](README.md) · [Base evaluation](evaluation.md) · [Schema tool training](tool-calling.md)
+
+These are bounded CUDA experiments on separate copies of frozen Waltzer weights. They never execute predicted calls. Start from the workspace root with the matching 32K tokenizer. The examples use preserved research checkpoints, not a release or a live training directory.
+
+```sh
+lab=trained-models/waltzer-rd-20261218
+snapshot="$lab/read-copy-s42-b3/snapshot-76000.pt"
+tokenizer=trained-models/tokenizers/waltzer-v1.1-32k.json
+scripts=scripts/waltzer_assistant
+```
+
+Keep these variables in the same shell. Use existing reports when available. For a fresh comparison, put a copy of the snapshot in a new directory and give each adaptation its own output path. Never overwrite evidence or use confirmation results to choose weights.
+
+## Teach short conversations without tools
+
+```sh
+uv run --locked python "$scripts/basic.py" "$snapshot" --steps 512
+uv run --locked python "$scripts/basic.py" "$snapshot" --steps 512 --reading
+uv run --locked python "$scripts/instructions.py" "$snapshot" --steps 512
+```
+
+`basic.py` teaches everyday questions, two-turn exchanges, reading and reviews, four replies of each kind per update. In `basic-validation-76000-512.json`, compare both examples per `(kind, pair)`. `exact` requires all replies and clean stops, `final_exact` only the last reply. Generation uses the assistant's **own** first reply. `margin` instead compares the answer and foil with correct history.
+
+`--reading` reloads the evaluated copy. Compare one fact with two competing facts in both orders. Keep evidence identical for both questions in each order. Check follow-ups about the same person and a different person.
+
+`instructions.py` starts fresh from the same base and repeats the question order. Three quarters of binary lessons specify a format. In `instructions-validation-76000-512.json`, compare both assistants without masks or output repair:
+
+- `format_ok` accepts only a listed literal and a clean stop. `exact` also requires the correct literal. Even a leading space fails.
+- `meaning_ok` tolerates changes in case, whitespace and punctuation. Compare `ordinary` prompts to see whether regular replies suffered.
+- `_order` reverses the options. `_flip` changes the label's meaning. Check both, plus instruction position, case, digits and letters.
+
+## Confirm reviews and reading after selection
+
+Keep all 1,000 Amazon reviews from [UCI Sentiment Labelled Sentences](https://doi.org/10.24432/C57604) (Kotzias, CC BY 4.0) and [CoQA validation](https://stanfordnlp.github.io/coqa/) out of training and selection. Run primary confirmation **before** `--reading --final`. These commands reload evaluated copies without training.
+
+```sh
+curl -fL 'https://archive.ics.uci.edu/static/public/331/sentiment+labelled+sentences.zip' -o "$lab/sentiment-uci.zip"
+uv run --locked python "$scripts/basic.py" "$snapshot" --steps 512 --final
+uv run --locked python "$scripts/instructions.py" "$snapshot" --steps 512 --final
+hf download --repo-type dataset stanfordnlp/coqa data/validation-00000-of-00001.parquet \
+  --revision 0d9e9952f1ef6e5415492d3d84b5873259137e3c --local-dir "$lab/coqa"
+uv run --locked python "$scripts/basic.py" "$snapshot" --steps 512 --reading --final
+```
+
+Review labels map to yes/no, with uppercase required for the format check. CoQA uses the first two questions with distinct short answers present in their evidence. Include all three contexts (story, evidence, neither) or skip the story, independently of predictions. This is single-reference transfer, not the leaderboard metric. Keep stories and reports local.
+
+## Train an offline assistant probe
+
+This experiment needs the structured rows in `datasets/tool-calling-bundle-v3` and `datasets/waltzer-stack-exchange`. It re-encodes them, adds controlled weather and chat examples, and uses the tool trainer's assistant-only objective. Prepare once into a new directory. Reuse a matching prepared corpus rather than rebuilding it on resume.
+
+```sh
+corpus="$lab/assistant-32k"
+run="$lab/adapt-76000"
+uv run --locked python "$scripts/prepare.py" "$corpus" --tokenizer "$tokenizer"
+uv run --locked python "$scripts/adapt.py" "$snapshot" "$corpus" "$run" --until-step 1000
+uv run --locked python "$scripts/rephrase.py" "$snapshot" "$corpus" "$run"
+uv run --locked python "$scripts/toolbox.py" "$snapshot" "$corpus" "$run"
+```
+
+Increase `--until-step` to resume. Read `validation-STEP.json` beside `latest.pt`. The reference result supplies context for replies. End-to-end credit requires an exact greedy call through `<EXECUTE>` and the correct station, reading and unit.
+
+| Question | What to compare |
+| --- | --- |
+| Does the request match the description? | `relevance` is available even at step 0. Match requests by `group` and require the right description to beat every alternative. No names or call syntax are involved. |
+| Does changing the request change the tool? | `routing` supplies `read_` and compares two digits. Require both positive margins after varying assignment and display order. Separate literal requests from paraphrases. |
+| Can the assistant pick an offered name? | `catalogs` restricts decoding to offered names after the call marker. Require every branch to win for both requests in both catalog orders. Compare free `name_exact` and `call_exact`. |
+| Can it supply the arguments? | `arguments_given_name` supplies the correct name but requires all arguments, delimiters and stop. |
+
+`rephrase.py` varies five wordings with station, catalog, reading and result fixed. `toolbox.py` tests four familiar tools on 24 new stations, including corrections and reversed catalogs. Compare free `call_exact` with `legal_call` (only marker and name constrained), `false_call` on unsupported or direct requests, and `results` under conflicting observations.
+
+`toolbox-validation-STEP.json` also reconstructs undrawn requests from the exact sampler cursor. `low_exposure` requires a declaration seen in at least four distinct drawn rows and a new argument value. Do not reuse that sample after further training. After selection, add `--confirmation` to `adapt.py` at the saved endpoint, then to `toolbox.py` for new stations and wording without this sample. Rephrasing is development-only.
+
+## Test argument spacing and corrections
+
+Use separate corpus and run directories for each `prepare.py --variant` control. `spaced` adds one space before each argument so its first token can match the question. Remove exactly one space to recover the payload. `rebind` changes about half the training weather catalogs to interchangeable names while preserving description-to-call assignments. Compare exact calls and replies, not loss across wire formats.
+
+`corrections.py` binds to a specific 6,000-update spaced assistant. If missing, prepare that corpus and adaptation first:
+
+```sh
+base42="$lab/read-copy-s42-b3/snapshot-42000.pt"
+spaced="$lab/assistant-spaced-32k"
+run42="$lab/adapt-spaced-read-copy-42000"
+uv run --locked python "$scripts/prepare.py" "$spaced" --tokenizer "$tokenizer" --variant spaced
+uv run --locked python "$scripts/adapt.py" "$base42" "$spaced" "$run42" --until-step 6000
+```
+
+```sh
+uv run --locked python "$scripts/corrections.py" changes --steps 512
+uv run --locked python "$scripts/corrections.py" balanced --steps 512
+```
+
+Both in-memory copies see matched station pairs in both orders, with loss only on arguments and the execute marker. `changes` confirms all proposals, `balanced` rejects half. In `corrections-CONDITION-512/report.json`, check accepted and rejected proposals in both orders, negations, reversed roles and successive proposals. `margin` and `argument` supply the reference tool, `call` requires it too. Compare `validation-512.json` with the original `validation-6000.json` for regressions.
+
+## Check transfer from intent lessons or a different source mix
+
+For intent lessons, start with the standard corpus. Use only single-call training requests. The exercise holds out 128 training schemas and counterbalances both display orders and label assignments for ` A` and ` B`.
+
+```sh
+choices="$lab/choices-76000"
+uv run --locked python "$scripts/intent.py" "$snapshot" "$corpus" "$choices" --steps 512
+uv run --locked python "$scripts/adapt.py" "$choices/adapted.pt" "$corpus" "$lab/adapt-intent-76000" --until-step 1500
+uv run --locked python "$scripts/adapt.py" "$snapshot" "$corpus" "$run" --until-step 1500
+```
+
+`report.json` measures choice accuracy. Compare actual calls at the same 1,500 assistant updates, accounting for the extra 512 intent updates.
+
+For a source-mix comparison, use the original pretraining packs, the BabyLM files from base evaluation and the standard assistant corpus:
+
+```sh
+for arm in control problems; do
+  out="$lab/mix-$arm-42000"
+  uv run --locked python "$scripts/mix.py" "$lab/read-copy-s42-b3/snapshot-42000.pt" "$arm" "$out" --steps 4000
+  uv run --locked python -m pretraining.trial score "$out/snapshot-46000.pt"
+  uv run --locked python -m pretraining.knowledge "$out/snapshot-46000.pt"
+  uv run --locked python "$scripts/adapt.py" "$out/snapshot-46000.pt" "$corpus" "$lab/adapt-mix-$arm-46000" --until-step 1500
+done
+```
+
+Use fresh directories and equal positive multiples of 1,000 updates. Both branches restart AdamW. `problems` moves ten percentage points from web text to Q&A and ten from transcripts to the two math sources equally. The remaining 80% use identical windows at identical steps. Compare source counts, row-plan hashes and original-mix validation losses in `report.json`. These weights are for assessment and adaptation, not pretraining resume.
+
+## Track possessions and locations
+
+```sh
+for order in paired shuffled; do
+  uv run --locked python "$scripts/bindings.py" "$snapshot" "$order" --steps 512
+done
+uv run --locked python "$scripts/bindings.py" "$snapshot" shuffled --steps 512 --varied
+for order in staged mixed; do
+  uv run --locked python "$scripts/bindings.py" "$snapshot" "$order" --steps 1024
+done
+```
+
+`paired` groups both people and both assignments per update. `shuffled` matches exposure at midpoint and end. Require all four positive margins per scene. `hit` must beat the whole vocabulary. Check `context_pairs` and `transfer` for gains outside the exercise. Only reports are saved.
+
+`--varied` adds wording changes, trades and keeps. Check both trade-then-keep and trade-then-trade. To isolate order, compare `staged` (plain lessons first) with `mixed` **at the end**, when both have seen the same examples.
+
+For a separate reading diagnostic, fetch the [Drożdż and Heilbron](https://aclanthology.org/2026.emnlp-main.2231/) prompts and MIT license. Keep these out of training.
+
+```sh
+data="$lab/entity-tracking-emnlp"
+src=https://raw.githubusercontent.com/karolinadrozdz/entity_tracking_EMNLP/8bd6c7832e6a3caa87727f6c5cae92493593d037
+mkdir -p "$data"
+curl -fL "$src/LICENSE" -o "$data/LICENSE"
+tables="$src/model_results/results_pythia/results_pythia"
+curl -fL "${tables}_standard/pythia-70m_implicit.csv" -o "$data/standard.csv"
+curl -fL "${tables}_pseudo/pythia-70m_pseudo_implicit.csv" -o "$data/pseudo.csv"
+curl -fL "${tables}_improbal/pythia-70m_improbable_implicit.csv" -o "$data/improbable.csv"
+uv run --locked python "$scripts/locations.py" "$snapshot"
+uv run --locked python "$scripts/locations.py" "$snapshot" --adapted "$run"
+```
+
+`locations-STEP.json` compares plain stories without chat framing. `ending_margin` changes two locations, `location_margin` only the pickup location. Require both object queries in `pair` and both again in `swapped_moves`. `hit` requires every greedy subword. Compare common, invented and unlikely objects separately. These paired controls are not paper scores.

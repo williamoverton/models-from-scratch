@@ -1,0 +1,49 @@
+# How Waltzer predicts a token
+
+Waltzer reads a prefix and predicts what comes next. It can produce a token from its vocabulary or point to a place in the prefix where that token already appeared. The two routes contribute to **one probability distribution**.
+
+[Follow the blocks](#follow-the-blocks) · [Inside the loop](#inside-the-loop) · [The copy head](#the-copy-head) · [Cached generation](#cached-generation)
+
+## Follow the blocks
+
+The [model settings](../src/shared/config.py) describe 14 distinct blocks. The middle eight run twice with shared weights, for 22 block applications per token. Each token has 512 channels. Attention uses eight 64-channel heads. The SwiGLU feed-forward layer expands to 1,024 channels.
+
+| Stage | Blocks | Token mixers, in order |
+| --- | --- | --- |
+| Input, once | 1–3 | Global → Conv → Global |
+| Shared core, twice | 4–11 | Conv → Local 64 → Conv → Global → Conv → Local 128 → Conv → Global |
+| Output, once | 12–14 | Conv → Global → Conv |
+
+A gated depthwise convolution mixes the current token with up to six predecessors. Local attention counts the current token in its window. Global attention can see the entire prefix. None can see a future token. Each attention layer applies RMSNorm to queries and keys before rotating adjacent channel pairs with RoPE (base 10,000). Values aren't rotated. There is no learned position table.
+
+Each [transformer block](../src/shared/model.py) applies its token mixer, then a feed-forward network. Both branches normalize their input and their update with RMSNorm. A learned sigmoid gate scales the update before adding it to the residual stream. The gates can differ between passes even though the large projections are shared.
+
+## Inside the loop
+
+Three mechanisms expose earlier information to the model. They operate on different axes.
+
+- **Depth within a pass.** After each pair of core blocks, a token can reweight the input to this pass and the updates made by each completed pair at that same position. A learned query scores the normalized vectors. Uniform weights preserve the ordinary residual stream. Each pass starts a new history.
+- **Re-entry between passes.** For every token, a learned gate blends the original core input with the first pass's output. LayerNorm prepares that blend for the second pass. At initialization the first pass contributes about 12%. Gradients flow through both passes.
+- **Attention across passes.** At blocks 7 and 11, the second pass uses one query to read two histories: the first pass's full causal prefix and the second pass's most recent 128 tokens. Each head learns how much to take from each separately normalized result, starting at 50/50.
+
+For an editable walkthrough, open the [two-page architecture and probability example](../../../diagrams/waltzer-read-copy.tldraw) in tldraw Offline.
+
+## The copy head
+
+Suppose a token appears twice in the prompt. It can receive probability from the vocabulary projection **and** from both positions. If the head assigns those positions 0.12 and 0.08, assigns 0.30 to other positions, and the vocabulary gives this token 0.02, its final probability is `0.12 + 0.08 + (1 − 0.50) × 0.02 = 0.21`. Those numbers are illustrative.
+
+The vocabulary projection reuses the 32,768 × 512 input embedding table and adds one learned bias per token. The [copy head](../src/shared/copy_head.py) projects the final normalized state into a 64-channel query and key. It scores every position up to and including the current input, plus a learned *sink* that means “don't copy”. A sigmoid gate controls how much mass can go to the positions. The vocabulary receives everything left over, including the sink's share.
+
+This helps with an unfamiliar name already in the prompt. It cannot tell the model which of two people owns a particular parcel. That requires choosing the right occurrence from context.
+
+During training, `model.loss(inputs, targets)` computes the mixture only for each target. Ignored targets contribute no loss, but their input tokens remain visible to later predictions. For partial evaluation, `model.scores(inputs, model.hidden(inputs), selection)` keeps the full prefix while scoring the requested positions.
+
+## Cached generation
+
+The [decoder](../src/shared/decoding.py) processes the prompt once. Each mixer application has its own attention or convolution history, even when two passes share weights. The second pass reuses the first pass's global keys and values. A separate cache keeps one copy key and input ID per position. The head sees the prompt as well as the generated continuation.
+
+The first token streams immediately after prompt processing. The next step warms up CUDA, then a graph replays one token and its sampling operations at a time. The host reads up to eight IDs per transfer and discards anything after the stop token. Reported end-to-end speed includes warmup and graph capture.
+
+Sampling uses temperature 0.9 by default. It penalizes each distinct eligible token from the last 128 generated tokens once by a factor of 1.15. Prompt tokens, control IDs and whitespace-only tokens don't count. It keeps the 50 highest adjusted scores and samples from the shortest prefix covering 95% of their probability mass. This does not change the training objective.
+
+[Waltzer guides](README.md)

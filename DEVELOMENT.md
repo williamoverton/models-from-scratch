@@ -15,7 +15,7 @@ This is a normal development shell, not an FHS container: the host filesystem
 remains accessible.
 
 Before the first `uv sync` on Linux x86-64 with Python 3.14, place the
-[Waltzer FlashAttention wheel](src/waltzer/README.md#install-the-turing-attention-extension)
+[Waltzer FlashAttention wheel](src/waltzer/docs/getting-started.md#install-the-turing-attention-extension)
 in `.wheels/`. Subsequent syncs reuse it without compiling CUDA.
 
 Enter it from the repository root and install the workspace dependencies:
@@ -49,6 +49,8 @@ root `uv.lock`.
 
 - `src/hello-world/`: single-neuron learning project.
 - `src/doggie-diffusion/`: dog-image generation project.
+- `src/waltzer/`: looped language model with a causal copy head. See the
+  [Waltzer guides](src/waltzer/docs/README.md) for local and remote training.
 - `src/numpy-llm-stories/`: notebook-led transformer math with NumPy;
   see its [README](src/numpy-llm-stories/README.md) for JupyterLab setup.
 - `libs/model-training/`: shared Textual training dashboard and progress contract.

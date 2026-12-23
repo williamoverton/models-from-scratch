@@ -1,0 +1,130 @@
+# Pretrain Waltzer v1.1 on Vast.ai
+
+[Waltzer guides](README.md)
+
+Use `run` for one GPU or `fleet` to train one model across multiple GPUs. Only `run --yes` and `fleet --yes` can rent machines. To retrieve weights without renting, go to [Fetch a checkpoint](#fetch-a-checkpoint).
+
+## Prepare the workstation
+
+Run commands from the workspace root on Linux. Sync the workspace, start a systemd user manager, install OpenSSH, authenticate the `vastai` CLI and register your SSH public key with Vast. **Keep the workstation awake and online.** It runs the controller, manages billing and publishes checkpoints. You can close the dashboard, but closing the controller ends the run.
+
+The default 32K/1,024-token pack occupies 114.66 GB in the private `waltzer-pretraining` R2 bucket. Create a Cloudflare [Object Read & Write key](https://developers.cloudflare.com/r2/api/tokens/) restricted to that bucket. Sign in to `cf` with a single account, then enter the two S3 fields at the hidden prompts:
+
+```sh
+uv run --locked waltzer-remote configure
+```
+
+The controller stores the key in `$XDG_CONFIG_HOME/waltzer/r2.json` (default `~/.config/waltzer/r2.json`, mode 0600). The host gets neither account credentials, a private SSH key nor the checkout. **The host can read the staged data and model.** Use only material allowed on a third-party machine.
+
+## Check prices before renting
+
+These searches cannot rent. They show eligible verified UK/EU offers. Prices here are examples, not current quotes.
+
+```sh
+uv run --locked waltzer-remote offers --gpu 'RTX 5090' --bid 0.40 --max-hourly 0.50
+uv run --locked waltzer-remote offers --gpu 'RTX 5090' --on-demand --max-hourly 0.65 \
+  --max-download 0.003 --max-upload 0.006
+```
+
+- Choose one market for the search and launch. `--bid` sets an interruptible GPU bid in USD/hour for `run`. `--on-demand` pays the advertised rate and avoids being outbid. Neither prevents network loss. Replacements never switch markets.
+- `--max-hourly` includes disk. Disk defaults to 180 GB per host. Check transfer charges too: `--max-download` defaults to $0.002/GB inbound and `--max-upload` to $0.01/GB outbound. Allow for the full pack on each rental.
+- `--minutes` includes setup and replacements. `--budget` reserves compute and disk at the hourly cap plus setup, data and checkpoint transfers at the specified limits. **This is a planning limit in USD, not a billing guarantee.** Unrelated traffic, R2 storage and fees while Vast is unreachable can fall outside it. Set provider billing controls too.
+
+## Rent one GPU
+
+**Paid:** use a unique run name. This authorizes a three-hour lease with at most one replacement on the same clock.
+
+```sh
+uv run --locked waltzer-remote run v11-01 \
+  --gpu 'RTX 5090' --bid 0.40 --max-hourly 0.50 \
+  --minutes 180 --budget 4 --replacements 1 --yes
+```
+
+The controller checks manifests and object sizes before renting. After runtime setup and any restore, the host verifies tokenizers, manifests, fixed validation data and at least one training shard per source. Training can start with about 1.1 GB across all eight sources while the rest downloads.
+
+Each machine shuffles its downloads independently. Trainers keep the source mix fixed and draw uniformly with replacement from each source's available windows. Shards join only after size and SHA-256 checks. Early arrivals get more draws than late ones. Unlike [local pretraining](pretraining.md), the model seed does not reproduce the row sequence. Temporary connection or server errors opening an R2 download get two retries. Partial files, invalid credentials and checksum failures stop the run. Uploads are not replayed.
+
+Each GPU uses BF16, fused AdamW and four rows per update. The learning rate warms up to `6e-4` over 4M positions and holds. One GPU reports every 100 updates, validates 60 rows per source after update 1 and every 5,000 updates, and skips previews. There is no default step limit. For a bounded run, set `--until-step` to 1 or a positive multiple of 100.
+
+## Rent a fleet
+
+Search first. Fleet hosts need CUDA 13.2+, native BF16 and at least 16 GB per GPU. The ranking uses advertised TFLOPS per dollar including disk, with a slight UK preference. It excludes transfer fees and does not measure throughput.
+
+```sh
+uv run --locked waltzer-remote fleet-offers --on-demand --max-hourly 0.45 \
+  --min-gpus 1 --max-gpus 2 --max-download 0.003 --max-upload 0.006
+```
+
+**Paid:** this rents two distinct machines and uses every GPU on both, for two to four replicas. Disk and hourly caps apply per machine. Time and budget cover the entire fleet.
+
+```sh
+uv run --locked waltzer-remote fleet v11-fleet-01 \
+  --hosts 2 --min-gpus 1 --max-gpus 2 --on-demand --max-hourly 0.45 \
+  --max-download 0.003 --max-upload 0.006 --sync-steps 500 \
+  --minutes 30 --budget 2 --until-step 1500 --yes
+```
+
+- For one two-GPU machine, use `--hosts 1` and set both GPU limits to 2. Use `--gpu` to restrict the GPU type. To pin contracts, repeat `--offer` once per host with IDs from the search. No substitutions or automatic replacements are allowed with pinned offers.
+- For interruptible fleets, replace `--on-demand` in both commands with, for example, `--bid 0.30`. Here the bid is a **ceiling per machine**, excluding disk. The controller bids $0.001/hour above the higher of the minimum and current GPU price, skipping offers outside either cap.
+- `--until-step` counts local updates per GPU and must end on a merge boundary. Omit it to run until Stop or a lease or spending limit.
+
+Each GPU has its own sampler and AdamW state. GPUs on one host share verified shards. Every `--sync-steps` updates (default 500), they exchange weight changes through local disk. Across hosts, each GPU also uploads its FP16 change to R2 once (about 107 MB). Each other host downloads it once. One trainer per host averages changes in rank order. The controller checks matching digests without relaying weights, then every replica applies the same [DiLoCo](https://arxiv.org/html/2311.08105) momentum update.
+
+The dashboard counts scored tokens across replicas, but updates and warmup advance at the per-GPU rate. Fleet tokens/s includes synchronization, validation and waits. The slowest host sets the pace. Compare cost and time to the same validation loss. Replica zero validates at the first merge, every 5,000 updates rounded up to a full round, and on Stop.
+
+## Watch, stop and clean up
+
+Use a second terminal on the controller workstation. Substitute `v11-fleet-01` for a fleet.
+
+```sh
+uv run --locked waltzer-remote watch v11-01
+uv run --locked waltzer-remote stop v11-01
+```
+
+`watch` reads local SQLite history and logs under `trained-models/waltzer/remote/v11-01/`. **Q only detaches.** `stop` or Ctrl+C in the controller requests a final save. A fleet finishes its current round. The controller requests Stop six minutes before the deadline, or halfway through leases shorter than 12 minutes. Slow merges or uploads can still hit the hard deadline.
+
+Wait for confirmation that all contracts were destroyed. A separate systemd user service watches the controller PID and deadline. If the controller crashes and leaves a lease receipt, run this on the original workstation. It refuses active local runs and checks the exact rental label before deleting instances.
+
+```sh
+uv run --locked waltzer-remote cleanup v11-01 --yes
+```
+
+If the workstation goes offline, check the contracts directly in [Vast](https://console.vast.ai/instances/).
+
+## Recover and resume
+
+Look for **R2 committed** in the log. Dashboard steps beyond that point are provisional.
+
+- **One GPU:** saves on host every 2,500 updates and on improvements. Update 1, every 12,500 updates and Stop trigger R2 publication. Training overlaps one upload at a time. The next publication waits if necessary. Stop drains pending uploads and the final save.
+- **Fleet:** publishes at the first merge, every 12,500 local updates rounded up to a full round, and the final merge. Each generation includes all optimizers and shared outer momentum. `pretrain-latest.pt` belongs to replica zero, `replica-1.pt` and higher to the other replicas. Use `pretrain-best.pt` for export.
+
+Only complete latest checkpoints, any changed best weights and matching SQLite history advance `runs/v11-01/current.json`. After a loss, charts, weights, optimizers, model RNGs, learning rate and source schedule roll back together. Individual row draws restart fresh.
+
+`--replacements` defaults to zero. A replacement requires confirmed removal of the lost contract, remaining funds and an eligible machine. Training or storage failures do not trigger a new rental. In a fleet the replacement must have the same GPU count as the lost host. Healthy hosts keep their downloads, but all replicas restart from the same generation.
+
+**Paid:** to continue later, authorize a new lease with `--resume`. Use it even at step zero if the controller claimed the name before finding an offer.
+
+```sh
+uv run --locked waltzer-remote run v11-01 --resume \
+  --gpu 'RTX 5090' --on-demand --max-hourly 0.65 \
+  --max-download 0.003 --max-upload 0.006 --minutes 180 --budget 4 --yes
+```
+
+A new lease can change markets. The model, pack, mix and training settings must match exactly. For a fleet, repeat `fleet` with `--resume`, a new lease allowance, the same total GPU count and merge interval, and a higher step limit or none.
+
+## Fetch a checkpoint
+
+These commands do not rent. To inspect the original `copy-01` run, fetch its committed history and open the local dashboard:
+
+```sh
+uv run --locked waltzer-remote fetch copy-01 --history-only
+uv run --locked waltzer-remote watch copy-01
+```
+
+For history and all published checkpoint files, run:
+
+```sh
+uv run --locked waltzer-remote fetch copy-01
+```
+
+`fetch` verifies files and prints their local paths without deserializing remote weights. You can fetch and watch historical runs even when their recipes are ineligible for resume.

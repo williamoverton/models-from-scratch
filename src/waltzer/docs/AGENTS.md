@@ -1,0 +1,8 @@
+# Public documentation
+
+- Keep the [model card](../README.md) about what Waltzer is, who it is for, measured results, limitations and how to try it. Keep the [guide index](README.md) short. Link to the owning page instead of appending manuals to either README.
+- Change setup or the first continuation → [Getting started](getting-started.md). Change model behavior, shapes, cache or sampling → [Architecture](architecture.md). Check the shared implementation, not an old release or a research proposal.
+- Change tokenizer, packs or source shares → [Training data](data.md). Change local controls, metrics or recovery → [Local pretraining](pretraining.md). Change credentials, lease controls, fleet behavior or R2 → [Remote training](remote-training.md). Distinguish read-only commands from paid actions.
+- Change a scoring protocol → [Base evaluation](evaluation.md) or [Assistant experiments](assistant-experiments.md). Change schema preparation or post-training → [Tool calling](tool-calling.md). Change bundle or wire formats → [Release and export](release.md) and the [standalone card](../release/README.md) where relevant.
+- Update the relevant page with the change. Give the prerequisite, a workspace-root command, the expected output or stopping point, and the limits that matter. Check file paths, option names, anchors and incoming links against the workspace. Keep a single home for each procedure.
+- Describe what works today. Keep dated tradeoffs in the [design log](../../../design-log/), trials and interpretations in the [experiment log](../../../EXPERIMENTS_LOG.md), and agent rules here, not in public guides. Don't infer a capability from a lower training loss.
