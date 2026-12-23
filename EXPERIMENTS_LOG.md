@@ -29,6 +29,8 @@ The last three rows use separately trained assistant copies, not the base weight
 
 The notebook is chronological. To follow one question across several days:
 
+- **How is the main 8K run doing?** [Checkpoint recovery and early reasoning](#23-december--the-main-8k-run) and [RTX 2080 generation speed](#23-december--sampling-at-8k-on-the-rtx-2080).
+
 - **What changed in the loop?** [Pass conditioning](#19-december-0329-utc--keep-the-existing-gates-drop-extra-conditioning), [working memory](#20-december-1226-utc--working-memory-at-1008m-targets), [two versus three passes](#20-december-1955-utc--neither-removing-convolution-nor-adding-a-third-reader-pass-pays-off), [attention residuals](#20-december-1504-utc--default-to-attention-residuals-in-new-experiments) and [MTP](#20-december-2122-utc--verified-mtp-speed-at-1008m).
 - **Where should the parameters go?** [Narrow centres](#19-december-0433-utc--more-small-layers-helped-context-not-yet-coherent-output), [wider edges](#20-december-0942-utc--wider-edges-at-1008m), [parallel branches](#19-december-2203-utc--close-the-parallel-comparison) and [convolution versus local attention](#21-december-1049-utc--the-original-and-all-three-local-attention-counts-at-76k).
 - **Does compression buy better thinking?** [Four-token versus sixteen-token states](#20-december-1058-utc--the-hierarchy-uses-phrases-much-more-than-concepts), [same time versus same data](#21-december-1148-utc--the-hierarchy-is-still-ahead-by-time-not-by-exposure) and [the fresh equal-hour comparison](#21-december-1227-utc--pre-register-an-equal-hour-comparison).
@@ -2824,6 +2826,87 @@ without extra changes. A 4090 needs a validation strategy at that length.
 measure convergence, sample quality, or browser inference. The four Vast
 leases, including an interrupted spot attempt, were destroyed. The posted
 charges totaled $0.241 including storage and transfers.
+
+## 23 December · The main 8K run
+
+`w11-8k-01` is the incremental v1.1 base run, not a continuation of the
+short 1K-context trials. It uses the 53,744,638-parameter copy model, two
+passes, one 8,192-token window per update and the new 32K-row pack. Each
+row supplies four windows. Warm up over 4M positions, then hold the
+learning rate at 0.0006. Compare fixed validation samples **within** this
+run. Changing the pack and context changes which text gets scored.
+
+**What counted as saved?** The first interruptible worker reached about
+3,800 updates but left only one in R2. We stopped a second one cleanly
+at 40 and switched to on-demand. An interrupted FineWeb read then ended
+the first on-demand attempt before it could publish again. A local save
+at 2,500 didn't survive losing the host. None of the discarded steps
+count towards the totals below.
+
+The shard matched the local pack. We reproduced a timeout after 4 MiB
+and verified that a fresh download passed the original hash. On an
+isolated 2080 run, three failed background downloads led to a final save
+at update 204, followed by the error. This avoids silently training on
+an incomplete corpus. The next on-demand 5090 resumed from 40, verified
+all 6,796 shards and sustained about 104,000 targets/s including validation
+and saves. We restored the R2 history at 12,500 and 62,500 and matched
+all eight sources and the combined loss against the live history.
+
+**Can it use a changed fact?** We tested frozen base weights on the 2080
+without assistant lessons. At 286.72M tokens, the model matched 35 of 48
+unseen words to the right heading, yet none of eight continuations of
+`Mammals: Cow, Monkey` began with a new mammal. In 384 list-recall cases
+it copied at least one complete item 137 times and all four zero times.
+Recognising a category, extending a list and repeating a list are different
+tasks. See the [list and recall protocol](src/waltzer/docs/evaluation.md).
+
+| Development probe | 286.72M | 409.60M |
+| --- | ---: | ---: |
+| Validation loss | 3.0150 | 2.9448 |
+| Read a person's count from two stated counts / 104 | 54 | 73 |
+| Both people right in the same story / 52 | 2 | 21 |
+| Give or take, correct first number / 104 | 0 | 0 |
+| Bare addition or subtraction, correct first number / 26 | 0 | 0 |
+| Both everyday outcomes preferred, Q&A / 16 | 0 | 0 |
+| Both everyday outcomes preferred, plain prose / 16 | 0 | 1 |
+
+For arithmetic we used all 13 positive pairs `a > b` with `a + b ≤ 9`
+and `a - b ≠ b`. Neither correct result is an input. Four sets of names
+and objects give 52 matched stories. Change giving to taking, keep the
+numbers fixed, and let the model complete a stem such as `Sally has `.
+It copied one of the two numbers on all 104 prompts at both checkpoints.
+At 409.60M it answered **5** whether John took two of Sally's five apples
+or gave her two more. Plain prose instead of Q&A yielded 2/104 then 0/104.
+
+For cause and effect, compare the summed log probabilities of two endings
+under both conditions. Credit a pair only when the model prefers the
+right ending **both ways**. At 409.60M one free sample said “The plants
+will grow slowly” after watering a seed. Yet it preferred growth over
+dormancy even for a seed stored completely dry. The single successful
+prose pair contrasted a stone with a helium balloon. These are small
+development diagnostics, not a test of a trained assistant or a reason
+to stop pretraining.
+
+## 23 December · Sampling at 8K on the RTX 2080
+
+We timed the frozen 85,000-update weights on the local 8 GiB card. Each
+row is the median of three warm, batch-one runs with 513 sampled tokens,
+temperature 0.9 and end-of-document stopping disabled for equal lengths.
+Timing includes sampling and UTF-8 decoding, not model loading or terminal
+rendering. Steady speed excludes the first 33 tokens and graph capture.
+
+| Weights and decoder | Prompt tokens | First token | Steady tokens/s | Whole request tokens/s |
+| --- | ---: | ---: | ---: | ---: |
+| FP32 checkpoint with autocast | 16 | 30.9 ms | 112.2 | 110.7 |
+| FP16 with fused QKV | 16 | 27.4 ms | 125.9 | 124.4 |
+| FP16 with fused QKV | 7,679 | 104.5 ms | 125.4 | 121.4 |
+
+Longer prompts cost more up front. With the same 8K cache, sampling
+one more token cost almost the same. The first cold FP16 prompt took
+1.38 seconds to produce its first token. PyTorch used an unfused RMSNorm
+path for mixed input and weight types. This comparison changes both
+weight precision and projection layout, so it doesn't isolate either
+speedup. It says nothing about WebGPU or INT8.
 
 ## Research notes and hypotheses
 
