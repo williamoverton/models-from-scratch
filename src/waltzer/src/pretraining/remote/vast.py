@@ -163,7 +163,10 @@ def offers(policy: RentalPolicy) -> list[Offer]:
             continue
         gpu_hourly = row["dph_base"]
         if policy.bid is not None:
-            gpu_hourly = max(row["min_bid"], gpu_hourly) if policy.fleet else policy.bid
+            # Vast advertises a floor, not a winning bid. Quote the increment before ranking.
+            gpu_hourly = round(max(row["min_bid"], gpu_hourly) + 0.001, 6) if policy.fleet else policy.bid
+            if gpu_hourly > policy.bid:
+                continue
         hourly = max(row["dph_total"], gpu_hourly + disk)
         flops = row.get("total_flops")
         tflops = float(flops) if _amount(flops) else 0.0

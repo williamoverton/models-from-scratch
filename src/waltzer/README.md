@@ -426,7 +426,9 @@ uv run --locked waltzer-remote fleet fleet-base --model read-base \
   substitute another. Pinned IDs exclude automatic replacements.
 - For interruptible machines replace `--on-demand` in both commands with
   e.g. `--bid 0.30`. In fleet mode this is a ceiling for the **whole host**
-  excluding disk. The controller bids the quoted minimum eligible price.
+  excluding disk. The controller bids $0.001/hour above the higher of the
+  advertised minimum and current GPU price. The search includes this increment
+  and skips offers that would exceed the bid or hourly cap.
 - `--until-step` is an optional research limit **per replica** and must
   end on a merge boundary. The example processes 1,500 × 4 × 1,024 positions
   per GPU. Without a step limit the fleet runs until Stop or a lease or
