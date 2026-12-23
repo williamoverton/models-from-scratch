@@ -112,6 +112,16 @@ def _rows(*args: str) -> list[dict]:
     return rows
 
 
+def _matches_price(offer: Offer, row: dict, max_hourly: float) -> bool:
+    """Check both billing totals without relaxing the approved GPU bid or hourly limit."""
+    base, disk, total = (row.get(key) for key in ("dph_base", "storage_total_cost", "dph_total"))
+    if not all(map(_amount, (base, disk, total))):
+        return False
+    # Vast can round the disk fraction differently on the offer and the contract.
+    limit = min(max_hourly, math.nextafter(offer.hourly, math.inf))
+    return base <= offer.gpu_hourly and max(offer.gpu_hourly + disk, total) <= limit
+
+
 def _matches_gpu(policy: RentalPolicy, name: str, count: int) -> bool:
     return (_positive_int(count) and policy.min_gpus <= count <= policy.max_gpus
             and isinstance(name, str) and bool(name.strip())
@@ -306,13 +316,9 @@ class VastPool:
             raise RuntimeError(f"No approved quote for Vast instance {instance_id}")
         if not _positive_int(row.get("machine_id")) or row["machine_id"] != offer.machine_id:
             raise RuntimeError(f"Vast instance {instance_id} does not match the selected machine")
-        disk = row.get("storage_total_cost")
         if (row.get("is_bid") is not (policy.bid is not None) or row.get("verification") != "verified"
                 or row.get("gpu_name") != offer.gpu or not _positive_int(row.get("num_gpus"))
-                or row["num_gpus"] != offer.gpus
-                or not _amount(row.get("dph_base")) or row["dph_base"] > offer.gpu_hourly
-                or not _amount(disk) or offer.gpu_hourly + disk > offer.hourly
-                or not _amount(row.get("dph_total")) or row["dph_total"] > offer.hourly):
+                or row["num_gpus"] != offer.gpus or not _matches_price(offer, row, policy.max_hourly)):
             fields = ("is_bid", "verification", "gpu_name", "num_gpus", "dph_base", "storage_total_cost", "dph_total")
             quoted = {key: row.get(key) for key in fields}
             raise RuntimeError(f"Vast instance {instance_id} does not match the {policy.market} quote: {quoted!r}")
