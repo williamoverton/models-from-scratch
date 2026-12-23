@@ -2617,6 +2617,79 @@ next publication or Stop. A hard interruption can discard more than one
 interval's worth of provisional progress. The two active runs kept their
 original synchronous worker. No distributed run or measured speedup yet.
 
+### 23 December · Base and Copy at one billion positions
+
+Both runs reached update 244,100: **999,833,600 positions, 997,615,225
+scored targets** each after the Wikipedia citation mask. Neither skipped an
+update for overflow. The best and last scheduled validation was at 240,000,
+not the final save. Both used the same 480 held-out windows.
+
+| Run | Validation loss | Q&A | Wikipedia | Wall targets/s, updates 100k–244.1k |
+| --- | ---: | ---: | ---: | ---: |
+| `base-01` | 2.97984 | 3.38225 | 2.43075 | 80,990 |
+| `copy-01` | 2.93185 | 3.33051 | 2.38238 | 79,262 |
+
+Copy won on all eight sources, a 4.7% reduction in aggregate perplexity.
+The wall rates include the old synchronous checkpoint pauses. Keep Copy as
+the first candidate for further training. We still need generation and
+assistant comparisons: lower next-token loss alone does not prove either.
+
+Verified each R2 generation's latest, best and history sizes and checksums,
+and checked the restored history through the final update. Both 5090s were
+released. At 13:20 UTC Vast reported $2.668 for Base and $3.158 for Copy
+including prior attempts.
+
+### 23 December · Can cheap GPUs train one Waltzer together?
+
+Tested [independent replicas](design-log/2026-12-23-waltzer-independent-gpu-replicas.md)
+on `read-base`. Each GPU runs AdamW on its own four-row batches for 500
+updates. Average the changes from the last common model, then use Nesterov
+momentum (0.9, outer LR 0.7) to update that model. Keep the private AdamW
+states. The RTX 2080 calculation matched PyTorch SGD with Nesterov through
+a momentum restore without moving the parameter buffers.
+
+The first three-card trial stalled sending the 107 MB average back through
+the workstation. After about eight minutes the two Swedish cards had received
+only 34–35 MB each. No checkpoint advanced. Switched to local files for
+co-located ranks and temporary R2 objects for other machines. Each machine
+sums in FP32 in rank order. All must agree on the resulting FP16 average.
+
+| Layout | Scored targets | Wall targets/s | Median slowest exchange | Validation loss |
+| --- | ---: | ---: | ---: | ---: |
+| `fleet-local-01`: 2× RTX 4000 Ada, one interruptible host | 20,433,443 | 55,157 | 2.8 s | 4.64872 |
+| `fleet-pilot-01`: 2× RTX 4070 Ti Super and 1× RTX 5080, two on-demand hosts | 30,646,065 | 71,502 | 51.2 s | 4.58513 |
+
+Five rounds each, timed from the start barrier through the last report.
+Includes validation and waiting for peers, excludes provisioning and draining
+the final upload. Verified one downloader and two active trainers on each
+dual-card host. Training started before the entire pack arrived. The different
+GPUs and network links mean this is not a controlled hardware comparison.
+
+**Learning per token is the problem.** At 20,435,219 targets single-GPU
+Base had already reached 4.10904, versus 4.64872 for the local pair at
+almost exactly the same count. The pair had half as many sequential updates
+and only five shared updates. Warmup advanced per replica, and each drew
+from a growing shard pool rather than the full pack. This doesn't isolate
+the cause. Before a longer DiLoCo run, compare shorter merge intervals
+on one host with the same sampler and warmup budget. Wider intervals could
+raise throughput across hosts while making learning per token worse.
+
+**Recovery.** A spot host lost SSH during staging. The R2 pointer stayed
+at 2,500. Restored the three private checkpoints on separate 4090, 5080
+and 3080 machines, verified identical weights and outer momentum, then
+requested Stop during training. All finished at update 3,000 (36,776,112
+targets, validation 4.40583). This round's longest exchange was 93.4 s.
+Verified both pilot histories, model files and optimizer objects. No temporary
+exchange files or rentals remained. This exercised a fresh lease after
+interruption, not automatic replacement of a lost fleet member.
+
+[Vast's minimum bid](https://docs.vast.ai/host/optimization-guide.md) is a
+floor. Quote an extra $0.001/hour per machine within both price ceilings.
+The contract check also encountered a disk-total rounding difference of one
+floating-point increment. Allow that difference only within the hard cap.
+At 13:20 UTC Vast reported **$1.24 of the $3 pilot budget**, including failed
+starts and transfers. The two pilot generations occupy 4.73 GB in R2.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.
