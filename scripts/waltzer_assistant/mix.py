@@ -128,7 +128,7 @@ def run(snapshot, condition, steps, directory):
         raise ValueError('Expected FP32 weights.')
     snapshot_sha = _sha256(snapshot)
     tokens = batch * architecture.context_length
-    config = PretrainSettings(model=architecture, batch_size=batch, seed=seed, eval_batches=60 // batch,
+    config = PretrainSettings(model=architecture, batch_size=batch, seed=seed,
                               pretrain_peak_lr=1e-4, pretrain_final_lr=3e-5,
                               pretrain_warmup_tokens=100 * tokens, pretrain_decay_end_tokens=steps * tokens)
     splits = bundle.open_training(stop, verify_shards=False)

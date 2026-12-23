@@ -36,8 +36,8 @@ class RentalPolicy:
             raise ValueError("Expected two-letter Vast country codes")
         if not _positive_int(self.min_gpus) or not _positive_int(self.max_gpus) or self.min_gpus > self.max_gpus:
             raise ValueError("Expected positive ordered GPU count limits")
-        if not self.fleet and (self.max_gpus != 1 or self.gpu.lower() == "any"):
-            raise ValueError("Single leases require one GPU of a specific type")
+        if not self.fleet and (self.min_gpus != self.max_gpus or self.gpu.strip().lower() == "any"):
+            raise ValueError("Single-machine leases require an exact GPU count and a specific GPU name")
         if self.fleet and any(c not in _COUNTRIES for c in self.countries):
             raise ValueError("Fleet hosts must be in the UK or EU")
         if not _positive_int(self.disk_gb):
@@ -131,7 +131,8 @@ def _matches_gpu(policy: RentalPolicy, name: str, count: int) -> bool:
 def offers(policy: RentalPolicy) -> list[Offer]:
     """Search the selected market and fail closed on incomplete pricing."""
     gpu = "" if policy.gpu.lower() == "any" else f"gpu_name={policy.gpu.replace(' ', '_')} "
-    count = (f"num_gpus>={policy.min_gpus} num_gpus<={policy.max_gpus}" if policy.fleet else "num_gpus=1")
+    count = (f"num_gpus>={policy.min_gpus} num_gpus<={policy.max_gpus}" if policy.fleet
+             else f"num_gpus={policy.min_gpus}")
     query = (
         f"{count} verified=true rentable=true direct_port_count>=1 cpu_arch=amd64 "
         "cuda_vers>=13.2 compute_cap>=800 gpu_ram>=16 inet_down>=300 inet_up>=50 "

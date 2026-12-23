@@ -1,4 +1,4 @@
-"""Single-purpose GPU process. No Vast credentials, R2 key, or ability to rent another host."""
+"""Single-host training worker. No Vast credentials, R2 key, or ability to rent another host."""
 
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 import json
@@ -14,6 +14,7 @@ from threading import Event, Thread
 from model_training.progress import TrainingStarted
 import torch
 
+from ..distributed import check_devices
 from ..pretrain_checkpoint import BEST, LATEST
 from ..pretraining import run_pretraining
 from .protocol import ROOTS, send, settings
@@ -159,10 +160,10 @@ def _train(channel: Channel, stream: RemoteRows, uploads: CheckpointUploads) -> 
         if step == 1 or step % (5 * config.checkpoint_interval) == 0 or stop.is_set():
             uploads.submit(step)
 
-    config = settings()
+    config = settings(global_batch=job["global_batch"])
     run_pretraining(report, stop, **{key: Path("data") / root for key, root in ROOTS.items()},
                     run_dir=_RUN, config=config, generate_previews=False, on_checkpoint=checkpoint, stream=stream,
-                    log=logging.getLogger("waltzer"), sample_prompt=lambda: "", step_delay=lambda: 0.0)
+                    gpus=job["gpus"], log=logging.getLogger("waltzer"), sample_prompt=lambda: "", step_delay=lambda: 0.0)
     # Stop can arrive at a checkpoint boundary just after the regular save hook returned.
     uploads.wait()
     if saved != uploads.committed:
@@ -175,9 +176,11 @@ def main() -> None:
     """Reserve stdout for the controller; send user-readable training logs to stderr."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     channel = Channel()
-    if torch.cuda.device_count() != 1 or not torch.cuda.is_bf16_supported(including_emulation=False):
-        raise RuntimeError("Expected exactly one CUDA GPU with native BF16")
-    logging.info("Worker: %s, PyTorch %s", torch.cuda.get_device_name(), torch.__version__)
+    gpus = channel.job["gpus"]
+    if torch.cuda.device_count() != gpus or not torch.cuda.is_bf16_supported(including_emulation=False):
+        raise RuntimeError("Visible GPU count or native BF16 support does not match the contract")
+    check_devices(gpus, channel.job["global_batch"])
+    logging.info("Worker: %s × %s, PyTorch %s", gpus, torch.cuda.get_device_name(), torch.__version__)
     _RUN.mkdir(exist_ok=True)
     files = channel.job.pop("downloads")
     training = {path: item for path, item in files.items() if item.get("train")}

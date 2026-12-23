@@ -121,7 +121,7 @@ def _run_training(*, tool_config: ToolConfig | None = None, train=None) -> int:
         step_delay_seconds = launch.step_delay_seconds
         inputs = dict(**launch.pack_dirs(), run_dir=run_dir, config=PretrainSettings())
         train = partial(run_pretraining, **inputs, sample_prompt=lambda: generation_prompt,
-                        verify_shards=launch.verify_shards, init_from=launch.init_from)
+                        verify_shards=launch.verify_shards, init_from=launch.init_from, gpus=launch.gpus)
         title = "Waltzer v1.1 · Pretraining"
         if not headless:
             generation_request = Event()

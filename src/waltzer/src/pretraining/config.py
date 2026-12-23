@@ -28,6 +28,7 @@ class PretrainConfig:
     sample_prompt: str = "Nottinghamshire is located in the center of"
     verify_shards: bool = False
     headless: bool = False
+    gpus: int = 1
     step_delay_seconds: float = 0.0
 
     def pack_dirs(self) -> dict[str, Path]:
@@ -44,7 +45,7 @@ class PretrainSettings:
     """Architecture, update schedule, evaluation, and sampling for the pretrainer."""
 
     model: ModelConfig = ModelConfig()
-    batch_size: int = 2
+    batch_size: int = 2  # Global rows per optimizer update, not rows per GPU.
     seed: int = 42
     pretrain_peak_lr: float = 3e-4
     pretrain_final_lr: float = 3e-5
@@ -52,13 +53,22 @@ class PretrainSettings:
     pretrain_decay_end_tokens: int | None = 200_000_000
     report_interval: int = 100
     eval_interval: int = 500
-    eval_batches: int = 30
     checkpoint_interval: int = 200
     sample_temperature: float = 0.9
 
+    @property
+    def eval_batch_size(self) -> int:
+        """Bound validation memory on GPU zero even when the training batch spans many GPUs."""
+        return min(4, self.batch_size)
+
+    @property
+    def eval_batches(self) -> int:
+        """Keep the same 60 windows per source. Every evaluation batch size divides 60."""
+        return 60 // self.eval_batch_size
+
     def __post_init__(self) -> None:
-        if min(self.batch_size, self.report_interval, self.eval_interval, self.eval_batches,
-               self.checkpoint_interval) <= 0:
+        if type(self.batch_size) is not int or min(
+                self.batch_size, self.report_interval, self.eval_interval, self.checkpoint_interval) <= 0:
             raise ValueError("Batch sizes and training intervals must be positive.")
         if self.pretrain_warmup_tokens < 0 or (self.pretrain_decay_end_tokens is not None
                                               and self.pretrain_decay_end_tokens <= self.pretrain_warmup_tokens):

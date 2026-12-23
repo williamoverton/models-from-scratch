@@ -20,7 +20,7 @@ _ROOT = Path(__file__).resolve().parents[5]
 # List individual modules, not globs: even a local Python file can contain secrets.
 _MODULES = {
     "src/waltzer/src/pretraining": (
-        "__init__ config generation loop_telemetry pretrain_checkpoint pretrain_citations "
+        "__init__ config distributed generation loop_telemetry pretrain_checkpoint pretrain_citations "
         "pretrain_mix pretrain_packs pretraining remote/__init__ remote/protocol remote/stream "
         "remote/transfer remote/worker remote/diloco remote/stage remote/replica remote/reduction"
     ),

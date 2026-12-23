@@ -13,7 +13,7 @@ Waltzer v1.1 is a small English language model trained from scratch. Start with 
 
 - [Training data](data.md) lists the sources and their shares, then shows how to fit the tokenizer and pack the corpus.
 - [Local pretraining](pretraining.md) covers the dashboard, headless runs, previews, charts, checkpoints and recovery.
-- [Remote training](remote-training.md) covers Vast.ai and R2, from checking prices to recovering an interrupted single-GPU or fleet run. Renting costs money.
+- [Remote training](remote-training.md) covers Vast.ai and R2, from checking prices to recovering an interrupted single-host or fleet run. Renting costs money.
 - [Tool calling](tool-calling.md) explains how to prepare simulated conversations, fine-tune a copy of the base model and interpret held-out results.
 
 ## Evaluate and export

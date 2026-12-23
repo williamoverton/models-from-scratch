@@ -1,4 +1,4 @@
-"""Settings and line-delimited messages shared by the controller and one GPU worker."""
+"""Settings and line-delimited messages shared by the controller and training workers."""
 
 from dataclasses import asdict, replace
 import json
@@ -15,9 +15,9 @@ HISTORY = "pretrain-metrics.sqlite3"
 ROOTS = {name: path.name for name, path in PretrainConfig().pack_dirs().items()}
 
 
-def settings(interval: int | None = None) -> PretrainSettings:
-    """Align distributed reporting, validation and recovery with complete local rounds."""
-    config = PretrainSettings(batch_size=4, eval_batches=15,
+def settings(interval: int | None = None, *, global_batch: int = 4) -> PretrainSettings:
+    """Set the rows per Adam update and align fleet recovery with complete local rounds."""
+    config = PretrainSettings(batch_size=global_batch,
                               pretrain_peak_lr=6e-4, pretrain_decay_end_tokens=None,
                               checkpoint_interval=2500, eval_interval=5000, report_interval=100)
     if interval is None:
@@ -30,10 +30,10 @@ def settings(interval: int | None = None) -> PretrainSettings:
                    checkpoint_interval=align(5 * config.checkpoint_interval))
 
 
-def recipe(pack: str, interval: int | None = None) -> dict:
-    """Pin the model, source mix and schedule, not the host's random row draws."""
-    config = settings(interval)
-    spec = {**asdict(config), "model": config.model.to_mapping()}
+def recipe(pack: str, interval: int | None = None, *, global_batch: int = 4) -> dict:
+    """Pin the global update recipe, not the host topology or random row draws."""
+    config = settings(interval, global_batch=global_batch)
+    spec = {**asdict(config), "model": config.model.to_mapping(), "eval_batches": config.eval_batches}
     # This storage ID is part of the exact recipe compared on R2 resume.
     return json.loads(json.dumps({"candidate": "read-copy", "pack": pack, "settings": spec, "mix": MIX}))
 

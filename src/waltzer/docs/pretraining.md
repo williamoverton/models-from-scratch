@@ -1,8 +1,8 @@
 # Pretrain Waltzer locally
 
-Train Waltzer v1.1 on the [prepared text packs](data.md). The local trainer uses a single CUDA GPU. For a paid Vast.ai run with R2 recovery, see [remote training](remote-training.md).
+Train Waltzer v1.1 on the [prepared text packs](data.md). The default is one CUDA GPU. For a paid Vast.ai run with R2 recovery, see [remote training](remote-training.md).
 
-[Start](#start-the-dashboard) · [Read the charts](#read-the-charts) · [Sample text](#sample-text) · [Resume](#resume-or-start-from-weights) · [Run headless](#run-without-the-dashboard)
+[Start](#start-the-dashboard) · [Multiple GPUs](#use-several-gpus-on-one-machine) · [Read the charts](#read-the-charts) · [Sample text](#sample-text) · [Resume](#resume-or-start-from-weights) · [Run headless](#run-without-the-dashboard)
 
 ## Start the dashboard
 
@@ -14,11 +14,19 @@ uv run --locked waltzer pretrain
 
 Press **S** to start. Waltzer resumes the latest checkpoint in `trained-models/waltzer/runs/waltzer-v1.1-54M-base` if one exists. **X** requests a save and stop. **Q** stops and quits. Wait for the save to finish before closing the terminal.
 
-`pretrain` takes no training arguments. [PretrainConfig](../src/pretraining/config.py) sets paths, the sample prompt and launch behavior. `PretrainSettings` in the same file sets the training recipe. Each update uses two 1,024-token rows from one source. The local loader shuffles rows reproducibly within each source.
+`pretrain` takes no training arguments. [PretrainConfig](../src/pretraining/config.py) sets paths, the sample prompt and launch behavior. `PretrainSettings` in the same file sets the training recipe. By default each update uses two 1,024-token rows from one source. The local loader shuffles rows reproducibly within each source.
 
 Fused AdamW warms up to `3e-4` over four million window positions. Cosine decay reaches `3e-5` at 200 million positions, then holds. **Training continues until you stop it.** For an explicitly bounded experiment use [a trial](evaluation.md).
 
-The trainer captures the fixed-shape forward pass, loss and backward pass in a CUDA Graph. AdamW, loss scaling and overflow retries stay outside capture. The launcher enables expandable CUDA memory segments unless `PYTORCH_ALLOC_CONF` or `PYTORCH_CUDA_ALLOC_CONF` is already set. Leave room for validation and previews while the graph is resident.
+On one GPU the trainer captures the fixed-shape forward pass, loss and backward pass in a CUDA Graph. AdamW, loss scaling and overflow retries stay outside capture. The launcher enables expandable CUDA memory segments unless `PYTORCH_ALLOC_CONF` or `PYTORCH_CUDA_ALLOC_CONF` is already set. Leave room for validation and previews while the graph is resident.
+
+## Use several GPUs on one machine
+
+For either the dashboard or headless training, edit the defaults in [config.py](../src/pretraining/config.py) and run the same command once. Set `PretrainConfig.gpus` to the GPU count and `PretrainSettings.batch_size` to the **global** number of rows per update. It must be positive and divisible by the GPU count. All participating GPUs must be NVIDIA devices with native BF16 support. Multi-GPU training is unbenchmarked.
+
+For example, with `gpus = 2` the default batch of two gives each GPU one row. Set `batch_size = 4` for two rows each. PyTorch DistributedDataParallel (DDP) splits the work across one process per GPU. Each gets a different slice of the same batch. NCCL synchronizes gradients before every optimizer update. Only the lead process (rank zero) runs validation, records metrics and saves checkpoints.
+
+The learning-rate schedule advances by `batch_size × 1,024` positions per update, regardless of GPU count. Increasing the global batch means fewer updates before decay ends. Reporting, validation and save intervals still count updates.
 
 ## Read the charts
 
@@ -55,7 +63,7 @@ Press **D** to add a delay after each update. Enter seconds, for example `0.5`, 
 | `pretrain-metrics.sqlite3` | Reopen the charts. Resume removes points newer than the restored step. |
 | `training.log` | Inspect messages and errors. Each new start rotates the previous nonempty log to `.1`, keeping up to 1,000 archives. |
 
-The trainer saves every 200 updates, on validation improvements and at cooperative stop. To **resume**, keep the same run directory, model and context, tokenizer, manifests, source mix, batch size, seed and learning-rate schedule. A failed restore does not silently start a new model.
+The trainer saves every 200 updates, on validation improvements and at cooperative stop. To **resume**, keep the same run directory, model and context, tokenizer, manifests, source mix, global batch size, seed and learning-rate schedule. You can change the GPU count if it still divides the global batch. A failed restore does not silently start a new model.
 
 To **reuse weights only**, choose a fresh `PretrainConfig.run_dir` and point `PretrainConfig.init_from` to a compatible latest or best checkpoint. The architecture, context and tokenizer must match. The optimizer, data cursor, counters and history start fresh. Set `init_from` back to `None` before resuming the new run. Use this route if the source mix changes.
 

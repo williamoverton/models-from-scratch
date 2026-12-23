@@ -48,7 +48,7 @@ def _record(history: MetricsHistory, step: int, metrics: dict) -> None:
 
 
 def follow(connection: Connection, store: RunStore, directory: Path, pack: dict, until: int | None,
-           stop: Event, log: logging.Logger, reserve_upload) -> None:
+           stop: Event, log: logging.Logger, reserve_upload, *, gpus: int) -> None:
     """An orderly stop requires a matching durable step, not just a clean SSH exit."""
     events = Queue(maxsize=128)
     path = directory / HISTORY
@@ -61,7 +61,7 @@ def follow(connection: Connection, store: RunStore, directory: Path, pack: dict,
         try:
             last = store.state["step"]
             spec = store.state["recipe"]
-            send(process.stdin, "start", step=last, until=until,
+            send(process.stdin, "start", step=last, until=until, gpus=gpus, global_batch=spec["settings"]["batch_size"],
                  manifest=spec["pack"].rsplit("/", 1)[1], downloads=store.downloads(pack))
             started = stopping = stopped = False
             snapshot_step = None

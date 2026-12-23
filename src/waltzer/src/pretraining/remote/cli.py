@@ -1,4 +1,4 @@
-"""Control a single Vast.ai trainer or a distributed Waltzer fleet."""
+"""Train on one Vast.ai machine or a distributed Waltzer fleet."""
 
 import argparse
 import math
@@ -28,9 +28,12 @@ def _market(parser, *, fleet: bool = False) -> None:
     if fleet:
         parser.add_argument("--min-gpus", type=int, default=1, help="Minimum rented GPUs per machine (default 1)")
         parser.add_argument("--max-gpus", type=int, default=8, help="Maximum rented GPUs per machine (default 8)")
+    else:
+        parser.add_argument("--gpus", type=int, default=1, metavar="N",
+                            help="Exact GPU count on one machine (default 1; multiple GPUs require native BF16)")
     market = parser.add_mutually_exclusive_group(required=True)
     market.add_argument("--bid", type=float, help=("Maximum interruptible bid per machine, USD/hour excluding disk"
-                                                  if fleet else "Interruptible GPU bid, USD/hour excluding disk"))
+                                                  if fleet else "Fixed interruptible bid per machine, USD/hour excluding disk"))
     market.add_argument("--on-demand", action="store_true", help="Rent at the advertised on-demand rate instead of bidding")
     parser.add_argument("--max-hourly", type=float, required=True, help="Maximum per machine including disk, USD/hour")
     parser.add_argument("--disk-gb", type=int, default=180)
@@ -57,7 +60,8 @@ def _parser() -> argparse.ArgumentParser:
             action.add_argument("--history-only", action="store_true")
         elif command == "cleanup":
             action.add_argument("--yes", action="store_true", required=True, help="Authorize cleanup")
-    for name, description in (("run", "Lease one GPU and train"), ("fleet", "Train one model across all rented GPUs")):
+    for name, description in (("run", "Train synchronously on one machine"),
+                              ("fleet", "Train one model across all rented GPUs")):
         action = commands.add_parser(name, help=description)
         action.add_argument("directory", metavar="NAME", type=_directory)
         action.add_argument("--yes", action="store_true", required=True, help="Authorize this rental plan")
@@ -73,6 +77,9 @@ def _parser() -> argparse.ArgumentParser:
             action.add_argument("--hosts", type=int, default=2, help="Distinct machines to rent (default 2)")
             action.add_argument("--offer", type=int, action="append", default=[], help="Pin one offer ID per host; repeat")
             action.add_argument("--sync-steps", type=int, default=500, help="Local AdamW updates per merge (default 500)")
+        else:
+            action.add_argument("--global-batch", type=int, default=4, metavar="ROWS",
+                                help="Total rows per update, divisible by --gpus (default 4; keep fixed on resume)")
     return parser
 
 
@@ -106,7 +113,8 @@ def _execute(args) -> None:
     if args.command in ("offers", "run", "fleet-offers", "fleet"):
         fleet = args.command in ("fleet", "fleet-offers")
         policy = RentalPolicy(args.gpu, args.bid, args.disk_gb, args.max_download, args.max_upload, args.max_hourly,
-                              min_gpus=args.min_gpus if fleet else 1, max_gpus=args.max_gpus if fleet else 1, fleet=fleet)
+                              min_gpus=args.min_gpus if fleet else args.gpus,
+                              max_gpus=args.max_gpus if fleet else args.gpus, fleet=fleet)
         if args.command == "fleet-offers":
             print("Offer      Machine   Region GPUs  GPU                TFLOPS/$  GPU+disk/h  Download/GB  Upload/GB")
             for o in offers(policy):
@@ -114,9 +122,9 @@ def _execute(args) -> None:
                       f"${o.hourly:<10.4f} ${o.download:<11.5f} ${o.upload:.5f}")
             return
         if args.command == "offers":
-            print("Offer      Country  GPU                GPU+disk/h  Download/GB  Upload/GB")
+            print("Offer      Country  GPUs  GPU                Host+disk/h Download/GB  Upload/GB")
             for offer in offers(policy):
-                print(f"{offer.id:<10} {offer.country:<8} {offer.gpu:<18} ${offer.hourly:<10.4f} "
+                print(f"{offer.id:<10} {offer.country:<8} {offer.gpus:<5} {offer.gpu:<18} ${offer.hourly:<10.4f} "
                       f"${offer.download:<11.5f} ${offer.upload:.5f}")
             return
         if not (args.minutes >= 5 and args.replacements >= 0 and math.isfinite(args.budget) and args.budget > 0):
@@ -132,7 +140,7 @@ def _execute(args) -> None:
 
             if args.until_step is not None and (args.until_step < 1 or (args.until_step != 1 and args.until_step % 100)):
                 raise ValueError("--until-step must be 1 or a positive multiple of 100")
-            run(args.directory, policy, **options)
+            run(args.directory, policy, global_batch=args.global_batch, **options)
         return
 
     directory = args.directory

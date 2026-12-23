@@ -21,6 +21,7 @@ from shared.precision import autocast, use_bf16
 from shared.sampling import SAMPLE_INTERVAL
 
 from .config import PretrainSettings
+from .distributed import DistributedBatch, check_devices, distributed_batch
 from .generation import create_pretraining_preview
 from .loop_telemetry import observe_loops
 from .pretrain_citations import WikipediaCitationFilter
@@ -123,14 +124,14 @@ def _validate(model: LanguageModel, validation: dict[str, PackedSplit], config: 
         loop_samples = []
         for index, source in enumerate(SOURCES):
             split = validation[source]
-            sample_size = min(len(split), config.batch_size * config.eval_batches)
+            sample_size = min(len(split), config.eval_batch_size * config.eval_batches)
             rng = np.random.Generator(np.random.PCG64([config.seed, index, 0, 1]))
             indices = rng.choice(len(split), size=sample_size, replace=False)
             total = 0.0
-            for start in range(0, sample_size, config.batch_size):
+            for start in range(0, sample_size, config.eval_batch_size):
                 if stop_event.is_set():
                     return None
-                batch = split.batch(indices[start:start + config.batch_size], device)
+                batch = split.batch(indices[start:start + config.eval_batch_size], device)
                 with autocast():
                     if start == 0:
                         with observe_loops(model) as sample:
@@ -159,7 +160,7 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
            optimizer: torch.optim.AdamW, scaler: torch.amp.GradScaler, sample_prompt: Callable[[], str],
            init_from: Path | None, generation_request: Event | None, step_delay: Callable[[], float],
            generate_previews: bool, on_checkpoint: Callable[[int], None] | None,
-           stream: TrainingStream | None, rounds: TrainingRounds | None = None) -> None:
+           stream: TrainingStream | None, rounds: TrainingRounds | None, parallel: DistributedBatch | None) -> None:
     """Keep source weights, the update schedule, validation and best record stable across resumes."""
     metadata = make_metadata(config, bundle)
     if rounds is not None:
@@ -298,6 +299,8 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
         checkpoint()
 
     training_graph = None
+    # In DDP the loader stages one host batch; each rank transfers only its own rows to CUDA.
+    batch_device = device if parallel is None else torch.device("cpu")
     while not stop_event.is_set():
         started = perf_counter()
         source, batch_index = source_batch(progress.step, mix_start_step, mix_offsets)
@@ -306,23 +309,30 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
         else:
             rows = stream.sample(source, config.batch_size)
         batch, targets = splits.train[source].counted_batch(
-            rows, device, citation_filter if source == "wikipedia" else None,
+            rows, batch_device, citation_filter if source == "wikipedia" else None,
         )
         learning_rate = _learning_rate(config, (progress.step + 1) * tokens_per_step)
         for group in optimizer.param_groups:
             group["lr"] = learning_rate
         # A skipped update retries the same rows and learning rate.
         while not stop_event.is_set():
-            if training_graph is None:
-                training_graph = _TrainingGraph(model, batch, scaler)
-            loss = training_graph(batch)
+            if parallel is not None:
+                loss = parallel.backward(batch, targets, learning_rate)
+            else:
+                if training_graph is None:
+                    training_graph = _TrainingGraph(model, batch, scaler)
+                loss = training_graph(batch)
             loss_value = loss.item()
             if not isfinite(loss_value):
                 del loss
                 log.error("Tracing non-finite loss %s before update %s (%s, rows %s).",
                           loss_value, progress.step + 1, source, rows.tolist())
-                with autocast():
-                    log_forward_failure(model, lambda: model.loss(*batch), log)
+                # Replay one GPU's worth of rows at a time, before updating the model.
+                width = config.batch_size if parallel is None else parallel.local_batch_size
+                with torch.no_grad(), autocast():
+                    for start in range(0, config.batch_size, width):
+                        part = tuple(t[start:start + width].to(device) for t in batch)
+                        log_forward_failure(model, lambda: model.loss(*part), log)
                 raise FloatingPointError(f"Non-finite pretraining loss before update {progress.step + 1}.")
             scaler.step(optimizer)
             scaler.update()
@@ -450,17 +460,21 @@ def run_pretraining(report: ProgressCallback, stop_event: Event, *, data_dir: Pa
                     generation_request: Event | None = None,
                     config: PretrainSettings = PretrainSettings(), generate_previews: bool = True,
                     on_checkpoint: Callable[[int], None] | None = None,
-                    stream: TrainingStream | None = None, rounds: TrainingRounds | None = None) -> None:
+                    stream: TrainingStream | None = None, rounds: TrainingRounds | None = None,
+                    gpus: int = 1) -> None:
     """Run until stopped; notify synchronously after metrics and checkpoint files are complete."""
     initial_delay = step_delay()
     if not isfinite(initial_delay) or initial_delay < 0:
         raise ValueError("PretrainConfig.step_delay_seconds must be finite and nonnegative.")
     if stop_event.is_set():
         return
+    if rounds is not None and gpus != 1:
+        raise ValueError("Fleet replicas and single-host synchronized training are separate launch modes.")
     if not torch.cuda.is_available():
         raise RuntimeError("Waltzer pretraining requires CUDA.")
-    device = torch.device("cuda", torch.cuda.current_device())
-    with lock_run(run_dir):
+    check_devices(gpus, config.batch_size)
+    device = torch.device("cuda", 0 if gpus > 1 else torch.cuda.current_device())
+    with lock_run(run_dir), torch.cuda.device(device):
         log.info("Opening pretraining data: %s, %s, %s, %s, %s, %s and %s (full shard verification %s)",
                  data_dir, fineweb_dir, arxiv_dir, youtube_dir, primeintellect_math_dir, swallow_math_dir,
                  fineweb_edu_dir, "on" if verify_shards else "off")
@@ -480,10 +494,14 @@ def run_pretraining(report: ProgressCallback, stop_event: Event, *, data_dir: Pa
         optimizer = torch.optim.AdamW(model.parameters(), lr=config.pretrain_peak_lr, fused=True)
         bf16 = use_bf16()
         scaler = torch.amp.GradScaler("cuda", enabled=not bf16)
-        log.info("%s, CUDA Graph %s autocast, fused AdamW, %s parameters, context %s, batch size %s",
-                 device, "BF16" if bf16 else "FP16", sum(parameter.numel() for parameter in model.parameters()),
-                 config.model.context_length, config.batch_size)
-        _train(report, stop_event, log=log, run_dir=run_dir, bundle=bundle, splits=splits, config=config,
-               device=device, model=model, optimizer=optimizer, scaler=scaler, sample_prompt=sample_prompt,
-               init_from=init_from, generation_request=generation_request, step_delay=step_delay,
-               generate_previews=generate_previews, on_checkpoint=on_checkpoint, stream=stream, rounds=rounds)
+        log.info("%s, CUDA Graph %s autocast, fused AdamW, %s parameters, context %s, "
+                 "global batch %s (%s GPUs × %s rows)",
+                 "DDP/NCCL" if gpus > 1 else device, "BF16" if bf16 else "FP16",
+                 sum(parameter.numel() for parameter in model.parameters()), config.model.context_length,
+                 config.batch_size, gpus, config.batch_size // gpus)
+        with distributed_batch(gpus, model, config, bundle.tokenizer.vocab_size, run_dir / LATEST) as parallel:
+            _train(report, stop_event, log=log, run_dir=run_dir, bundle=bundle, splits=splits, config=config,
+                   device=device, model=model, optimizer=optimizer, scaler=scaler, sample_prompt=sample_prompt,
+                   init_from=init_from, generation_request=generation_request, step_delay=step_delay,
+                   generate_previews=generate_previews, on_checkpoint=on_checkpoint, stream=stream, rounds=rounds,
+                   parallel=parallel)

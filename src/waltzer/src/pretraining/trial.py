@@ -42,7 +42,7 @@ def _notify(message: str) -> None:
 def train(seed: int, batch: int, until: int, schedule_steps: int | None) -> int:
     """Stop cooperatively at an explicitly requested validation boundary; keep all resume state."""
     launch = PretrainConfig()
-    settings = PretrainSettings(seed=seed, batch_size=batch, eval_batches=60 // batch)
+    settings = PretrainSettings(seed=seed, batch_size=batch)
     name = f's{seed}-b{batch}-ctx{settings.model.context_length}'
     if schedule_steps is not None:
         # Convert a measured time budget to a reproducible schedule, independent of pauses.

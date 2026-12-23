@@ -94,8 +94,9 @@ def _connect(pool: VastPool, contract: int, directory: Path, stop: Event) -> Con
 def _worker(pool: VastPool, offer: Offer, store: RunStore, directory: Path, archive: Path,
             pack: dict, until: int | None, stop: Event, spending: Spending, log: logging.Logger) -> None:
     """Own the contract from creation through confirmed deletion, including provisioning failures."""
-    log.info("Requesting %s rental: %s in %s, machine %d: $%.4f/h with disk, $%.5f/GB down, $%.5f/GB up",
-             pool.policy.market, offer.gpu, offer.country, offer.machine_id, offer.hourly, offer.download, offer.upload)
+    log.info("Requesting %s rental: %d × %s in %s, machine %d: $%.4f/h with disk, $%.5f/GB down, $%.5f/GB up",
+             pool.policy.market, offer.gpus, offer.gpu, offer.country, offer.machine_id,
+             offer.hourly, offer.download, offer.upload)
     def arm() -> None:
         """An ambiguous CLI timeout must not look like a successful teardown."""
         if stop.is_set() or (directory / lease.STOP).exists() or lease.owner(directory) != pool.label:
@@ -106,9 +107,9 @@ def _worker(pool: VastPool, offer: Offer, store: RunStore, directory: Path, arch
     try:
         log.info("Lease %s, Vast instance %d", pool.label, contract)
         connection = _connect(pool, contract, directory, stop)
-        connection.install(archive, stop, log)
+        connection.install(archive, stop, log, gpus=offer.gpus)
         if not stop.is_set():
-            follow(connection, store, directory, pack, until, stop, log, spending.reserve_upload)
+            follow(connection, store, directory, pack, until, stop, log, spending.reserve_upload, gpus=offer.gpus)
     except InterruptedError:
         if not stop.is_set():
             raise
@@ -140,8 +141,13 @@ def _choose(policy: RentalPolicy, avoid: set[int], pack_bytes: int, minutes: int
 
 
 def run(directory: Path, policy: RentalPolicy, *, prefix: str, minutes: int, budget: float,
-        replacements: int, resume: bool, until: int | None) -> None:
+        replacements: int, resume: bool, until: int | None, global_batch: int = 4) -> None:
     """Preflight without a rental. Each replacement uses the same archive and committed recipe."""
+    if policy.fleet or policy.min_gpus != policy.max_gpus:
+        raise ValueError("Single-machine training requires an exact GPU count and non-fleet policy")
+    if type(global_batch) is not int or global_batch <= 0 or global_batch % policy.min_gpus:
+        raise ValueError("--global-batch must be a positive integer divisible by --gpus")
+    spec = recipe(prefix, global_batch=global_batch)
     directory.mkdir(parents=True, exist_ok=True)
     log = logging.Logger("waltzer-remote", level=logging.INFO)
     log.addHandler(logging.StreamHandler())
@@ -150,7 +156,6 @@ def run(directory: Path, policy: RentalPolicy, *, prefix: str, minutes: int, bud
         store = RunStore(bucket, directory.name)
         if until is not None and until <= store.state["step"]:
             raise ValueError(f"R2 already has update {store.state['step']}; no rental needed")
-        spec = recipe(prefix)
         pack = bucket.pack(prefix)
         size = sum(item["size"] for item in pack.values())
         if policy.disk_gb * 1e9 < size + 35e9:
@@ -166,8 +171,9 @@ def run(directory: Path, policy: RentalPolicy, *, prefix: str, minutes: int, bud
             store.claim(spec, label, resume, code)
             handler.start_segment()
             log.addHandler(handler)
-            log.info("%s · Waltzer v1.1 · %.2f GB pack · %d-minute lease · $%.2f planned cap · %s",
-                     directory.name, size / 1e9, minutes, budget, label)
+            log.info("%s · Waltzer v1.1 · GPUs: %d · global batch: %d rows · %.2f GB pack · "
+                     "%d-minute lease · $%.2f planned cap · %s",
+                     directory.name, policy.min_gpus, global_batch, size / 1e9, minutes, budget, label)
             pool = VastPool(policy, label)
             store.restore_history(directory)
             for attempt in range(replacements + 1):
