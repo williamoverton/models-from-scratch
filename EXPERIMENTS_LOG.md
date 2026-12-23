@@ -2740,6 +2740,91 @@ and no duplicated targets. Training shards hold at most 256 rows (about
 further downloads across workers. See [data](src/waltzer/docs/data.md) and
 [remote training](src/waltzer/docs/remote-training.md). No model was trained.
 
+### 23 December 2026 · How much does a larger input window cost?
+
+The goal is to accept more input, not to assume a longer window improves
+recall. We tried the 53,744,638-parameter model with tiled copy, the same
+tokenizer and the same 32K pack. These were short speed and capacity trials,
+not quality runs. No weights or optimizer states were kept.
+
+**Method.** On Vast, each shape started from seed 42 in a fresh process.
+The input fixture contained 64 training rows from the source schedule and
+one held-out row per source (NumPy seed 20805090). At matched update sizes
+we scored the same shifted targets, changing only where the context reset.
+We timed 6–12 updates after 3–4 warmups, including CUDA Graph replay, BF16
+autocast and fused AdamW. Rates exclude installation, capture, validation
+and checkpoint I/O. Peak is PyTorch **reserved** memory including capture
+and one validation batch per source, not total board usage. The allocator
+caps were 30,144 MiB on the 5090 and 22,848 MiB on the 4090.
+
+**5090, standard trainer.** In a 25-configuration sweep, 16,384 targets
+per update was fastest at each length below. More rows sometimes fit, but
+20,480-target updates slowed down and 24,576 hit the cap. At $0.652/hour,
+1B training targets cost about $1.45 at 1K and $1.82 at 16K before overhead.
+
+| Context | Rows/update | Targets/s | Change from 1K | Peak GiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 16 | 124,540 | — | 22.3 |
+| 2,048 | 8 | 122,218 | −1.9% | 22.3 |
+| 4,096 | 4 | 118,125 | −5.2% | 22.3 |
+| 8,192 | 2 | 110,562 | −11.2% | 23.3 |
+| 16,384 | 1 | 99,443 | −20.2% | 25.4 |
+
+32K failed at capture, even at batch one. The GPU can hold the weights
+easily. Saved activations and the final vocabulary scores are the problem.
+
+**Separate the memory costs.** On a second 5090, we held context at 16K
+and batch at one for all four comparisons. Chunking means scoring **512
+positions** at a time against the **entire** 32,768-entry vocabulary,
+recomputing just those scores for backward. Checkpointing here means
+recomputing intermediate activations for gradients, not saving a run
+to disk. These are experimental training paths, not inference requirements.
+
+| Training path | Targets/s | Peak GiB | Throughput lost |
+| --- | ---: | ---: | ---: |
+| Standard tiled copy | 96,503 | 25.4 | — |
+| Chunked loss only | 93,375 | 16.7 | 3.2% |
+| Recompute all blocks only | 76,381 | 12.5 | 20.9% |
+| Both | 74,814 | 4.2 | 22.5% |
+
+Chunking alone saved 34% of peak memory. At 32K it wasn't enough. We tried
+recomputing just the residual reads, convolution blocks, local attention
+blocks and combinations, with 512-, 2,048- and 4,096-position loss chunks.
+Some variants finished updates but failed validation. The fastest 32K
+configuration that passed both phases recomputed residual reads and the
+first loop pass's convolution blocks, with 512-position chunks: **69,462
+targets/s at 26.1 GiB**, 20% faster than recomputing everything with the
+same loss chunks (57,860/s at 7.2 GiB). Recomputing all convolution blocks
+instead of the reads and selected convolutions gave 67,912/s at 20.9 GiB.
+
+**4090, 16K, batch one.** Standard training ran at 61,190/s but ran out
+of memory in validation with the graph resident. We checked that training
+could actually resume after each successful validation.
+
+| Change | Targets/s | Peak GiB | Free after resuming |
+| --- | ---: | ---: | ---: |
+| Chunk validation only | 61,063 | 22.3 | 431 MiB |
+| Release the graph for validation, then capture it again | 61,130 | 21.4 | 1,519 MiB |
+| Chunk training and validation | 58,614 | 16.7 | 6,123 MiB |
+| Chunk and recompute all blocks | 47,633 | 4.1 | 18,941 MiB |
+
+Recapture added about 1.1 seconds on the next update. Chunking both phases
+cost 4.2% of training throughput, but left much more room for other work.
+At 8K, batch one, the standard path worked at 73,227/s and 13.1 GiB.
+
+**2080, FP16.** With 4,352 MiB available to PyTorch, normal training and
+validation passed at 2K, validation failed at 2,560 and warmup failed at
+4K. Full recomputation and chunking reached 16K at 9,190/s and 4,220 MiB.
+On two 1K batches, the experimental path matched the stock per-token loss.
+Relative gradient L2 differences were below 0.00036, not bitwise identical.
+
+**Takeaway.** 8K is the inexpensive step up. 16K is practical on a 5090
+without extra changes. A 4090 needs a validation strategy at that length.
+32K takes a deliberate trade of compute for memory. These numbers do not
+measure convergence, sample quality, or browser inference. The four Vast
+leases, including an interrupted spot attempt, were destroyed. The posted
+charges totaled $0.241 including storage and transfers.
+
 ## Research notes and hypotheses
 
 **Can we finish sooner for the same spend?** Compare time and cost to the same held-out loss, then check recall, list continuation and instruction transfer. A perfectly parallel ten-hour run on ten identical cards takes one hour. At 80% effective scaling it takes 75 minutes and costs 25% more before fixed charges. Check the learning effect of larger global batches from the same `copy-01` checkpoint first: use one card with accumulation, fixed passages and equal position budgets. Four rows beat eight early, but the [useful batch size can change during training](https://proceedings.neurips.cc/paper_files/paper/2025/file/a99f732df9b668284b449da0214a3286-Paper-Conference.pdf). If larger batches hold up, try same-host [NCCL gradient reduction](https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md#allreduce). At 53.74M parameters, eight GPUs exchanging BF16 gradients move about 188 MB per GPU per update. Measure effective bandwidth, don't infer it from a PCIe listing.
