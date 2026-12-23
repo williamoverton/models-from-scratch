@@ -2556,7 +2556,22 @@ At these rates, two sequential 1B jobs project to **5.3 hours** including valida
 
 **What broke.** Repeating a market search sometimes hid the offer just chosen. We now select immediately before bidding and verify the resulting contract. Concurrent inventory reads returned invalid JSON; the independent guards reclaimed the rentals. We enabled [Vast's retry backoff](https://docs.vast.ai/cli/rate-limits) for reads only. Losing SSH during setup can precede a status change at Vast. Reproduced exit 255 and verified cleanup before the next bid. An unconfirmed purchase blocks further bids while the controller reconciles its unique label.
 
-**Cost and limits.** At 00:23 UTC Vast reported **$0.164** across nine test instances, including setup, failed starts and transfers. No rentals remained. Removed the disposable R2 data, checkpoints and local test runs. We forced transport loss, not a marketplace outbid. We did not benchmark a full-pack download or start production training. A hard loss can still cost up to 12,500 updates (51.2M positions) between durable saves. Keep the controller online. See the [launch and recovery instructions](src/waltzer/README.md#train-on-an-interruptible-gpu).
+**Cost and limits.** At 00:23 UTC Vast reported **$0.164** across nine test instances, including setup, failed starts and transfers. No rentals remained. Removed the disposable R2 data, checkpoints and local test runs. We forced transport loss, not a marketplace outbid. We did not benchmark a full-pack download or start production training. A hard loss can still cost up to 12,500 updates (51.2M positions) between durable saves. Keep the controller online. See the [launch and recovery instructions](src/waltzer/README.md#train-on-a-vastai-gpu).
+
+### 23 December · First full-pack 5090 launches
+
+Aim for 244,100 updates per model (999,833,600 nominal positions), starting
+from scratch with the same 32K tokenizer, 1,024-token context, four rows per
+update and eight-source mix. The three interruptible `base-01` hosts lost
+SSH during transfer, after verifying 48, 128 and 16 of 878 objects. No Base
+updates completed. `copy-01` staged the full pack and sustained about 104k
+scored targets/s. Its last reported step was 23,400 but R2 had only committed
+12,500 (51.2M positions). Use that checkpoint, not the later provisional loss.
+Vast billed $0.155 for Base and $0.489 for Copy across four removed rentals.
+
+These disconnections do not establish that the hosts were outbid. Try
+explicitly approved on-demand leases to remove auction interruptions from
+the comparison. No change to the data, training recipe or validation set.
 
 ## Research notes and hypotheses
 

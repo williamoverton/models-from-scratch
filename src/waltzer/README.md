@@ -5,7 +5,7 @@
 Waltzer is a small looped language model. Pretrain it on ordinary text, then
 fine-tune the base model on synthetic tool calls to propose a call and write
 an answer from its simulated result. Neither the dashboard nor the model executes
-a generated call. Use `waltzer` locally or [train on an interruptible GPU](#train-on-an-interruptible-gpu)
+a generated call. Use `waltzer` locally or [train on a Vast.ai GPU](#train-on-a-vastai-gpu)
 with `waltzer-remote`. Run commands from the workspace root.
 
 | Candidate | Parameters | How it predicts the next token |
@@ -258,7 +258,7 @@ timestamps use estimated durations.
 The 100M, 500M, 1B and 5B estimates use recent progress including validation
 and checkpoint time. They are not stop conditions.
 
-### Train on an interruptible GPU
+### Train on a Vast.ai GPU
 
 Run the controller on a Linux workstation with the workspace synced, an
 active systemd user manager, OpenSSH and the authenticated `vastai` CLI.
@@ -276,25 +276,31 @@ at the hidden prompts. The key stays in `$XDG_CONFIG_HOME/waltzer/r2.json`
 Git checkout nor a private SSH key goes to the GPU. The host **can** read
 the staged corpus and model. Use only data allowed on a third-party host.
 
-Search first. This command cannot rent. The bid is the GPU price you're
-prepared to pay per hour; the separate hourly cap includes disk. Check both
-transfer charges in USD per GB. Prices below illustrate the syntax, not a
-current quote.
+Search first. `offers` cannot rent. Choose exactly one market on both
+`offers` and `run`: `--bid` sets the interruptible GPU price per hour;
+`--on-demand` pays the advertised rate and avoids being outbid. Neither
+protects against a lost network connection. The hourly cap includes disk.
+Check both transfer fees in USD per GB. These prices are examples.
 
 ```sh
 uv run --locked waltzer-remote offers --gpu 'RTX 5090' --bid 0.40 --max-hourly 0.50
+uv run --locked waltzer-remote offers --gpu 'RTX 5090' --on-demand --max-hourly 0.65 \
+  --max-download 0.003 --max-upload 0.006
 ```
 
-**Paid operation:** `run --yes` creates a verified UK/EU interruptible
-instance, never an on-demand one. Use a distinct name per run. Review
-the lease and transfer caps before starting. This example allows at most
-one replacement within the **same** three-hour lease:
+**Paid operation:** `run --yes` rents a verified UK/EU machine. It never
+switches markets, including on replacement. Use a distinct name per run.
+This example allows at most one replacement within the **same** three-hour lease:
 
 ```sh
 uv run --locked waltzer-remote run base-01 --model read-base \
   --gpu 'RTX 5090' --bid 0.40 --max-hourly 0.50 \
   --minutes 180 --budget 4 --replacements 1 --yes
 ```
+
+For on-demand instead, replace `--bid 0.40 --max-hourly 0.50` with
+`--on-demand --max-hourly 0.65 --max-download 0.003 --max-upload 0.006`.
+Changing market on a new lease with `--resume` does not change the training recipe.
 
 The controller reserves the full hourly cap plus setup, data and checkpoint
 transfers at the specified limits (`--max-download 0.002`, `--max-upload 0.01`
@@ -345,7 +351,7 @@ Training or storage errors do not authorize another rental.
 
 To continue later, repeat the original `run` command with `--resume` and
 a **new** lease allowance. The model, pack, source mix and training settings
-must match. The controller claims the run name before bidding, so if no offer
+must match. The controller claims the run name before renting, so if no offer
 was available after that point, use `--resume` even at update zero.
 To restore files without renting, use:
 

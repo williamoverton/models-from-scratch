@@ -1,4 +1,4 @@
-"""Local Vast CLI boundary. Only bid contracts; never forward CLI output to logs."""
+"""Local Vast CLI boundary. Never switch rental markets or forward CLI output to logs."""
 
 from collections.abc import Callable
 import ipaddress
@@ -11,10 +11,10 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
-class SpotPolicy:
-    """Explicit ceilings for one verified, direct-SSH interruptible GPU."""
+class RentalPolicy:
+    """Explicit limits for one GPU. A bid selects spot; None selects on-demand."""
     gpu: str
-    bid: float
+    bid: float | None
     disk_gb: int
     max_download: float
     max_upload: float
@@ -30,18 +30,26 @@ class SpotPolicy:
             raise ValueError("Expected two-letter Vast country codes")
         if not _positive_int(self.disk_gb):
             raise ValueError("Vast disk size must be a positive integer in GB")
-        prices = (self.bid, self.max_download, self.max_upload, self.max_hourly)
-        if not all(map(_amount, prices)) or not 0 < self.bid <= self.max_hourly:
-            raise ValueError("Expected finite nonnegative caps and a positive bid within the hourly cap")
+        prices = (self.max_download, self.max_upload, self.max_hourly)
+        if not all(map(_amount, prices)) or not self.max_hourly:
+            raise ValueError("Expected finite nonnegative transfer caps and a positive hourly cap")
+        if self.bid is not None and (not _amount(self.bid) or not 0 < self.bid <= self.max_hourly):
+            raise ValueError("Expected a positive bid within the hourly cap")
+
+    @property
+    def market(self) -> str:
+        """Return Vast's search type for this lease and every replacement."""
+        return "on-demand" if self.bid is None else "bid"
 
 
 @dataclass(frozen=True)
 class Offer:
-    """Quoted hourly bid plus disk, with separate USD per GB each way."""
+    """Quoted GPU and all-in hourly rates, with separate USD per GB each way."""
     id: int
     machine_id: int
     country: str
     gpu: str
+    gpu_hourly: float
     hourly: float
     download: float
     upload: float
@@ -90,25 +98,27 @@ def _rows(*args: str) -> list[dict]:
     return rows
 
 
-def offers(policy: SpotPolicy) -> list[Offer]:
-    """Search only the interruptible market and fail closed on incomplete pricing."""
+def offers(policy: RentalPolicy) -> list[Offer]:
+    """Search the selected market and fail closed on incomplete pricing."""
     gpu = policy.gpu.replace("_", " ")
     query = (
         "num_gpus=1 verified=true rentable=true direct_port_count>=1 cpu_arch=amd64 "
         "cuda_vers>=13.2 compute_cap>=800 gpu_ram>=16 inet_down>=300 inet_up>=50 "
         f"disk_space>={policy.disk_gb} gpu_name={gpu.replace(' ', '_')} "
+        f"inet_down_cost<={policy.max_download} inet_up_cost<={policy.max_upload} "
         f"geolocation in [{','.join(policy.countries)}]"
     )
-    rows = _rows("search", "offers", query, "--type", "bid", "--storage", str(policy.disk_gb),
+    rows = _rows("search", "offers", query, "--type", policy.market, "--storage", str(policy.disk_gb),
                  "--order", "dph_total", "--limit", "1000")
     minimums = {"cuda_max_good": 13.2, "gpu_ram": 16000, "compute_cap": 800, "disk_space": policy.disk_gb}
     limits = {
-        "min_bid": policy.bid,
-        "dph_base": policy.bid,
+        "dph_base": policy.max_hourly,
         "dph_total": policy.max_hourly,
         "inet_down_cost": policy.max_download,
         "inet_up_cost": policy.max_upload,
     }
+    if policy.bid is not None:
+        limits.update(min_bid=policy.bid, dph_base=policy.bid)
     result = []
     for row in rows:
         country = str(row.get("geolocation")).rsplit(",", 1)[-1].strip()
@@ -119,14 +129,20 @@ def offers(policy: SpotPolicy) -> list[Offer]:
             continue
         if any(not _amount(row.get(k)) or row[k] < v for k, v in minimums.items()):
             continue
-        # Search is bid-only even when is_bid=false (no existing bid on the host).
-        # --storage prices the requested allocation, not the default 5 GiB.
         if any(not _amount(row.get(k)) or row[k] > v for k, v in limits.items()):
             continue
-        disk = row.get("storage_total_cost")
-        if not _amount(disk) or policy.bid + disk > policy.max_hourly:
+        # A spot listing can show is_bid=false before it has a bidder. For
+        # on-demand, take only a free GPU at its advertised price, not min_bid.
+        if policy.bid is None and (row.get("is_bid") is not False or row.get("rented") is not False):
             continue
-        result.append(Offer(row["id"], row["machine_id"], country, gpu, policy.bid + disk,
+        disk = row.get("storage_total_cost")
+        if not _amount(disk):
+            continue
+        gpu_hourly = row["dph_base"] if policy.bid is None else policy.bid
+        hourly = max(row["dph_total"], gpu_hourly + disk)
+        if hourly > policy.max_hourly:
+            continue
+        result.append(Offer(row["id"], row["machine_id"], country, gpu, gpu_hourly, hourly,
                             row["inet_down_cost"], row["inet_up_cost"]))
     # Prefer GB within one cent/hour, then cheaper transfers on equal rates.
     return sorted(result, key=lambda o: (o.hourly + (0 if o.country == "GB" else 0.01),
@@ -182,8 +198,8 @@ def destroy_owned(label: str) -> int:
 
 
 class VastPool:
-    """Only the controller can request a bid, and never while another one is outstanding."""
-    def __init__(self, policy: SpotPolicy, label: str):
+    """Keep a single outstanding rental in the approved market."""
+    def __init__(self, policy: RentalPolicy, label: str):
         self.policy = policy
         self.label = label
         self._uncertain = False
@@ -200,18 +216,19 @@ class VastPool:
         return removed
 
     def create(self, offer: Offer, before_create: Callable[[], None]) -> int:
-        """Bid on the chosen offer ID only; never retry an unconfirmed create."""
+        """Rent the chosen offer ID only; never retry an unconfirmed create."""
         if self._uncertain:
             raise RuntimeError("An earlier Vast create is unconfirmed; reconcile the lease first")
         if self._contract or self.owned():
             raise RuntimeError("Vast lease already owns an instance; refusing another rental")
+        # Omitting --bid_price requests an on-demand contract from Vast.
+        pricing = () if self.policy.bid is None else ("--bid_price", str(self.policy.bid))
         before_create()
         self._uncertain = True
         try:
             response = _vast(
                 "create", "instance", str(offer.id), "--image", "ubuntu:24.04", "--ssh", "--direct",
-                "--disk", str(self.policy.disk_gb), "--label", self.label, "--cancel-unavail",
-                "--bid_price", str(self.policy.bid),
+                "--disk", str(self.policy.disk_gb), "--label", self.label, "--cancel-unavail", *pricing,
             )
             if (isinstance(response, dict) and response.get("success") is True
                     and _positive_int(response.get("new_contract"))):
@@ -228,24 +245,22 @@ class VastPool:
         if row is None:
             return None
         policy = self.policy
-        offer = self._contract[1] if self._contract and self._contract[0] == instance_id else None
-        hourly = offer.hourly if offer else policy.max_hourly
-        if offer and row.get("machine_id") != offer.machine_id:
+        if self._contract is None or self._contract[0] != instance_id:
+            raise RuntimeError(f"No approved quote for Vast instance {instance_id}")
+        offer = self._contract[1]
+        if row.get("machine_id") != offer.machine_id:
             raise RuntimeError(f"Vast instance {instance_id} does not match the selected machine")
         disk = row.get("storage_total_cost")
-        if (row.get("is_bid") is not True or row.get("verification") != "verified"
-                or row.get("gpu_name") != policy.gpu.replace("_", " ") or row.get("num_gpus") != 1
-                or not _amount(row.get("dph_base")) or row["dph_base"] > policy.bid
-                or not _amount(disk) or policy.bid + disk > hourly
-                or not _amount(row.get("dph_total")) or row["dph_total"] > hourly):
+        if (row.get("is_bid") is not (policy.bid is not None) or row.get("verification") != "verified"
+                or row.get("gpu_name") != offer.gpu or row.get("num_gpus") != 1
+                or not _amount(row.get("dph_base")) or row["dph_base"] > offer.gpu_hourly
+                or not _amount(disk) or offer.gpu_hourly + disk > offer.hourly
+                or not _amount(row.get("dph_total")) or row["dph_total"] > offer.hourly):
             fields = ("is_bid", "verification", "gpu_name", "num_gpus", "dph_base", "storage_total_cost", "dph_total")
             quoted = {key: row.get(key) for key in fields}
-            raise RuntimeError(f"Vast instance {instance_id} does not match the verified bid policy: {quoted!r}")
+            raise RuntimeError(f"Vast instance {instance_id} does not match the {policy.market} quote: {quoted!r}")
         # Some instance API versions only expose bandwidth rates on the offer.
-        for key, cap in (
-            ("inet_down_cost", offer.download if offer else policy.max_download),
-            ("inet_up_cost", offer.upload if offer else policy.max_upload),
-        ):
+        for key, cap in (("inet_down_cost", offer.download), ("inet_up_cost", offer.upload)):
             if key in row and (not _amount(row[key]) or row[key] > cap):
                 raise RuntimeError(f"Vast instance {instance_id} exceeds the transfer policy")
         state = row.get("actual_status", "")

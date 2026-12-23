@@ -17,13 +17,13 @@ from .protocol import HISTORY, recipe
 from .session import follow
 from .storage import Bucket, RunStore
 from .transport import Connection, Interrupted, prepare_bundle
-from .vast import Offer, SpotPolicy, VastPool, offers
+from .vast import Offer, RentalPolicy, VastPool, offers
 
 
 class Spending:
     """Reserve conservatively at the caller's caps, including repeated setup and a final save."""
 
-    def __init__(self, policy: SpotPolicy, minutes: int, dollars: float, pack_bytes: int):
+    def __init__(self, policy: RentalPolicy, minutes: int, dollars: float, pack_bytes: int):
         # Charge the full lease once, even if it ends early. Allow two minutes for teardown.
         self.left = dollars - policy.max_hourly * (minutes + 2) / 60
         # Allow 20 GB for OS, CUDA wheels and a restore, plus 2 GB for other outbound traffic.
@@ -92,8 +92,8 @@ def _connect(pool: VastPool, contract: int, directory: Path, stop: Event) -> Con
 def _worker(pool: VastPool, offer: Offer, store: RunStore, directory: Path, archive: Path,
             pack: dict, until: int | None, stop: Event, spending: Spending, log: logging.Logger) -> None:
     """Own the contract from creation through confirmed deletion, including provisioning failures."""
-    log.info("Bidding on %s in %s, machine %d: $%.4f/h with disk, $%.5f/GB down, $%.5f/GB up",
-             offer.gpu, offer.country, offer.machine_id, offer.hourly, offer.download, offer.upload)
+    log.info("Requesting %s rental: %s in %s, machine %d: $%.4f/h with disk, $%.5f/GB down, $%.5f/GB up",
+             pool.policy.market, offer.gpu, offer.country, offer.machine_id, offer.hourly, offer.download, offer.upload)
     def arm() -> None:
         """An ambiguous CLI timeout must not look like a successful teardown."""
         if stop.is_set() or (directory / lease.STOP).exists() or lease.owner(directory) != pool.label:
@@ -125,11 +125,11 @@ def _worker(pool: VastPool, offer: Offer, store: RunStore, directory: Path, arch
             log.info("Confirmed removal of Vast instance %d", contract)
 
 
-def _choose(policy: SpotPolicy, avoid: set[int], pack_bytes: int, minutes: int) -> Offer:
-    """Compare the bid with disk and staging fees; prefer a UK host at similar cost."""
+def _choose(policy: RentalPolicy, avoid: set[int], pack_bytes: int, minutes: int) -> Offer:
+    """Compare the rental with disk and staging fees; prefer a UK host at similar cost."""
     available = [offer for offer in offers(policy) if offer.machine_id not in avoid]
     if not available:
-        raise RuntimeError("No eligible interruptible offer within the caps; no on-demand fallback")
+        raise RuntimeError(f"No eligible {policy.market} offer within the caps; no market fallback")
 
     def cost(offer: Offer) -> float:
         return offer.hourly * minutes / 60 + (pack_bytes / 1e9 + 20) * offer.download + 2 * offer.upload
@@ -137,7 +137,7 @@ def _choose(policy: SpotPolicy, avoid: set[int], pack_bytes: int, minutes: int) 
     return min(available, key=lambda offer: cost(offer) * (1 if offer.country == "GB" else 1.05))
 
 
-def run(directory: Path, policy: SpotPolicy, *, model: str, prefix: str, minutes: int, budget: float,
+def run(directory: Path, policy: RentalPolicy, *, model: str, prefix: str, minutes: int, budget: float,
         replacements: int, resume: bool, until: int | None) -> None:
     """Preflight without a rental. Each replacement uses the same archive and committed recipe."""
     directory.mkdir(parents=True, exist_ok=True)
@@ -175,7 +175,7 @@ def run(directory: Path, policy: SpotPolicy, *, model: str, prefix: str, minutes
                     break
                 if attempt:
                     spending.reserve_host()
-                # Vast samples each result set. Select once, immediately before bidding
+                # Vast samples each result set. Select once, immediately before renting
                 # on that specific ID, then verify the actual contract against its quote.
                 offer = _choose(policy, avoid, size, minutes)
                 if stop.is_set():

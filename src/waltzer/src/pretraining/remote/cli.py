@@ -1,4 +1,4 @@
-"""Control Waltzer training on a single interruptible Vast.ai GPU from this workstation."""
+"""Control Waltzer training on one interruptible or on-demand Vast.ai GPU."""
 
 import argparse
 import math
@@ -9,7 +9,7 @@ import subprocess
 from shared.config import MODELS
 from . import lease
 from .protocol import HISTORY, PACK
-from .vast import SpotPolicy, offers
+from .vast import RentalPolicy, offers
 
 
 _RUNS = Path("trained-models/waltzer/remote")
@@ -25,8 +25,10 @@ def _directory(name: str) -> Path:
 def _market(parser) -> None:
     """Apply the same limits during discovery, creation and replacement."""
     parser.add_argument("--gpu", default="RTX 5090", help="One GPU name as shown by Vast (default: RTX 5090)")
-    parser.add_argument("--bid", type=float, required=True, help="Interruptible GPU bid, USD/hour excluding disk")
-    parser.add_argument("--max-hourly", type=float, required=True, help="Maximum bid plus disk, USD/hour")
+    market = parser.add_mutually_exclusive_group(required=True)
+    market.add_argument("--bid", type=float, help="Interruptible GPU bid, USD/hour excluding disk")
+    market.add_argument("--on-demand", action="store_true", help="Rent at the advertised on-demand rate instead of bidding")
+    parser.add_argument("--max-hourly", type=float, required=True, help="Maximum GPU plus disk, USD/hour")
     parser.add_argument("--disk-gb", type=int, default=180)
     parser.add_argument("--max-download", type=float, default=0.002, help="Maximum inbound USD/GB (default 0.002)")
     parser.add_argument("--max-upload", type=float, default=0.01, help="Maximum outbound USD/GB (default 0.01)")
@@ -36,7 +38,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("configure", help="Store bucket-scoped S3 credentials locally (hidden prompts)")
-    _market(commands.add_parser("offers", help="List eligible verified UK/EU spot offers without renting"))
+    _market(commands.add_parser("offers", help="List eligible verified UK/EU offers without renting"))
     for command, help_text in (
         ("watch", "Follow the local dashboard read-only; Q detaches"),
         ("stop", "Ask the local controller to save and release its lease"),
@@ -49,7 +51,7 @@ def _parser() -> argparse.ArgumentParser:
             action.add_argument("--history-only", action="store_true")
         elif command == "cleanup":
             action.add_argument("--yes", action="store_true", required=True, help="Authorize cleanup")
-    action = commands.add_parser("run", help="Lease a spot GPU and train, with optional bounded replacements")
+    action = commands.add_parser("run", help="Lease a GPU and train, with optional bounded replacements")
     action.add_argument("directory", metavar="NAME", type=_directory)
     action.add_argument("--yes", action="store_true", required=True, help="Authorize this rental")
     _market(action)
@@ -91,9 +93,9 @@ def _execute(args) -> None:
         configure()
         return
     if args.command in ("offers", "run"):
-        policy = SpotPolicy(args.gpu, args.bid, args.disk_gb, args.max_download, args.max_upload, args.max_hourly)
+        policy = RentalPolicy(args.gpu, args.bid, args.disk_gb, args.max_download, args.max_upload, args.max_hourly)
         if args.command == "offers":
-            print("Offer      Country  GPU                Bid+disk/h  Download/GB  Upload/GB")
+            print("Offer      Country  GPU                GPU+disk/h  Download/GB  Upload/GB")
             for offer in offers(policy):
                 print(f"{offer.id:<10} {offer.country:<8} {offer.gpu:<18} ${offer.hourly:<10.4f} "
                       f"${offer.download:<11.5f} ${offer.upload:.5f}")

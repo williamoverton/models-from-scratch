@@ -14,7 +14,7 @@ The code, notebooks, and design notes are meant to be read and experimented with
 | Project | What it explores |
 | --- | --- |
 | [Doggie Diffusion](src/doggie-diffusion/README.md) | Pixel-space diffusion for 64×64 dog images, with fixed-seed comparisons of denoising steps and EMA weights. |
-| [Waltzer](src/waltzer/README.md) | Two looped language models with and without a copy head. Train locally or [on an interruptible GPU](src/waltzer/README.md#train-on-an-interruptible-gpu), then try tool-call fine-tuning. |
+| [Waltzer](src/waltzer/README.md) | Two looped language models with and without a copy head. Train locally or [on a Vast.ai GPU](src/waltzer/README.md#train-on-a-vastai-gpu), then try tool-call fine-tuning. |
 
 ## Running the experiments
 
