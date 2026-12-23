@@ -6,18 +6,22 @@ Run these commands from the workspace root, in the same shell. Use the trained `
 
 ## Select a checkpoint
 
-For a local run, select the lowest validation loss or change `pretrain-best.pt` to `pretrain-latest.pt` for the last save. A completed checkpoint is safe to read while training continues. The frozen release expects a **1,024-token model**, regardless of the stored training row width.
+Use a checkpoint trained with an **8,192-token context**. The 32,768-token pack width does not determine model context. Archived 1,024-token checkpoints such as `copy-01` are incompatible with this release.
+
+For a local run, select the lowest validation loss or change `pretrain-best.pt` to `pretrain-latest.pt` for the last save. A completed checkpoint is safe to read while training continues.
 
 ```sh
-run=trained-models/waltzer/runs/waltzer-v1.1-54M-base-pack32k
+run=trained-models/waltzer/runs/waltzer-v1.1-54M-base-ctx8192
 checkpoint="$run/pretrain-best.pt"
 ```
 
-Alternatively, with [R2 access configured](remote-training.md), fetch the committed `copy-01` snapshot. This restores local history and prints the verified checkpoint paths. It does not rent a GPU. Paste one printed `.pt` path at the prompt, not a directory or a wildcard over previous generations.
+Alternatively, with [R2 access configured](remote-training.md), fetch a committed snapshot from an 8,192-token run. This restores local history and prints the verified checkpoint paths. It does not rent a GPU. Paste one printed `.pt` path at the prompt, not a directory or a wildcard over previous generations.
 
 ```sh
-uv run --locked waltzer-remote fetch copy-01
-run=trained-models/waltzer/remote/copy-01
+printf 'Remote run name: '
+read -r name
+uv run --locked waltzer-remote fetch "$name"
+run="trained-models/waltzer/remote/$name"
 printf 'Checkpoint path: '
 read -r checkpoint
 ```
@@ -34,7 +38,7 @@ uv run --locked python "$release/prepare.py" --checkpoint "$checkpoint" \
 uv run --locked python "$bundle/generate.py" 'The city of Nottingham' --max-new-tokens 64
 ```
 
-The CUDA runner streams up to end-of-document or 1,024 tokens including the prompt. The [standalone model card](../release/README.md) covers dependencies and sampling. Only distribute the completed output directory. Preparation copies inference source and writes `model.safetensors`, not optimizer state. It appends the selected update and only reports validation loss when the checkpoint records it for that update. It never uploads files.
+The CUDA runner streams up to end-of-document or 8,192 tokens including the prompt. The [standalone model card](../release/README.md) covers dependencies and sampling. Only distribute the completed output directory. Preparation copies inference source and writes `model.safetensors`, not optimizer state. It appends the selected update and only reports validation loss when the checkpoint records it for that update. It never uploads files.
 
 For a precision comparison, use the same fixed checkpoint for all exports. A live run can replace a best or latest file between commands.
 
@@ -60,7 +64,7 @@ uv run --locked python "$release/plot_validation.py" "$run" \
 
 ## Export ONNX
 
-Start from the standalone FP32 bundle. Replace the graph and its metadata together. `--verify` compares prompt and incremental scores with full-prefix PyTorch. The caller must stop at 1,024 tokens, counting the prompt.
+Start from the standalone FP32 bundle. Replace the graph and its metadata together. `--verify` compares prompt and incremental scores with full-prefix PyTorch. The caller must stop at 8,192 tokens, counting the prompt.
 
 ```sh
 uv run --locked --with onnx --with onnxruntime python "$release/export_onnx.py" \

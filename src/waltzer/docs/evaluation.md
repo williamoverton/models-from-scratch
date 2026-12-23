@@ -8,7 +8,7 @@ Run from the workspace root with the [prepared packs and tokenizer](data.md). St
 
 ```sh
 uv run --locked python -m pretraining.trial train --until-step 1000
-snapshot=trained-models/waltzer/trials/pack32k/s42-b2-ctx1024/pretrain-latest.pt
+snapshot=trained-models/waltzer/trials/pack32k/s42-b1-ctx8192/pretrain-latest.pt
 uv run --locked python -m pretraining.trial score "$snapshot"
 uv run --locked python -m pretraining.byte_quality "$snapshot"
 lab=trained-models/waltzer-rd-20261218
@@ -42,7 +42,7 @@ One copy sees seven related words per heading, the other the same lines redistri
 
 ## Measure how much context helps
 
-The passage probes draw 800-token excerpts from model windows outside the fixed validation samples for both trial seeds. A long window supplies multiple possible excerpts. Match the pack and context before comparing individual passages. These probes measure the effect of a nearby prefix, not recall at the full 32K distance.
+The passage probes draw 800-token excerpts from model windows outside the fixed validation samples for both trial seeds. A long window supplies multiple possible excerpts. Match the pack and context before comparing individual passages. These probes measure the effect of a nearby prefix, not recall across the full 8K context.
 
 ```sh
 uv run --locked python -m pretraining.distant_context "$snapshot"

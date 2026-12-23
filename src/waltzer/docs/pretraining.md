@@ -6,17 +6,17 @@ Train Waltzer v1.1 on the [prepared text packs](data.md). The default is one CUD
 
 ## Start the dashboard
 
+Use a GPU with room for an 8,192-token update and validation. The [RTX 4090 benchmark](remote-training.md#choose-a-context) peaked at 13.1 GiB without previews. **The default training recipe does not fit an 8 GiB RTX 2080.** For a smaller local experiment on that card, set `PretrainSettings.model` to `ModelConfig(context_length=2_048)`, keep `batch_size = 1` and use a separate `PretrainConfig.run_dir`. A shorter run cannot be exported as an 8K model.
+
 From the repository root, after [setup](getting-started.md):
 
 ```sh
 uv run --locked waltzer pretrain
 ```
 
-Press **S** to start. Waltzer resumes the latest checkpoint in `trained-models/waltzer/runs/waltzer-v1.1-54M-base-pack32k` if one exists. **X** requests a save and stop. **Q** stops and quits. Wait for the save to finish before closing the terminal.
+Press **S** to start. Waltzer resumes the latest checkpoint in `trained-models/waltzer/runs/waltzer-v1.1-54M-base-ctx8192` if one exists. **X** requests a save and stop. **Q** stops and quits. Wait for the save to finish before closing the terminal.
 
-`pretrain` takes no training arguments. [PretrainConfig](../src/pretraining/config.py) sets paths, the sample prompt and launch behavior. `PretrainSettings` in the same file sets the training recipe. By default each update uses two 1,024-token windows from one source. The local loader shuffles complete windows reproducibly within each source.
-
-For a new 16K experiment, set `PretrainSettings.model` to `ModelConfig(context_length=16_384)`, start with `batch_size = 1` on one GPU and choose a new `PretrainConfig.run_dir`. Each [32K pack row](data.md#repack-the-streams) provides two training windows. Check GPU capacity first: [tiled copying](architecture.md#the-copy-head) does not bound the memory used by all the other layers. The release config and existing checkpoints still use 1,024.
+`pretrain` takes no training arguments. [PretrainConfig](../src/pretraining/config.py) sets paths, the sample prompt and launch behavior. `PretrainSettings` in the same file sets the training recipe. Each [32K pack row](data.md#repack-the-streams) provides four independent 8K windows. The local loader shuffles windows reproducibly within each source and uses one per update by default.
 
 Fused AdamW warms up to `3e-4` over four million window positions. Cosine decay reaches `3e-5` at 200 million positions, then holds. **Training continues until you stop it.** For an explicitly bounded experiment use [a trial](evaluation.md).
 
@@ -26,21 +26,21 @@ On one GPU the trainer captures the fixed-shape forward pass, loss and backward 
 
 For either the dashboard or headless training, edit the defaults in [config.py](../src/pretraining/config.py) and run the same command once. Set `PretrainConfig.gpus` to the GPU count and `PretrainSettings.batch_size` to the **global** number of rows per update. It must be positive and divisible by the GPU count. All participating GPUs must be NVIDIA devices with native BF16 support. Multi-GPU training is unbenchmarked.
 
-For example, with `gpus = 2` the default batch of two gives each GPU one row. Set `batch_size = 4` for two rows each. PyTorch DistributedDataParallel (DDP) splits the work across one process per GPU. Each gets a different slice of the same batch. NCCL synchronizes gradients before every optimizer update. Only the lead process (rank zero) runs validation, records metrics and saves checkpoints.
+For example, set `gpus = 2` and `batch_size = 2` for one window on each GPU. PyTorch DistributedDataParallel (DDP) splits the work across one process per GPU. Each gets a different slice of the same batch. NCCL synchronizes gradients before every optimizer update. Only the lead process (rank zero) runs validation, records metrics and saves checkpoints.
 
 The learning-rate schedule advances by `batch_size × model.context_length` targets per update, regardless of GPU count. Increasing the context or global batch means fewer updates before decay ends. Reporting, validation and save intervals still count updates.
 
 ## Read the charts
 
 - **Loss** reports the average over successful updates since the previous report. The first update reports immediately, then every 100 updates and at stop. An FP16 overflow retries the same batch and learning rate.
-- **Loss by Dataset** shows each source separately. Validation runs after update one and every 500 updates. Each source contributes up to 60 fixed windows within a 61,440-target budget: 60 windows at 1K, three at 16K or one at 32K. The combined score follows the [source mix](data.md#find-the-packs), not an unweighted mean. Compare like contexts and packs.
+- **Loss by Dataset** shows each source separately. Validation runs after update one and every 500 updates. Each source contributes seven fixed 8K windows (57,344 targets). Other contexts use up to 60 windows within a 61,440-target budget. The combined score follows the [source mix](data.md#find-the-packs), not an unweighted mean. Compare like contexts and packs.
 - **Training Progress** shows scored targets and throughput over active time. Each completed update counts every position, including repeated exposures. Overflow retries do not advance it. Estimates for 100M, 500M, 1B and 5B include recent validation and checkpoint time. They are not stop conditions.
 - **Rates** plots learning rate and tokens per second by update. Press **R** to change the visible range.
 
 For the most recent loop diagnostics, run:
 
 ```sh
-run=trained-models/waltzer/runs/waltzer-v1.1-54M-base-pack32k
+run=trained-models/waltzer/runs/waltzer-v1.1-54M-base-ctx8192
 sqlite3 "$run/pretrain-metrics.sqlite3" \
   "SELECT name, round(value, 4) FROM metrics WHERE name GLOB 'loop *'
    AND step = (SELECT max(step) FROM metrics WHERE name GLOB 'loop *') ORDER BY name;"

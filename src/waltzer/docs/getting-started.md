@@ -25,7 +25,7 @@ uv run --locked python trained-models/releases/waltzer-v1.1-54M-base/generate.py
   'The last train from Nottingham' --max-new-tokens 64 --seed 42
 ```
 
-The runner prints the prompt and streams a continuation. Omit the prompt to read from stdin. By default it stops at the document boundary or when the prompt and continuation together reach 1,024 tokens. The prompt must leave room for at least one new token.
+The runner prints the prompt and streams a continuation. Omit the prompt to read from stdin. By default it stops at the document boundary or when the prompt and continuation together reach 8,192 tokens. The prompt must leave room for at least one new token.
 
 Try a prefix such as `The parcel was addressed to Rowan. The name on the parcel was` to see whether the model reuses the name. A correct continuation on one prompt doesn't measure recall. See [evaluation](evaluation.md) for controlled comparisons.
 

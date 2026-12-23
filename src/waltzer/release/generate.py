@@ -1,4 +1,4 @@
-"""Stream a Waltzer v1.1 continuation on CUDA (1,024 tokens including the prompt)."""
+"""Stream a Waltzer v1.1 continuation on CUDA (8,192 tokens including the prompt)."""
 
 import argparse
 import codecs

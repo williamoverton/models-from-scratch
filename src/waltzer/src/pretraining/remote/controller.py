@@ -141,11 +141,13 @@ def _choose(policy: RentalPolicy, avoid: set[int], pack_bytes: int, minutes: int
 
 
 def run(directory: Path, policy: RentalPolicy, *, prefix: str, minutes: int, budget: float,
-        replacements: int, resume: bool, until: int | None, global_batch: int = 4,
+        replacements: int, resume: bool, until: int | None, global_batch: int | None = None,
         context_length: int = DEFAULT_CONTEXT) -> None:
     """Preflight without a rental. Each replacement uses the same archive and committed recipe."""
     if policy.fleet or policy.min_gpus != policy.max_gpus:
         raise ValueError("Single-machine training requires an exact GPU count and non-fleet policy")
+    if global_batch is None:
+        global_batch = policy.min_gpus
     if type(global_batch) is not int or global_batch <= 0 or global_batch % policy.min_gpus:
         raise ValueError("--global-batch must be a positive integer divisible by --gpus")
     spec = recipe(prefix, global_batch=global_batch, context_length=context_length)

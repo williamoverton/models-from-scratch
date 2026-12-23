@@ -6,6 +6,8 @@ Waltzer reads a prefix and predicts what comes next. It can produce a token from
 
 ## Follow the blocks
 
+Waltzer v1.1 has 8,192 positions. A 6,000-token prompt leaves room for up to 2,192 new tokens. Training uses four independent windows per [32K storage row](data.md#repack-the-streams). Attention and copying never cross from one window into the next.
+
 The [model settings](../src/shared/config.py) describe 14 distinct blocks. The middle eight run twice with shared weights, for 22 block applications per token. Each token has 512 channels. Attention uses eight 64-channel heads. The SwiGLU feed-forward layer expands to 1,024 channels.
 
 | Stage | Blocks | Token mixers, in order |

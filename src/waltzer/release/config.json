@@ -11,7 +11,7 @@
   "tokenizer_sha256": "2ebd9a2014cacf3a5a6e38ee1245f75b6eff624c843d95340a0f9c1520a95700",
   "eod_token_id": 32767,
   "model_settings": {
-    "context_length": 1024,
+    "context_length": 8192,
     "copy_dim": 64,
     "embedding_dim": 512,
     "feed_forward_dim": 1024,

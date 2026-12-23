@@ -53,6 +53,7 @@ Each row holds 32,769 little-endian `uint16` IDs. Inputs omit the last ID and ta
 | ---: | ---: | ---: |
 | 1,024 | 32 | 0 |
 | 4,096 | 8 | 0 |
+| 8,192 (v1.1) | 4 | 0 |
 | 16,384 | 2 | 0 |
 | 24,576 | 1 | 8,192 |
 | 32,768 | 1 | 0 |

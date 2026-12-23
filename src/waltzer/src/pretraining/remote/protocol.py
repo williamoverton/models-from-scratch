@@ -14,12 +14,13 @@ from ..pretrain_mix import MIX
 PACK_ROOT = f"packs/32k-ctx{PACK_CONTEXT}"
 PACK = f"{PACK_ROOT}/c803c30ab3f6923aa2298bc53d93f32d49406a3eb681d40082d17aeca7b65c38"
 DEFAULT_CONTEXT = ModelConfig().context_length
+DEFAULT_BATCH = 1
 HISTORY = "pretrain-metrics.sqlite3"
 # One root supplies both Wikipedia and Q&A. The order is part of the pack identity.
 ROOTS = {name: path.name for name, path in PretrainConfig().pack_dirs().items()}
 
 
-def settings(interval: int | None = None, *, global_batch: int = 4,
+def settings(interval: int | None = None, *, global_batch: int = DEFAULT_BATCH,
              context_length: int = DEFAULT_CONTEXT) -> PretrainSettings:
     """Set the rows per Adam update and align fleet recovery with complete local rounds."""
     if type(context_length) is not int or not 1 <= context_length <= PACK_CONTEXT:
@@ -37,7 +38,7 @@ def settings(interval: int | None = None, *, global_batch: int = 4,
                    checkpoint_interval=align(5 * config.checkpoint_interval))
 
 
-def recipe(pack: str, interval: int | None = None, *, global_batch: int = 4,
+def recipe(pack: str, interval: int | None = None, *, global_batch: int = DEFAULT_BATCH,
            context_length: int = DEFAULT_CONTEXT) -> dict:
     """Pin the global update recipe, not the host topology or random row draws."""
     config = settings(interval, global_batch=global_batch, context_length=context_length)

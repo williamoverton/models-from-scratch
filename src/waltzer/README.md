@@ -23,7 +23,7 @@ The weights aren't in Git. You can [build a bundle from a checkpoint](docs/relea
 | --- | --- |
 | Task | Causal text completion, before instruction or tool fine-tuning |
 | Parameters | 53,744,638 |
-| Context | 1,024 tokens, including the prompt |
+| Context | 8,192 tokens, shared by the prompt and continuation |
 | Vocabulary | 32,768 byte-pair tokens, including 12 control IDs |
 | Architecture | 3 input blocks, an 8-block core run twice, 3 output blocks |
 | Prediction | Tied vocabulary projection and a 64-channel causal copy head |
@@ -34,9 +34,9 @@ The [eight training sources](docs/data.md#find-the-packs) include web pages, Wik
 
 ## Results
 
-In the [one-billion-position comparison](../../EXPERIMENTS_LOG.md#23-december--base-and-copy-at-one-billion-positions), Waltzer achieved **2.93185 validation loss** versus **2.97984** for the same model without the copy head. That is 4.7% lower perplexity. Loss was lower on all eight sources.
+The [one-billion-position comparison](../../EXPERIMENTS_LOG.md#23-december--base-and-copy-at-one-billion-positions) used **1,024-token windows**. Waltzer achieved **2.93185 validation loss** versus **2.97984** without the copy head. That is 4.7% lower perplexity. Loss was lower on all eight sources.
 
-Both runs used the same 480 held-out windows. The last validation was at update 240,000. The final save at 244,100 covered 997,615,225 scored targets per run. These numbers describe that comparison, not every checkpoint exported from this project.
+Both runs used the same 480 held-out windows. The last validation was at update 240,000. The final save at 244,100 covered 997,615,225 scored targets per run. The [8K training benchmarks](docs/remote-training.md#choose-a-context) measure speed and memory, not how reliably Waltzer uses distant text.
 
 ## Limitations
 

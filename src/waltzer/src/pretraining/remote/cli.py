@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..config import PACK_CONTEXT
 from . import lease
-from .protocol import DEFAULT_CONTEXT, HISTORY, PACK, PACK_ROOT
+from .protocol import DEFAULT_BATCH, DEFAULT_CONTEXT, HISTORY, PACK, PACK_ROOT
 from .vast import RentalPolicy, offers
 
 _RUNS = Path("trained-models/waltzer/remote")
@@ -78,14 +78,15 @@ def _parser() -> argparse.ArgumentParser:
                             help=f"Positions per model window, 1–{PACK_CONTEXT} (default {DEFAULT_CONTEXT}; "
                                  "discard incomplete tails; keep fixed on resume)")
         if name == "fleet":
-            action.add_argument("--batch-per-gpu", type=int, default=4, metavar="ROWS",
-                                help="Rows per local AdamW update on each GPU (default 4; keep fixed on resume)")
+            action.add_argument("--batch-per-gpu", type=int, default=DEFAULT_BATCH, metavar="WINDOWS",
+                                help="Windows per GPU per local update (default %(default)s; keep fixed on resume)")
             action.add_argument("--hosts", type=int, default=2, help="Distinct machines to rent (default 2)")
             action.add_argument("--offer", type=int, action="append", default=[], help="Pin one offer ID per host; repeat")
             action.add_argument("--sync-steps", type=int, default=500, help="Local AdamW updates per merge (default 500)")
         else:
-            action.add_argument("--global-batch", type=int, default=4, metavar="ROWS",
-                                help="Total rows per update, divisible by --gpus (default 4; keep fixed on resume)")
+            action.add_argument("--global-batch", type=int, metavar="WINDOWS",
+                                help="Total windows per update, divisible by --gpus (default one per GPU; "
+                                     "keep the total fixed on resume)")
     return parser
 
 

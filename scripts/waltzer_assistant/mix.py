@@ -115,7 +115,7 @@ def run(snapshot, condition, steps, directory):
     settings = metadata['settings']
     architecture = checkpoint_config(settings)
     batch, seed = settings['batch_size'], settings['seed']
-    if start <= 0 or start % 1000 or seed not in (42, 73) or batch not in (2, 3):
+    if start <= 0 or start % 1000 or seed not in (42, 73) or batch not in (1, 2, 3):
         raise ValueError('Expected a trial at a positive multiple of 1000 updates.')
     stop = Event()
     bundle = inspect_bundle(**PretrainConfig().pack_dirs(), stop_event=stop, context_length=architecture.context_length)
@@ -136,7 +136,7 @@ def run(snapshot, condition, steps, directory):
     del base
     plan = row_plan(metadata, start, steps, condition)
     stats = train(model, splits.train, config, plan, condition, steps)
-    # Always measure the same 60 validation rows per source, with the original weights.
+    # Both conditions use the same held-out windows and source weights.
     losses, _ = _validate(model, splits.validation, config, torch.device('cuda'), stop, lambda: 0.0)
     weighted_loss = sum(losses[s] * n for s, n in MIX_COUNTS.items()) / len(MIX)
     end = start + steps

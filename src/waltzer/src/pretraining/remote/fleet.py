@@ -18,7 +18,7 @@ from . import lease
 from .controller import _connect, _stop_requests
 from .fleet_channels import FleetChannels, LostHost
 from .fleet_session import follow
-from .protocol import DEFAULT_CONTEXT, recipe
+from .protocol import DEFAULT_BATCH, DEFAULT_CONTEXT, recipe
 from .storage import Bucket, RunStore
 from .transport import Connection, Interrupted, prepare_bundle
 from .vast import Offer, RentalPolicy, VastPool, offers
@@ -162,7 +162,7 @@ def _train(hosts: list[Host], pool: VastPool, store: RunStore, pack: dict, direc
 
 def run(directory: Path, policy: RentalPolicy, *, prefix: str, minutes: int, budget: float,
         replacements: int, resume: bool, until: int | None, hosts: int, ids: list[int], interval: int,
-        batch_per_gpu: int = 4, context_length: int = DEFAULT_CONTEXT) -> None:
+        batch_per_gpu: int = DEFAULT_BATCH, context_length: int = DEFAULT_CONTEXT) -> None:
     """Claim one R2 pointer and one independent deadline guard for a complete fleet."""
     if not policy.fleet or hosts < 1 or interval < 1 or (until is not None and (until < 1 or until % interval)):
         raise ValueError("Choose positive --hosts and --sync-steps and a whole number of rounds for --until-step")

@@ -24,7 +24,7 @@ class PretrainConfig:
     primeintellect_math_dir: Path = Path(f"/mnt/StorageBox/datasets/pretrain-primeintellect-math-32k-ctx{PACK_CONTEXT}")
     swallow_math_dir: Path = Path(f"/mnt/StorageBox/datasets/pretrain-swallow-math-32k-ctx{PACK_CONTEXT}")
     fineweb_edu_dir: Path = Path(f"/mnt/StorageBox/datasets/pretrain-fineweb-edu-32k-ctx{PACK_CONTEXT}")
-    run_dir: Path = Path("trained-models/waltzer/runs/waltzer-v1.1-54M-base-pack32k")
+    run_dir: Path = Path("trained-models/waltzer/runs/waltzer-v1.1-54M-base-ctx8192")
     init_from: Path | None = None
     sample_prompt: str = "Nottinghamshire is located in the center of"
     verify_shards: bool = False
@@ -51,7 +51,7 @@ class PretrainSettings:
     """Architecture, update schedule, evaluation, and sampling for the pretrainer."""
 
     model: ModelConfig = ModelConfig()
-    batch_size: int = 2  # Global rows per optimizer update, not rows per GPU.
+    batch_size: int = 1  # Global windows per optimizer update, not windows per GPU.
     seed: int = 42
     pretrain_peak_lr: float = 3e-4
     pretrain_final_lr: float = 3e-5

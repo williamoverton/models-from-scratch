@@ -34,7 +34,7 @@ _SCHEDULE = (
 class ModelConfig:
     """Architecture settings needed to construct model weights and run inference."""
 
-    context_length: int = 1024
+    context_length: int = 8_192
     embedding_dim: int = 512
     feed_forward_dim: int = 1024
     swiglu_product_limit: float = 2048.0

@@ -28,15 +28,16 @@ This writes to private R2 and may incur storage charges. It does **not** rent a 
 
 ## Choose a context
 
-Both `run` and `fleet` default to **1,024 model tokens**, not the full stored row. For a new 16K experiment, add the following options to the launch command:
+Waltzer v1.1 uses **8,192 tokens per window**. The default for `run` and `fleet` is one window per GPU. Each 32K row supplies four independent windows without dropping any targets. For a new run on a single GPU, choose the batch before renting:
 
-| Mode | Options for one window per GPU |
-| --- | --- |
-| Single GPU | `--context-length 16384 --global-batch 1` |
-| Two GPUs, synchronized | `--context-length 16384 --gpus 2 --global-batch 2` |
-| Independent fleet replicas | `--context-length 16384 --batch-per-gpu 1` |
+| GPU | Single-GPU options | Training tokens/s | Peak reserved, including validation |
+| --- | --- | ---: | ---: |
+| RTX 4090 | `--global-batch 1` (default) | 73,227 | 13.1 GiB |
+| RTX 5090 | `--global-batch 2` | 110,562 | 23.3 GiB |
 
-Each stored row supplies two independent windows at 16K. Non-divisors leave an unused tail. This is a data layout, **not a VRAM guarantee**. Longer windows increase attention work and activation memory. A GPU that meets the rental minimum may not fit even one long window. Check memory before committing to a long lease.
+These [short BF16 runs](../../../EXPERIMENTS_LOG.md) used the standard tiled copy head. Throughput excludes setup, validation and saves. Use one window if you want the same run to move between a single 4090 and a single 5090. Batch size is part of the checkpoint recipe.
+
+For other experiments, set `--context-length` on a fresh run. At 16,384 tokens each row supplies two windows, but even one window exhausted a 4090 during validation. Lengths that don't divide 32,768 leave an [unused tail](data.md#repack-the-streams). The rental minimum does not guarantee that a given batch fits.
 
 ## Check prices before renting
 
@@ -58,7 +59,7 @@ uv run --locked waltzer-remote offers --gpu 'RTX 5090' --on-demand --max-hourly 
 
 ```sh
 uv run --locked waltzer-remote run v11-01 \
-  --gpu 'RTX 5090' --bid 0.40 --max-hourly 0.50 \
+  --gpu 'RTX 5090' --global-batch 2 --bid 0.40 --max-hourly 0.50 \
   --minutes 180 --budget 4 --replacements 1 --yes
 ```
 
@@ -66,7 +67,7 @@ The controller checks manifests and object sizes before renting. The host verifi
 
 Each machine shuffles its downloads independently. Trainers keep the source mix fixed and draw uniformly with replacement from each source's available windows. Shards join only after size and SHA-256 checks. Early arrivals get more draws than late ones. Unlike [local pretraining](pretraining.md), the model seed does not reproduce the row sequence. Temporary connection or server errors opening an R2 download get two retries. Partial files, invalid credentials and checksum failures stop the run. Uploads are not replayed.
 
-`run` defaults to one GPU and four model windows per update with BF16 and fused AdamW. The learning rate warms up to `6e-4` over 4M positions and holds. The trainer reports every 100 updates, validates the [same fixed sample as local training](pretraining.md#read-the-charts) after update 1 and every 5,000 updates, and skips previews. There is no default step limit. For a bounded run, set `--until-step` to 1 or a positive multiple of 100.
+`run` uses BF16 and fused AdamW. The learning rate warms up to `6e-4` over 4M positions and holds. The trainer reports every 100 updates, validates the [same fixed sample as local training](pretraining.md#read-the-charts) after update 1 and every 5,000 updates, and skips previews. There is no default step limit. For a bounded run, set `--until-step` to 1 or a positive multiple of 100.
 
 ## Rent several GPUs on one host
 
@@ -85,9 +86,9 @@ uv run --locked waltzer-remote run v11-pair-01 \
   --minutes 180 --budget 6 --yes
 ```
 
-`--global-batch` counts rows across all GPUs. It defaults to four and must be positive and divisible by `--gpus` before rental. Here each GPU gets two rows from one sample stream. PyTorch DistributedDataParallel (DDP) synchronizes gradients over NCCL before every update. Rank zero alone handles validation, metric history and checkpoints.
+`--global-batch` counts windows across all GPUs. It defaults to the GPU count and must be positive and divisible by `--gpus` before rental. Here each GPU gets two windows from one sample stream. PyTorch DistributedDataParallel (DDP) synchronizes gradients over NCCL before every update. Rank zero alone handles validation, metric history and checkpoints.
 
-At the default 1,024-token context, two GPUs × two rows advance warmup by 4,096 positions per update. For eight GPUs × four rows, search with `--gpus 8` and launch with **`--gpus 8 --global-batch 32`**. That advances warmup by 32,768 positions per update. Reporting, validation, saves and `--until-step` still count synchronized updates.
+The example advances warmup by 4 × 8,192 = 32,768 targets per update. Omitting `--global-batch` on the same pair gives one window each and advances by 16,384 targets. Reporting, validation, saves and `--until-step` still count synchronized updates.
 
 ## Rent a fleet
 
@@ -111,7 +112,7 @@ uv run --locked waltzer-remote fleet v11-fleet-01 \
 - For interruptible fleets, replace `--on-demand` in both commands with, for example, `--bid 0.30`. Here the bid is a **ceiling per machine**, excluding disk. The controller bids $0.001/hour above the higher of the minimum and current GPU price, skipping offers outside either cap.
 - `--until-step` counts local updates per GPU and must end on a merge boundary. Omit it to run until Stop or a lease or spending limit.
 
-Each GPU has its own sampler and AdamW state. `--batch-per-gpu` defaults to four model windows per local update. One downloader per host publishes verified shards to all local trainers. Every `--sync-steps` updates (default 500), they exchange weight changes through local disk. Across hosts, each GPU also uploads its FP16 change to R2 once (about 107 MB). Each other host downloads it once. One trainer per host averages changes in rank order. The controller checks matching digests without relaying weights, then every replica applies the same [DiLoCo](https://arxiv.org/html/2311.08105) momentum update.
+Each GPU has its own sampler and AdamW state. `--batch-per-gpu` defaults to one window per local update. One downloader per host publishes verified shards to all local trainers. Every `--sync-steps` updates (default 500), they exchange weight changes through local disk. Across hosts, each GPU also uploads its FP16 change to R2 once (about 107 MB). Each other host downloads it once. One trainer per host averages changes in rank order. The controller checks matching digests without relaying weights, then every replica applies the same [DiLoCo](https://arxiv.org/html/2311.08105) momentum update.
 
 The dashboard counts scored tokens across replicas, but updates and warmup advance at the per-GPU rate. Fleet tokens/s includes synchronization, validation and waits. The slowest host sets the pace. Compare cost and time to the same validation loss. Replica zero validates at the first merge, every 5,000 updates rounded up to a full round, and on Stop.
 
@@ -149,13 +150,13 @@ Only complete latest checkpoints, any changed best weights and matching SQLite h
 
 ```sh
 uv run --locked waltzer-remote run v11-01 --resume \
-  --gpu 'RTX 5090' --on-demand --max-hourly 0.65 \
+  --gpu 'RTX 5090' --global-batch 2 --on-demand --max-hourly 0.65 \
   --max-download 0.003 --max-upload 0.006 --minutes 180 --budget 4 --yes
 ```
 
 A new lease can change markets. The model, pack, mix and training settings must match exactly. Repeat any nondefault `--pack-id` and `--context-length`. Runs from the old 1,024-position packs cannot resume on the new corpus.
 
-With `run --resume`, keep the same `--global-batch` but you can change `--gpus` to any count that divides it. For example, a four-row run can move from one GPU to two without changing the schedule.
+With `run --resume`, keep the same `--global-batch` but you can change `--gpus` to any count that divides it. For example, a single 5090 running two windows can resume on two 4090s with `--gpus 2 --global-batch 2`. If the original run used the default batch, explicitly specify that total when changing GPU count.
 
 Fleet checkpoints are separate, even for a one-host fleet. Repeat `fleet` with `--resume`, a new lease allowance, the same `--batch-per-gpu`, total GPU count and merge interval, and a higher step limit or none.
 

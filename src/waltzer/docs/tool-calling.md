@@ -12,7 +12,7 @@ Run these commands from the workspace root after [setting up the environment](ge
 uv run --locked waltzer prepare-data --output-dir datasets/tool-calling-bundle-v3-32k
 ```
 
-Use a new output directory. Inspect the conversations in `structured/train.jsonl` and `structured/validation.jsonl`. Keep `train.parquet`, `validation.parquet`, `manifest.json` and the tokenizer together. Each Parquet row contains `tokens`, `loss_mask` and `schema_id`. A row can store 1,025 tokens: the last token is only a target, leaving at most 1,024 inputs. If any tool interaction is too long, preparation fails rather than truncating it.
+Use a new output directory. Inspect the conversations in `structured/train.jsonl` and `structured/validation.jsonl`. Keep `train.parquet`, `validation.parquet`, `manifest.json` and the tokenizer together. Each Parquet row contains `tokens`, `loss_mask` and `schema_id`. The selected Base release sets the default limit: 8,193 tokens for v1.1, including the last target, leaving up to 8,192 inputs. If any tool interaction is too long, preparation fails rather than truncating it.
 
 The default seed is 42. Each training task defaults to 175 cases with six presentations each. Validation uses separate schemas and defaults to 100 cases with two presentations each. Tasks can override these budgets and invalid combinations can be skipped. Use the manifest for actual row counts.
 
@@ -61,7 +61,7 @@ A fresh run evaluates Base at step 0 and updates all model weights with a new fu
 
 The model sees the entire causal prefix, including tools, user requests and results. The runtime supplies `<ASSISTANT>`. Only assistant targets contribute to loss: the choice of `<TOOL_CALL>` or text, the call through `<EXECUTE>`, answer text and `<END_OF_DOCUMENT>`. The copy head can still draw from earlier unsupervised inputs.
 
-Training rows are fetched from disk through a bounded cache. GPU memory varies with the longest row in each batch. If long batches exhaust memory, reduce `batch_size` and start a fresh run. The launcher enables expandable CUDA segments unless you set `PYTORCH_ALLOC_CONF` or `PYTORCH_CUDA_ALLOC_CONF`.
+Training rows are fetched from disk through a bounded cache. Each batch pads to its longest row. If your data includes full 8K interactions, start a fresh run with `ToolSettings.batch_size = 1` rather than padding six rows to 8K. The launcher enables expandable CUDA segments unless you set `PYTORCH_ALLOC_CONF` or `PYTORCH_CUDA_ALLOC_CONF`.
 
 The default run directory is `trained-models/waltzer-v1.1-54m-with-full-qa`. It holds `training.log`, `metrics.sqlite3` and `checkpoint.pt`. The trainer saves every 200 updates and on a cooperative stop. Resume with the same Base, bundles, recipe and run directory. Changing the supplement or its sampling rate requires a new run directory.
 
