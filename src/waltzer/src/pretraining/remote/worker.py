@@ -160,7 +160,7 @@ def _train(channel: Channel, stream: RemoteRows, uploads: CheckpointUploads) -> 
         if step == 1 or step % (5 * config.checkpoint_interval) == 0 or stop.is_set():
             uploads.submit(step)
 
-    config = settings(global_batch=job["global_batch"])
+    config = settings(global_batch=job["global_batch"], context_length=job["context_length"])
     run_pretraining(report, stop, **{key: Path("data") / root for key, root in ROOTS.items()},
                     run_dir=_RUN, config=config, generate_previews=False, on_checkpoint=checkpoint, stream=stream,
                     gpus=job["gpus"], log=logging.getLogger("waltzer"), sample_prompt=lambda: "", step_delay=lambda: 0.0)

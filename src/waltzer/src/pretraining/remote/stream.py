@@ -42,7 +42,7 @@ class RemoteRows:
         return source, index
 
     def _accept(self, future: Future) -> None:
-        """Surface transfer failures before sampling and append only complete memory maps."""
+        """Surface transfer failures before sampling and admit only verified shards."""
         try:
             source, index = future.result()
         except InterruptedError:
@@ -55,7 +55,7 @@ class RemoteRows:
             self.journal.write(f"{source} {index}\n")
             self.journal.flush()
         self.done += 1
-        if self.done == 1 or self.done % 16 == 0 or self.done == len(self.files):
+        if self.done == 1 or self.done % 128 == 0 or self.done == len(self.files):
             send(sys.stdout, "stage", training=True, done=self.done, total=len(self.files))
 
     def _wait_one(self) -> bool:
@@ -83,16 +83,18 @@ class RemoteRows:
             # A small final shard should be less likely to be the entire initial pool.
             sizes = np.array([shard.rows for shard in split.descriptors])
             order = self.rng.choice(len(sizes), size=len(sizes), replace=False, p=sizes / sizes.sum())
-            for position, index in enumerate(order):
+            self.pool.submit(self._fetch, source, order[0]).add_done_callback(self.ready.put)
+            for position, index in enumerate(order[1:], 1):
                 schedule.append((position / MIX_COUNTS[source], source, index))
-        for _, source, index in sorted(schedule):
-            self.pool.submit(self._fetch, source, index).add_done_callback(self.ready.put)
 
+        # Don't let background downloads compete with the last source needed to start.
         while not all(train.values()):
             if not self._wait_one():
                 return False
         logging.info("All sources ready with %d/%d training shards. Sampling verified windows at random.",
                      self.done, len(self.files))
+        for _, source, index in sorted(schedule):
+            self.pool.submit(self._fetch, source, index).add_done_callback(self.ready.put)
         return not self.stop.is_set()
 
     def sample(self, source: str, count: int) -> np.ndarray:

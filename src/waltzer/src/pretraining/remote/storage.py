@@ -16,10 +16,11 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from botocore.session import get_session
 
+from ..config import PACK_CONTEXT
 from ..pretrain_checkpoint import BEST, LATEST
 from ..pretrain_citations import cleaned_wikipedia
 from .credentials import BUCKET, load
-from .protocol import HISTORY, ROOTS
+from .protocol import HISTORY, PACK_ROOT, ROOTS
 from .transfer import describe, download
 
 
@@ -58,8 +59,8 @@ class Bucket:
 
     def pack(self, prefix: str) -> dict[str, dict]:
         """Verify all seven manifests and every expected object size before renting."""
-        if not re.fullmatch(r"packs/32k-ctx1024/[0-9a-f]{64}", prefix):
-            raise ValueError("Expected the content-addressed 32K, 1024-position R2 pack path")
+        if not re.fullmatch(rf"{PACK_ROOT}/[0-9a-f]{{64}}", prefix):
+            raise ValueError(f"Expected a content-addressed R2 pack under {PACK_ROOT}/")
         pages = self.client.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=prefix + "/")
         sizes = {row["Key"]: row["Size"] for page in pages for row in page.get("Contents", [])}
         files = {}
@@ -71,10 +72,10 @@ class Bucket:
                 manifest = json.loads(raw)
                 identity.update(sha256(raw).digest())
                 tokenizer = tokenizer or manifest["tokenizer_sha256"]
-                if manifest["context_length"] != 1024 or manifest["tokenizer_sha256"] != tokenizer:
+                if manifest["context_length"] != PACK_CONTEXT or manifest["tokenizer_sha256"] != tokenizer:
                     raise ValueError(f"Incompatible R2 pack: {root}")
-                if root == ROOTS["data_dir"]:
-                    cleaned_wikipedia(manifest["sources"]["wikipedia"])
+                if root == ROOTS["data_dir"] and not cleaned_wikipedia(manifest["sources"]["wikipedia"]):
+                    raise ValueError("R2 pack requires Wikipedia training cleanup before tokenization")
                 expected = {"manifest.json": (len(raw), sha256(raw).hexdigest(), False),
                             "tokenizer.json": (sizes[f"{prefix}/{root}/tokenizer.json"], tokenizer, False)}
                 for splits in manifest["sources"].values():
@@ -83,7 +84,8 @@ class Bucket:
                             name = shard["file"]
                             if not re.fullmatch(r"[a-z0-9_-]+\.bin", name) or name in expected:
                                 raise ValueError(f"Unsafe or duplicate shard name in {root}")
-                            expected[name] = (shard["rows"] * 1025 * 2, shard["sha256"], split == "train")
+                            size = shard["rows"] * (PACK_CONTEXT + 1) * 2
+                            expected[name] = (size, shard["sha256"], split == "train")
                 for name, (size, digest, train) in expected.items():
                     key = f"{prefix}/{root}/{name}"
                     if size <= 0 or sizes.get(key) != size:

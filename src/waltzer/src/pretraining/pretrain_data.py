@@ -26,7 +26,7 @@ from .pretrain_citations import WIKIPEDIA_CLEANUP, strip_citations
 
 _MANIFEST_FORMAT = "tool-calling-pretrain-data"
 _MANIFEST_VERSION = 1
-_ROWS_PER_SHARD = 65_536
+_TARGETS_PER_SHARD = 1 << 23  # About 16 MiB per initial download, independent of context.
 _VALIDATION_WINDOWS = 1024
 _TASK_BYTES = 512 * 1024
 _TASK_RECORDS = 256
@@ -121,6 +121,7 @@ class _WindowWriter:
         self._directory = directory
         self._name = name
         self._width = width
+        self._rows_per_shard = max(1, _TARGETS_PER_SHARD // (width - 1))
         self._limit = limit
         self._pending = b""
         self._stream: BinaryIO | None = None
@@ -153,14 +154,14 @@ class _WindowWriter:
             if self._stream is None:
                 self._file = f"{self._name}-{len(self.shards):06}.bin"
                 self._stream = (self._directory / self._file).open("xb", buffering=1024 * 1024)
-            count = min(len(windows), _ROWS_PER_SHARD - self._rows)
+            count = min(len(windows), self._rows_per_shard - self._rows)
             contents = windows[:count].tobytes()
             self._stream.write(contents)
             self._digest.update(contents)
             self._rows += count
             self.total += count
             windows = windows[count:]
-            if self._rows == _ROWS_PER_SHARD:
+            if self._rows == self._rows_per_shard:
                 self.close()
 
     def close(self) -> None:

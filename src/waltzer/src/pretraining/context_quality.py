@@ -6,29 +6,32 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
+from .config import validation_windows
 from .pretrain_mix import SOURCES
 
 
 def _excerpts(split, source_index: int, eod: int, final: bool, *, distant: bool = False) -> np.ndarray:
     """Reserve disjoint rows for development and confirmation, outside routine validation."""
-    # Keep identical passages for the original 800- and current 1024-token checkpoints.
-    if split.windows_per_row != 1 or split.context_length < 800:
-        raise ValueError("These probes require one window of at least 800 tokens per packed row.")
-    # Mirror the fixed 60 validation windows; reserve the replication seed too.
+    if split.context_length < 800:
+        raise ValueError("These probes require at least 800 tokens per model window.")
+    # Exclude every model window used by routine validation, including the replication seed.
+    sample_size = min(len(split), validation_windows(split.context_length))
     reserved = set()
     for seed in (42, 73):
         rng = np.random.default_rng([seed, source_index, 0, 1])
-        reserved.update(rng.choice(len(split), 60, replace=False))
+        reserved.update(rng.choice(len(split), sample_size, replace=False))
     rng = np.random.default_rng([6104, source_index])
     # The distance study skips both ordinary 64-row splits before taking longer spans.
     skip, length, count = (128, 640, 24) if distant else (0, 256, 64)
     excerpts = []
-    for row in rng.permutation(len(split)):
+    # Longer model windows contain several independent candidate passages.
+    slots = max(1, split.context_length // 1024)
+    for index in rng.permutation(len(split) * slots):
+        row, slot = divmod(int(index), slots)
         if row in reserved:
             continue
-        shard = int(split.ends.searchsorted(row, side='right'))
-        start = split.ends[shard - 1] if shard else 0
-        ids = split.shards[shard][row - start, :800]
+        start = slot * 1024
+        ids = split.window(row)[start:start + 800]
         # Find a continuous span without crossing a document break.
         cuts = np.r_[-1, np.flatnonzero(ids == eod), len(ids)]
         gaps = np.diff(cuts) - 1

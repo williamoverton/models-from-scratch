@@ -18,7 +18,7 @@ from . import lease
 from .controller import _connect, _stop_requests
 from .fleet_channels import FleetChannels, LostHost
 from .fleet_session import follow
-from .protocol import recipe
+from .protocol import DEFAULT_CONTEXT, recipe
 from .storage import Bucket, RunStore
 from .transport import Connection, Interrupted, prepare_bundle
 from .vast import Offer, RentalPolicy, VastPool, offers
@@ -161,12 +161,14 @@ def _train(hosts: list[Host], pool: VastPool, store: RunStore, pack: dict, direc
 
 
 def run(directory: Path, policy: RentalPolicy, *, prefix: str, minutes: int, budget: float,
-        replacements: int, resume: bool, until: int | None, hosts: int, ids: list[int], interval: int) -> None:
+        replacements: int, resume: bool, until: int | None, hosts: int, ids: list[int], interval: int,
+        batch_per_gpu: int = 4, context_length: int = DEFAULT_CONTEXT) -> None:
     """Claim one R2 pointer and one independent deadline guard for a complete fleet."""
     if not policy.fleet or hosts < 1 or interval < 1 or (until is not None and (until < 1 or until % interval)):
         raise ValueError("Choose positive --hosts and --sync-steps and a whole number of rounds for --until-step")
     if replacements and ids:
         raise ValueError("Pinned --offer IDs cannot authorize automatic replacements")
+    spec = recipe(prefix, interval, global_batch=batch_per_gpu, context_length=context_length)
     directory.mkdir(parents=True, exist_ok=True)
     log = logging.Logger("waltzer-fleet", level=logging.INFO)
     log.addHandler(logging.StreamHandler())
@@ -184,10 +186,9 @@ def run(directory: Path, policy: RentalPolicy, *, prefix: str, minutes: int, bud
             raise ValueError(f"Reserve the pack size plus at least {extra} GB for runtime and per-GPU checkpoints")
         # Do not accept a host-supplied allocation size or deserialize a rented GPU's weights here.
         with torch.device("meta"):
-            shape = LanguageModel(32768, ModelConfig())
+            shape = LanguageModel(32768, ModelConfig.from_mapping(spec["settings"]["model"]))
             numel = sum(p.numel() for p in shape.parameters() if p.requires_grad)
         spending = FleetBudget(policy, minutes, budget, size, numel, hosts, replicas)
-        spec = recipe(prefix, interval)
         spec["diloco"] = {"interval": interval, "replicas": replicas, "lr": 0.7, "momentum": 0.9,
                           "wire": "fp16-delta"}
         archive = directory / "worker.tar.gz"

@@ -39,9 +39,9 @@ class _Objective(torch.nn.Module):
         self.model = model
 
     def forward(self, inputs: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
-        """Sum over scored positions, including zero for a completely masked slice."""
+        """Equal-size rank slices have equal numbers of targets, so DDP can average their means."""
         with torch.autocast("cuda", dtype=torch.bfloat16, cache_enabled=False):
-            return self.model.loss(inputs, targets, reduction="sum")
+            return self.model.loss(inputs, targets)
 
 
 class _Rank:
@@ -50,11 +50,10 @@ class _Rank:
     def __init__(self, model: LanguageModel, rows: torch.Tensor, rank: int):
         self.model = model
         self.rows = rows[rank]
-        self.world_size = len(rows)
         self.batch = torch.empty_like(self.rows, device=torch.device("cuda", rank))
         self.ddp = None
 
-    def backward(self, valid_targets: int) -> torch.Tensor:
+    def backward(self) -> torch.Tensor:
         """Return the global mean loss with gradients of that same mean on every rank."""
         self.batch.copy_(self.rows)
         if self.ddp is None:
@@ -65,8 +64,7 @@ class _Rank:
                 static_graph=True, gradient_as_bucket_view=True, batched_grad_copy=True,
             )
         self.ddp.zero_grad(set_to_none=True)
-        # DDP averages gradients across ranks. Citation masking can leave unequal target counts.
-        loss = self.ddp(*self.batch) * (self.world_size / valid_targets)
+        loss = self.ddp(*self.batch)
         loss.backward()
         mean = loss.detach()
         dist.all_reduce(mean, op=dist.ReduceOp.AVG)
@@ -109,11 +107,10 @@ def _replica(index: int, readers: list[Connection], rendezvous: str, rows: torch
             del saved
         local = _Rank(model, rows, rank)
         while command is not None:
-            valid_targets, learning_rate = command
             for group in optimizer.param_groups:
-                group["lr"] = learning_rate
+                group["lr"] = command
             # Rank zero diagnoses failures on the original weights and aborts the whole run.
-            if isfinite(local.backward(valid_targets).item()):
+            if isfinite(local.backward().item()):
                 optimizer.step()
             command = commands.recv()
 
@@ -127,13 +124,13 @@ class DistributedBatch:
         self.commands = commands
         self.local = _Rank(model, rows, 0)
 
-    def backward(self, batch: tuple[torch.Tensor, torch.Tensor], valid_targets: int, lr: float) -> torch.Tensor:
+    def backward(self, batch: tuple[torch.Tensor, torch.Tensor], lr: float) -> torch.Tensor:
         """Reuse the shared staging buffer only after the previous global loss has been read."""
         for destination, source in zip(self.rows.unbind(1), batch, strict=True):
             destination.copy_(source.view_as(destination))
         for command in self.commands:
-            command.send((valid_targets, lr))
-        return self.local.backward(valid_targets)
+            command.send(lr)
+        return self.local.backward()
 
 
 @contextmanager

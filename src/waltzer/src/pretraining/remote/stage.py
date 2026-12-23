@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
 
-from ..config import PretrainSettings
+from ..config import PACK_CONTEXT
 from ..pretrain_packs import inspect_bundle
 from .protocol import ROOTS, send
 from .stream import RemoteRows, journal_path
@@ -27,7 +27,7 @@ def main() -> None:
     if stop.is_set():
         return
     bundle = inspect_bundle(**{key: Path("data") / root for key, root in ROOTS.items()}, stop_event=stop,
-                            context_length=PretrainSettings().model.context_length,
+                            context_length=PACK_CONTEXT,
                             stream_manifest=channel.job["manifest"])
     if bundle is None:
         return

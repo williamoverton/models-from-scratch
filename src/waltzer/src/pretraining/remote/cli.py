@@ -2,14 +2,14 @@
 
 import argparse
 import math
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
+from ..config import PACK_CONTEXT
 from . import lease
-from .protocol import HISTORY, PACK
+from .protocol import DEFAULT_CONTEXT, HISTORY, PACK, PACK_ROOT
 from .vast import RentalPolicy, offers
-
 
 _RUNS = Path("trained-models/waltzer/remote")
 
@@ -72,8 +72,14 @@ def _parser() -> argparse.ArgumentParser:
         action.add_argument("--replacements", type=int, default=0, help="Additional interrupted rentals allowed (default 0)")
         action.add_argument("--until-step", type=int, help=("Stop at a multiple of --sync-steps per GPU" if name == "fleet"
                                                           else "Explicit research stop at update 1 or a multiple of 100"))
-        action.add_argument("--pack-id", default=PACK.rsplit("/", 1)[1], help="Ordered manifest digest of a 32K/1024 pack")
+        action.add_argument("--pack-id", default=PACK.rsplit("/", 1)[1],
+                            help=f"Ordered manifest digest of a 32K/{PACK_CONTEXT} pack")
+        action.add_argument("--context-length", type=int, default=DEFAULT_CONTEXT,
+                            help=f"Positions per model window, 1–{PACK_CONTEXT} (default {DEFAULT_CONTEXT}; "
+                                 "discard incomplete tails; keep fixed on resume)")
         if name == "fleet":
+            action.add_argument("--batch-per-gpu", type=int, default=4, metavar="ROWS",
+                                help="Rows per local AdamW update on each GPU (default 4; keep fixed on resume)")
             action.add_argument("--hosts", type=int, default=2, help="Distinct machines to rent (default 2)")
             action.add_argument("--offer", type=int, action="append", default=[], help="Pin one offer ID per host; repeat")
             action.add_argument("--sync-steps", type=int, default=500, help="Local AdamW updates per merge (default 500)")
@@ -129,12 +135,16 @@ def _execute(args) -> None:
             return
         if not (args.minutes >= 5 and args.replacements >= 0 and math.isfinite(args.budget) and args.budget > 0):
             raise ValueError("Specify at least 5 minutes, a positive budget and a nonnegative replacement count")
-        options = dict(prefix=f"packs/32k-ctx1024/{args.pack_id}", minutes=args.minutes,
-                       budget=args.budget, replacements=args.replacements, resume=args.resume, until=args.until_step)
+        options = {
+            "prefix": f"{PACK_ROOT}/{args.pack_id}", "context_length": args.context_length,
+            "minutes": args.minutes, "budget": args.budget, "replacements": args.replacements,
+            "resume": args.resume, "until": args.until_step,
+        }
         if fleet:
             from .fleet import run
 
-            run(args.directory, policy, hosts=args.hosts, ids=args.offer, interval=args.sync_steps, **options)
+            run(args.directory, policy, hosts=args.hosts, ids=args.offer, interval=args.sync_steps,
+                batch_per_gpu=args.batch_per_gpu, **options)
         else:
             from .controller import run
 

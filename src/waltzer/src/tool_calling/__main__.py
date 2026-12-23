@@ -6,6 +6,8 @@ from functools import partial
 from pathlib import Path
 from threading import Event
 
+from pretraining.config import PACK_CONTEXT
+
 from .config import ToolConfig
 from .data_generation import DEFAULT_SEED
 from .prepare_data import prepare_data
@@ -44,7 +46,7 @@ def main() -> None:
     prepare_text.add_argument("--qa", type=Path, required=True, help="Stack Exchange JSONL, gzip file, or shard directory.")
     prepare_text.add_argument("--tokenizer", type=Path, required=True, help="Saved tokenizer with tool protocol IDs.")
     prepare_text.add_argument("--output-dir", type=Path, required=True, help="New directory for the bundle.")
-    prepare_text.add_argument("--context-length", type=_positive_int, default=1024)
+    prepare_text.add_argument("--context-length", type=_positive_int, default=PACK_CONTEXT)
     prepare_text.add_argument("--windows-per-source", type=_positive_int,
                               help="Cap training windows per source; omit to prepare all data.")
     prepare_text.add_argument("--workers", type=_positive_int,

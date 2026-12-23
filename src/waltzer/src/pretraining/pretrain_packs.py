@@ -1,6 +1,8 @@
 """Inspect packed pretraining manifests; open batch windows only for training."""
 
+from bisect import bisect_right
 from dataclasses import dataclass
+from functools import lru_cache
 from hashlib import file_digest, sha256
 import json
 import os
@@ -13,89 +15,58 @@ from model_tokenizer import Tokenizer
 import numpy as np
 import torch
 
-from .pretrain_citations import WikipediaCitationFilter, cleaned_wikipedia
+from .pretrain_citations import cleaned_wikipedia
 from .pretrain_mix import SOURCES
 
 _TOKEN_DTYPE = np.dtype("<u2")
-IGNORE_TARGET = -100
 
 
 class PackedSplit:
     """Index model-sized windows within an ordered set of packed shards."""
 
-    def __init__(self, descriptors: tuple["_Shard", ...], stored_context: int, context_length: int,
-                 *, citation_filter: WikipediaCitationFilter | None):
-        """Index local shards in manifest order, or remote shards as they become ready."""
+    def __init__(self, descriptors: tuple["_Shard", ...], stored_context: int, context_length: int):
+        """Index local shards in manifest order, or streamed shards as they become ready."""
         self.descriptors = descriptors
-        self._citation_filter = citation_filter
-        self.shards: list[np.memmap] = []
-        self._ends = np.empty(len(descriptors), dtype=np.int64)
         self.width = stored_context + 1
         self.context_length = context_length
         self.windows_per_row = stored_context // context_length
-        self.columns = np.arange(context_length + 1, dtype=np.int64)
-
-    @property
-    def ends(self) -> np.ndarray:
-        """Cumulative row counts for verified, mapped files only."""
-        return self._ends[:len(self.shards)]
+        self._ready: list[_Shard] = []
+        self._ends: list[int] = []
+        # Thousands of small R2 shards must not require thousands of open files per GPU.
+        self._map = lru_cache(maxsize=32)(_map_shard)
 
     def __len__(self) -> int:
-        return int(self._ends[len(self.shards) - 1]) * self.windows_per_row if self.shards else 0
-
-    def batch(self, indices: np.ndarray, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
-        """Gather shuffled windows and return shifted inputs and targets."""
-        batch, _ = self.counted_batch(indices, device)
-        return batch
+        """Number of complete model windows available so far."""
+        return self._ends[-1] if self._ends else 0
 
     def open_shard(self, index: int, stop: Event, *, verify_vocab: int | None = None) -> bool:
-        """Map a complete local file, optionally checking every ID and its digest first."""
+        """Admit a complete shard. Downloaded files have already passed their SHA-256 check."""
         descriptor = self.descriptors[index]
         try:
-            shard = _map_shard(descriptor, self.width, stop, verify_vocab)
+            _check_shard(descriptor.path.stat(), descriptor.path, descriptor.rows, self.width)
+            if verify_vocab is not None and not _verify_shard(descriptor, stop, verify_vocab):
+                return False
         except (OSError, ValueError) as error:
             raise ValueError(f"Invalid pretraining shard {descriptor.path}: {error}") from error
-        if shard is None:
-            return False
-        start = self._ends[len(self.shards) - 1] if self.shards else 0
-        self._ends[len(self.shards)] = start + descriptor.rows
-        self.shards.append(shard)
+        self._ends.append(len(self) + descriptor.rows * self.windows_per_row)
+        self._ready.append(descriptor)
         return True
 
-    def counted_batch(self, indices: np.ndarray, device: torch.device) -> tuple[tuple[torch.Tensor, torch.Tensor], int]:
-        """Count supervised targets on the host before transferring a training batch."""
+    def window(self, index: int) -> np.ndarray:
+        """Return one zero-copy view, including the final ID needed for the last target."""
+        shard = bisect_right(self._ends, index)
+        offset = index - (self._ends[shard - 1] if shard else 0)
+        row, slot = divmod(offset, self.windows_per_row)
+        start = slot * self.context_length
+        return self._map(self._ready[shard], self.width)[row, start:start + self.context_length + 1]
+
+    def batch(self, indices: np.ndarray, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+        """Adjacent windows share one boundary ID, but no prediction targets."""
         rows = np.empty((len(indices), self.context_length + 1), dtype=np.int64)
-        row_ids, slots = np.divmod(indices, self.windows_per_row) if self.windows_per_row > 1 else (indices, None)
-        ends = self.ends
-        shard_ids = np.searchsorted(ends, row_ids, side="right")
-        for shard_id in np.unique(shard_ids):
-            positions = np.flatnonzero(shard_ids == shard_id)
-            start = ends[shard_id - 1] if shard_id else 0
-            local_rows = row_ids[positions] - start
-            shard = self.shards[shard_id]
-            if slots is None:
-                rows[positions] = shard[local_rows, :self.context_length + 1]
-            else:
-                starts = slots[positions] * self.context_length
-                rows[positions] = shard[local_rows[:, None], starts[:, None] + self.columns]
-        target_count = len(rows) * self.context_length
-        if self._citation_filter is not None:
-            for row in rows:
-                cleaned = self._citation_filter.clean(row)
-                if cleaned is None:
-                    continue
-                kept = min(len(cleaned), len(row))
-                row[:kept] = cleaned[:kept]
-                row[kept:] = IGNORE_TARGET
-                target_count -= self.context_length - max(kept - 1, 0)
-            if not target_count:
-                raise ValueError("Wikipedia citation filtering left the batch without next-token targets.")
+        for row, index in zip(rows, indices, strict=True):
+            row[:] = self.window(int(index))
         tokens = torch.from_numpy(rows).to(device)
-        inputs = tokens[:, :-1]
-        # Byte zero is a valid filler ID. Right padding cannot affect earlier causal predictions.
-        if target_count < inputs.numel():
-            inputs = inputs.clamp_min(0)
-        return (inputs, tokens[:, 1:]), target_count
+        return tokens[:, :-1], tokens[:, 1:]
 
 
 @dataclass(frozen=True)
@@ -112,21 +83,24 @@ def _check_shard(stat_result: os.stat_result, path: Path, rows: int, width: int)
         raise ValueError(f"Shard byte length does not match the manifest: {path}.")
 
 
-def _map_shard(shard: _Shard, width: int, stop_event: Event, verify_vocab: int | None) -> np.memmap | None:
-    """Optionally scan the same opened shard before mapping it."""
+def _map_shard(shard: _Shard, width: int) -> np.memmap:
+    """Map an immutable shard on first use, rather than on download."""
+    return np.memmap(shard.path, dtype=_TOKEN_DTYPE, mode="r", shape=(shard.rows, width))
+
+
+def _verify_shard(shard: _Shard, stop_event: Event, vocab_size: int) -> bool:
+    """Optionally verify the entire local token stream before training."""
+    content_hash = sha256()
     with shard.path.open("rb") as stream:
-        _check_shard(os.fstat(stream.fileno()), shard.path, shard.rows, width)
-        if verify_vocab is not None:
-            content_hash = sha256()
-            while not stop_event.is_set() and (chunk := stream.read(1024 * 1024)):
-                content_hash.update(chunk)
-                if int(np.frombuffer(chunk, dtype=_TOKEN_DTYPE).max()) >= verify_vocab:
-                    raise ValueError(f"Shard contains token IDs outside the tokenizer vocabulary: {shard.path}.")
-            if stop_event.is_set():
-                return None
-            if content_hash.hexdigest() != shard.sha256:
-                raise ValueError(f"Shard SHA-256 does not match the manifest: {shard.path}.")
-        return np.memmap(stream, dtype=_TOKEN_DTYPE, mode="r", shape=(shard.rows, width))
+        while not stop_event.is_set() and (chunk := stream.read(1024 * 1024)):
+            content_hash.update(chunk)
+            if int(np.frombuffer(chunk, dtype=_TOKEN_DTYPE).max()) >= vocab_size:
+                raise ValueError(f"Shard contains token IDs outside the tokenizer vocabulary: {shard.path}.")
+    if stop_event.is_set():
+        return False
+    if content_hash.hexdigest() != shard.sha256:
+        raise ValueError(f"Shard SHA-256 does not match the manifest: {shard.path}.")
+    return True
 
 
 @dataclass(frozen=True)
@@ -144,25 +118,20 @@ class PackedBundle:
     context_length: int
     _splits: dict[str, dict[str, tuple[_Shard, ...]]]
     stream_training: bool
-    wikipedia_cleaned: bool
 
     @property
     def discarded_targets(self) -> int:
         return self.stored_context % self.context_length
 
     def open_training(self, stop_event: Event, *, verify_shards: bool) -> TrainingSplits | None:
-        """Map local files eagerly. A remote stream supplies verified training rows on demand."""
+        """Index local files eagerly. A remote stream supplies verified shards on demand."""
         if self.stream_training and verify_shards:
             raise ValueError("A full local scan requires the complete local training pack.")
         splits: dict[str, dict[str, PackedSplit]] = {"train": {}, "validation": {}}
         verify_vocab = self.tokenizer.vocab_size if verify_shards else None
         for source in SOURCES:
             for split, by_source in splits.items():
-                citations = None
-                if source == "wikipedia" and split == "train" and not self.wikipedia_cleaned:
-                    citations = WikipediaCitationFilter(self.tokenizer)
-                data = PackedSplit(self._splits[split][source], self.stored_context, self.context_length,
-                                   citation_filter=citations)
+                data = PackedSplit(self._splits[split][source], self.stored_context, self.context_length)
                 by_source[source] = data
                 if self.stream_training and split == "train":
                     continue
@@ -192,6 +161,8 @@ def inspect_bundle(data_dir: Path, fineweb_dir: Path, arxiv_dir: Path, youtube_d
         stored_context = manifest["context_length"]
         if type(stored_context) is not int or stored_context < 1:
             raise ValueError("Expected a positive stored context length.")
+        if type(context_length) is not int or context_length < 1:
+            raise ValueError("Expected a positive model context length.")
         if context_length > stored_context:
             raise ValueError(
                 f"ModelConfig.context_length is {context_length}, but the bundle stores {stored_context}-token windows. "
@@ -215,7 +186,8 @@ def inspect_bundle(data_dir: Path, fineweb_dir: Path, arxiv_dir: Path, youtube_d
         sources = manifest["sources"]
         if not isinstance(sources, dict) or set(sources) != {"wikipedia", "qa"}:
             raise ValueError("Expected exactly the wikipedia and qa sources in the base bundle.")
-        wikipedia_cleaned = cleaned_wikipedia(sources["wikipedia"])
+        if not cleaned_wikipedia(sources["wikipedia"]):
+            raise ValueError("Repack Wikipedia with training citations removed before tokenization.")
         roots = {"wikipedia": data_dir, "qa": data_dir, **extra_roots}
         # Checkpoints bind the hash of concatenated raw manifest digests in schedule source order.
         identity = sha256(sha256(manifest_bytes).digest())
@@ -265,7 +237,7 @@ def inspect_bundle(data_dir: Path, fineweb_dir: Path, arxiv_dir: Path, youtube_d
                     shards.append(_Shard(path, rows, digest))
                 by_source[source] = tuple(shards)
         return PackedBundle(tokenizer, identity.hexdigest(), tokenizer_hash, stored_context, context_length,
-                            splits, stream_manifest is not None, wikipedia_cleaned)
+                            splits, stream_manifest is not None)
     except (OSError, ValueError, KeyError, TypeError) as error:
         locations = ", ".join(map(str, (data_dir, *extra_roots.values())))
         raise ValueError(f"Invalid pretraining data ({locations}): {error}") from error

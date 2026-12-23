@@ -6,10 +6,10 @@ Run these commands from the workspace root, in the same shell. Use the trained `
 
 ## Select a checkpoint
 
-For a local run, select the lowest validation loss or change `pretrain-best.pt` to `pretrain-latest.pt` for the last save. A completed checkpoint is safe to read while training continues.
+For a local run, select the lowest validation loss or change `pretrain-best.pt` to `pretrain-latest.pt` for the last save. A completed checkpoint is safe to read while training continues. The frozen release expects a **1,024-token model**, regardless of the stored training row width.
 
 ```sh
-run=trained-models/waltzer/runs/waltzer-v1.1-54M-base
+run=trained-models/waltzer/runs/waltzer-v1.1-54M-base-pack32k
 checkpoint="$run/pretrain-best.pt"
 ```
 

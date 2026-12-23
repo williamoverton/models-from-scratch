@@ -150,8 +150,7 @@ def restore_latest(path: Path, metadata: dict, bundle: PackedBundle, model: Lang
         if (any(type(value) is not int or value < 0 for value in
                 (progress.step, progress.completed_tokens, progress.overflow_skips,
                  progress.validated_step, progress.best_step))
-                or not progress.step <= progress.completed_tokens <= (
-                    progress.step * metadata["settings"]["batch_size"] * bundle.context_length)
+                or progress.completed_tokens != progress.step * metadata["settings"]["batch_size"] * bundle.context_length
                 or not progress.best_step <= progress.validated_step <= progress.step
                 or (progress.best_step == 0) != (progress.best_loss is None)
                 or (progress.best_loss is not None and not isfinite(progress.best_loss))

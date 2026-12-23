@@ -1,12 +1,14 @@
 # Prepare the pretraining corpus
 
-Waltzer v1.1 uses one 32,768-ID byte-pair tokenizer across eight text sources. Wikipedia and Stack Exchange share a pack, so there are seven directories. **If the 32K packs already exist, use them directly.** You don't need to retrain the tokenizer or repack before each run.
+Waltzer v1.1 uses one 32,768-ID byte-pair tokenizer across eight text sources. Wikipedia and Stack Exchange share a pack, so there are seven directories. The vocabulary size and the **32,768 next-token positions per stored row** are separate choices. The same files work for shorter models.
 
 [Find the packs](#find-the-packs) · [Train the tokenizer](#train-the-tokenizer) · [Repack](#repack-the-streams) · [Build Wikipedia and QA](#build-wikipedia-and-qa-from-raw-files)
 
 ## Find the packs
 
-[PretrainConfig](../src/pretraining/config.py) points to `/mnt/StorageBox/datasets/pretrain-<pack>-32k-ctx1024` by default. Each pack contains `manifest.json`, `tokenizer.json` and binary shards for training and validation. The table shows the [update schedule](../src/pretraining/pretrain_mix.py), **not** the relative size of each corpus. Each update uses one source. Combined validation loss uses the same weights.
+[PretrainConfig](../src/pretraining/config.py) points to `/mnt/StorageBox/datasets/pretrain-<pack>-32k-ctx32768`. Each pack contains `manifest.json`, `tokenizer.json` and binary shards for training and validation. If you have these directories, you can [start training](pretraining.md) without preparing data again.
+
+The table shows the [update schedule](../src/pretraining/pretrain_mix.py), **not** the relative size of each corpus. Each update uses one source. Combined validation loss uses the same weights.
 
 | Source | Pack | Updates per 1,000 |
 | --- | --- | ---: |
@@ -25,7 +27,7 @@ At startup, the local trainer checks the manifests, tokenizer hashes, shard path
 
 ## Train the tokenizer
 
-The following steps reproduce the vocabulary from the project's frozen **8K packs**. They do not download those packs. Each input lives beside its 32K counterpart, with `-8k-` in place of `-32k-`, and shares the same original tokenizer. From the repository root:
+To reproduce the vocabulary, start with the project's frozen `pretrain-<pack>-8k-ctx1024` directories. They share the same original tokenizer. The following command does not download them. From the repository root:
 
 ```sh
 uv run --locked python -m pretraining.train_tokenizer
@@ -35,19 +37,31 @@ uv run --locked python -m pretraining.train_tokenizer
 
 ## Repack the streams
 
-With `g++` supporting C++20 and the tokenizer in place, run:
+To widen the existing `pretrain-<pack>-32k-ctx1024` packs, use the same tokenizer, Python 3.14 and a C++20 `g++`. Allow about 115 GB of free space alongside the originals.
 
 ```sh
-uv run --locked python -m pretraining.repack
+uv run --locked python -m pretraining.repack --from-32k
 ```
 
-[Repacking](../src/pretraining/repack.py) converts **all** frozen training and validation streams. It checks the input hashes, removes overlapping boundary IDs and preserves document splits. It publishes each complete pack beside the original, leaving the 8K data untouched. Rerun to skip packs with matching source, tokenizer and cleanup rules. If a previous Wikipedia pack already exists, use `--output-root /path/to/new-packs` and point the launch configuration at the new directories. Never overwrite a pack used by an existing run.
+[Repacking](../src/pretraining/repack.py) checks the input hashes and row overlaps. It joins each split in order, keeping the shared boundary token once. Unchanged streams retain their token IDs. Only Wikipedia training text needs re-encoding. Omitting `--from-32k` instead converts everything from the frozen 8K vocabulary. The two routes can have different tails and pack IDs.
 
-A row has 1,025 IDs. Inputs omit the last ID, targets omit the first, so one row supplies 1,024 next-token positions. A shorter context uses only complete non-overlapping windows: two at 512 or four at 256. A partial tail is discarded. A longer context needs wider packs.
+The command publishes each complete directory beside its input and skips matching outputs on restart. For a different build, use `--output-root /path/to/new-packs` and update the paths in `PretrainConfig`. Never replace a pack used by a run.
+
+Each row holds 32,769 little-endian `uint16` IDs. Inputs omit the last ID and targets omit the first. A full shard holds 256 rows (about 16 MiB). At packing time only the incomplete tail of each source and split is dropped. At training time the loader exposes complete model windows within each stored row:
+
+| Model context | Windows per row | Unused targets per row |
+| ---: | ---: | ---: |
+| 1,024 | 32 | 0 |
+| 4,096 | 8 | 0 |
+| 16,384 | 2 | 0 |
+| 24,576 | 1 | 8,192 |
+| 32,768 | 1 | 0 |
+
+At 16,384, one window predicts IDs 1–16,384 and the next predicts 16,385–32,768. ID 16,384 becomes the second window's first input. No target repeats and attention starts afresh in each window. Training and validation use the same split rule.
 
 Both preparation routes remove numeric references such as `[72][73]` from **Wikipedia training documents** before tokenization. The next words fill the space. The repacker rejoins old windows first, so it catches references split across rows. The rule matches one to four ASCII digits in brackets and can also remove literal numbers. Validation, Q&A and other sources keep their text.
 
-The trainer reads `sources.wikipedia.train_cleanup` from the manifest. It skips citation scanning for cleaned packs. With the original packs it still filters complete markers per training window and ignores any resulting padding. **A repack changes the corpus fingerprint and row cursor.** Use a new run directory and, for remote training, a new pack ID and run name. Resume existing checkpoints with their original packs.
+The trainer requires `sources.wikipedia.train_cleanup` to be `numeric-brackets-v1`. It rejects unmarked packs rather than editing or padding a batch. **A new pack needs a new run.** The manifest fingerprint and row cursor change. To keep compatible weights without resuming the old optimizer, see [initialize from weights](pretraining.md#resume-or-start-from-weights). For R2, see [publish a pack](remote-training.md#publish-a-pack).
 
 ## Build Wikipedia and QA from raw files
 
@@ -58,7 +72,7 @@ uv run --with libzim==4.1.0 waltzer prepare-pretrain \
   --wikipedia /mnt/StorageBox/project-nomad/storage/zim/wikipedia_en_all_maxi_2026-02.zim \
   --qa /mnt/StorageBox/datasets/stackexchange-title-best-voted-answer \
   --tokenizer trained-models/tokenizers/waltzer-v1.1-32k.json \
-  --output-dir /mnt/StorageBox/datasets/pretrain-wiki-qa-32k-ctx1024
+  --output-dir /mnt/StorageBox/datasets/pretrain-wiki-qa-32k-ctx32768
 ```
 
 For local article Parquet (`id`, `title`, `text`), replace the ZIM path and omit `--with libzim==4.1.0`. The Q&A reader accepts JSONL, gzip or a directory of shards. Preparation splits by document before packing and retains up to 1,024 validation windows per source. Use `--workers N` to limit CPU workers or `--windows-per-source N` to cap each source instead of preparing every training window.

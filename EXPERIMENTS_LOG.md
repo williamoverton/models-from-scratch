@@ -2704,6 +2704,42 @@ The [fleet trial](#23-december--can-cheap-gpus-train-one-waltzer-together) chang
 
 [Future packs](design-log/2026-12-23-waltzer-wikipedia-packing.md) remove complete numeric references before tokenization. This should replace ignored padding with more training text and avoid rescanning rows at every update. Keep the original packs and validation streams for existing comparisons. No corpus regenerated and no speed gain measured.
 
+### 23 December 2026 · Long contexts without a square copy matrix
+
+A single 32,768 × 32,768 FP32 score matrix takes 4 GiB per sequence.
+The copy head only needs the probability assigned to the target (summed over
+all matching positions) and to the sink. We now accumulate those two values
+over causal tiles and recompute tiles during backward. This keeps the same
+copy distribution and learned weights. It saves memory, not quadratic work.
+
+On the RTX 2080, the tiled probabilities matched dense PyTorch to within
+1.2 × 10⁻⁷ through 1,024 positions. The largest absolute gradient difference
+was 6.11 × 10⁻⁵ in FP16. The mixed vocabulary/copy loss, ignored labels
+and CUDA Graph replay also matched. At longer lengths I compared selected
+queries, including tile boundaries and the last position, and their gradients
+against dense rows. With one FP16 sequence, peak additional PyTorch allocation
+for the copy operation and its backward was 4.44 MiB at 16K and 8.88 MiB
+at 32K, excluding inputs. This says nothing yet about full-model throughput,
+VRAM for the vocabulary loss, or long-range recall. BF16 kernels compiled
+for Ampere and Blackwell but were not run on those GPUs.
+
+Repacked all eight frozen streams with the same 32K vocabulary into
+32,768-target rows. Wikipedia training text had numeric citations removed
+before tokenization. Validation stayed uncleaned. The new pack
+`c803c30ab3f6923aa2298bc53d93f32d49406a3eb681d40082d17aeca7b65c38`
+has 56,988,139,520 training targets and 4,816,896 validation targets.
+Of the 273,583,104 fewer training targets, 273,496,064 came from the
+Wikipedia change including its tail. The other seven streams dropped
+87,040 trailing targets combined. All retained validation tokens matched
+the originals. A sample of 179 Wikipedia documents matched the cleanup rule.
+
+The default model still sees 1,024 positions. Verified on both splits that
+a 16K run gets two windows per stored row, with a shared boundary token
+and no duplicated targets. Training shards hold at most 256 rows (about
+16 MiB), so a host can start with one verified shard per source and share
+further downloads across workers. See [data](src/waltzer/docs/data.md) and
+[remote training](src/waltzer/docs/remote-training.md). No model was trained.
+
 ## Research notes and hypotheses
 
 **Can we finish sooner for the same spend?** Compare time and cost to the same held-out loss, then check recall, list continuation and instruction transfer. A perfectly parallel ten-hour run on ten identical cards takes one hour. At 80% effective scaling it takes 75 minutes and costs 25% more before fixed charges. Check the learning effect of larger global batches from the same `copy-01` checkpoint first: use one card with accumulation, fixed passages and equal position budgets. Four rows beat eight early, but the [useful batch size can change during training](https://proceedings.neurips.cc/paper_files/paper/2025/file/a99f732df9b668284b449da0214a3286-Paper-Conference.pdf). If larger batches hold up, try same-host [NCCL gradient reduction](https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md#allreduce). At 53.74M parameters, eight GPUs exchanging BF16 gradients move about 188 MB per GPU per update. Measure effective bandwidth, don't infer it from a PCIe listing.

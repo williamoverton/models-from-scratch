@@ -8,13 +8,35 @@ Use `run` for [one GPU](#rent-one-gpu) or [several GPUs on one host](#rent-sever
 
 Run commands from the workspace root on Linux. Sync the workspace, start a systemd user manager, install OpenSSH, authenticate the `vastai` CLI and register your SSH public key with Vast. **Keep the workstation awake and online.** It runs the controller, manages billing and publishes checkpoints. You can close the dashboard, but closing the controller ends the run.
 
-The default 32K/1,024-token pack occupies 114.66 GB in the private `waltzer-pretraining` R2 bucket. Create a Cloudflare [Object Read & Write key](https://developers.cloudflare.com/r2/api/tokens/) restricted to that bucket. Sign in to `cf` with a single account, then enter the two S3 fields at the hidden prompts:
+The default pack uses a 32,768-ID vocabulary and stores 32,768 targets per row. It occupies 114.01 GB in the private `waltzer-pretraining` R2 bucket. Create a Cloudflare [Object Read & Write key](https://developers.cloudflare.com/r2/api/tokens/) restricted to that bucket. Sign in to `cf` with a single account, then enter the two S3 fields at the hidden prompts:
 
 ```sh
 uv run --locked waltzer-remote configure
 ```
 
 The controller stores the key in `$XDG_CONFIG_HOME/waltzer/r2.json` (default `~/.config/waltzer/r2.json`, mode 0600). The host gets neither account credentials, a private SSH key nor the checkout. **The host can read the staged data and model.** Use only material allowed on a third-party machine.
+
+## Publish a pack
+
+Skip this step when using the [default pack](../src/pretraining/remote/protocol.py). To upload a new [prepared corpus](data.md#repack-the-streams), point `PretrainConfig` at all seven directories, keep their standard basenames and run with Python 3.14 on the workstation:
+
+```sh
+uv run --locked python -m pretraining.remote.publish_pack --yes
+```
+
+This writes to private R2 and may incur storage charges. It does **not** rent a GPU. The publisher checks local SHA-256 digests, uploads only missing objects with a content checksum and refuses to replace an object. Rerun the same command after an interruption. Manifests go last. Wait for `Published and verified` before using the final 64-character digest as `--pack-id` with a new run name.
+
+## Choose a context
+
+Both `run` and `fleet` default to **1,024 model tokens**, not the full stored row. For a new 16K experiment, add the following options to the launch command:
+
+| Mode | Options for one window per GPU |
+| --- | --- |
+| Single GPU | `--context-length 16384 --global-batch 1` |
+| Two GPUs, synchronized | `--context-length 16384 --gpus 2 --global-batch 2` |
+| Independent fleet replicas | `--context-length 16384 --batch-per-gpu 1` |
+
+Each stored row supplies two independent windows at 16K. Non-divisors leave an unused tail. This is a data layout, **not a VRAM guarantee**. Longer windows increase attention work and activation memory. A GPU that meets the rental minimum may not fit even one long window. Check memory before committing to a long lease.
 
 ## Check prices before renting
 
@@ -40,11 +62,11 @@ uv run --locked waltzer-remote run v11-01 \
   --minutes 180 --budget 4 --replacements 1 --yes
 ```
 
-The controller checks manifests and object sizes before renting. After runtime setup and any restore, the host verifies tokenizers, manifests, fixed validation data and at least one training shard per source. Training can start with about 1.1 GB across all eight sources while the rest downloads.
+The controller checks manifests and object sizes before renting. The host verifies tokenizers, manifests and validation data, then downloads one random training shard from each source before starting the background queue. A full shard is about 16 MiB. The default pack needs **at most 161 MB of corpus data per host** to start, excluding runtime installation and any checkpoint restore. The rest of the 6,796 training shards can arrive during training. The host still needs room for the full pack.
 
 Each machine shuffles its downloads independently. Trainers keep the source mix fixed and draw uniformly with replacement from each source's available windows. Shards join only after size and SHA-256 checks. Early arrivals get more draws than late ones. Unlike [local pretraining](pretraining.md), the model seed does not reproduce the row sequence. Temporary connection or server errors opening an R2 download get two retries. Partial files, invalid credentials and checksum failures stop the run. Uploads are not replayed.
 
-`run` defaults to one GPU and four rows per update with BF16 and fused AdamW. The learning rate warms up to `6e-4` over 4M positions and holds. The trainer reports every 100 updates, validates 60 fixed windows per source after update 1 and every 5,000 updates, and skips previews. There is no default step limit. For a bounded run, set `--until-step` to 1 or a positive multiple of 100.
+`run` defaults to one GPU and four model windows per update with BF16 and fused AdamW. The learning rate warms up to `6e-4` over 4M positions and holds. The trainer reports every 100 updates, validates the [same fixed sample as local training](pretraining.md#read-the-charts) after update 1 and every 5,000 updates, and skips previews. There is no default step limit. For a bounded run, set `--until-step` to 1 or a positive multiple of 100.
 
 ## Rent several GPUs on one host
 
@@ -65,7 +87,7 @@ uv run --locked waltzer-remote run v11-pair-01 \
 
 `--global-batch` counts rows across all GPUs. It defaults to four and must be positive and divisible by `--gpus` before rental. Here each GPU gets two rows from one sample stream. PyTorch DistributedDataParallel (DDP) synchronizes gradients over NCCL before every update. Rank zero alone handles validation, metric history and checkpoints.
 
-Two GPUs × two rows still advance warmup by 4,096 positions per update. For eight GPUs × four rows, search with `--gpus 8` and launch with **`--gpus 8 --global-batch 32`**. That advances warmup by 32,768 positions per update. Reporting, validation, saves and `--until-step` still count synchronized updates, and validation still uses 60 windows per source.
+At the default 1,024-token context, two GPUs × two rows advance warmup by 4,096 positions per update. For eight GPUs × four rows, search with `--gpus 8` and launch with **`--gpus 8 --global-batch 32`**. That advances warmup by 32,768 positions per update. Reporting, validation, saves and `--until-step` still count synchronized updates.
 
 ## Rent a fleet
 
@@ -89,7 +111,7 @@ uv run --locked waltzer-remote fleet v11-fleet-01 \
 - For interruptible fleets, replace `--on-demand` in both commands with, for example, `--bid 0.30`. Here the bid is a **ceiling per machine**, excluding disk. The controller bids $0.001/hour above the higher of the minimum and current GPU price, skipping offers outside either cap.
 - `--until-step` counts local updates per GPU and must end on a merge boundary. Omit it to run until Stop or a lease or spending limit.
 
-Each GPU has its own sampler and AdamW state. GPUs on one host share verified shards. Every `--sync-steps` updates (default 500), they exchange weight changes through local disk. Across hosts, each GPU also uploads its FP16 change to R2 once (about 107 MB). Each other host downloads it once. One trainer per host averages changes in rank order. The controller checks matching digests without relaying weights, then every replica applies the same [DiLoCo](https://arxiv.org/html/2311.08105) momentum update.
+Each GPU has its own sampler and AdamW state. `--batch-per-gpu` defaults to four model windows per local update. One downloader per host publishes verified shards to all local trainers. Every `--sync-steps` updates (default 500), they exchange weight changes through local disk. Across hosts, each GPU also uploads its FP16 change to R2 once (about 107 MB). Each other host downloads it once. One trainer per host averages changes in rank order. The controller checks matching digests without relaying weights, then every replica applies the same [DiLoCo](https://arxiv.org/html/2311.08105) momentum update.
 
 The dashboard counts scored tokens across replicas, but updates and warmup advance at the per-GPU rate. Fleet tokens/s includes synchronization, validation and waits. The slowest host sets the pace. Compare cost and time to the same validation loss. Replica zero validates at the first merge, every 5,000 updates rounded up to a full round, and on Stop.
 
@@ -131,9 +153,11 @@ uv run --locked waltzer-remote run v11-01 --resume \
   --max-download 0.003 --max-upload 0.006 --minutes 180 --budget 4 --yes
 ```
 
-A new lease can change markets. The model, pack, mix and training settings must match exactly. With `run --resume`, keep the same **global batch** but you can change `--gpus` to any count that divides it. For example, a four-row run can move from one GPU to two without changing the schedule. Repeat `--global-batch` if you used a nondefault value.
+A new lease can change markets. The model, pack, mix and training settings must match exactly. Repeat any nondefault `--pack-id` and `--context-length`. Runs from the old 1,024-position packs cannot resume on the new corpus.
 
-Fleet checkpoints are separate, even for a one-host fleet. Repeat `fleet` with `--resume`, a new lease allowance, the same total GPU count and merge interval, and a higher step limit or none.
+With `run --resume`, keep the same `--global-batch` but you can change `--gpus` to any count that divides it. For example, a four-row run can move from one GPU to two without changing the schedule.
+
+Fleet checkpoints are separate, even for a one-host fleet. Repeat `fleet` with `--resume`, a new lease allowance, the same `--batch-per-gpu`, total GPU count and merge interval, and a higher step limit or none.
 
 ## Fetch a checkpoint
 

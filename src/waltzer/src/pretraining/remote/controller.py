@@ -13,7 +13,7 @@ from model_training.logs import SegmentLogHandler
 from shared._checkpoint_io import lock_run
 
 from . import lease
-from .protocol import HISTORY, recipe
+from .protocol import DEFAULT_CONTEXT, HISTORY, recipe
 from .session import follow
 from .storage import Bucket, RunStore
 from .transport import Connection, Interrupted, prepare_bundle
@@ -141,13 +141,14 @@ def _choose(policy: RentalPolicy, avoid: set[int], pack_bytes: int, minutes: int
 
 
 def run(directory: Path, policy: RentalPolicy, *, prefix: str, minutes: int, budget: float,
-        replacements: int, resume: bool, until: int | None, global_batch: int = 4) -> None:
+        replacements: int, resume: bool, until: int | None, global_batch: int = 4,
+        context_length: int = DEFAULT_CONTEXT) -> None:
     """Preflight without a rental. Each replacement uses the same archive and committed recipe."""
     if policy.fleet or policy.min_gpus != policy.max_gpus:
         raise ValueError("Single-machine training requires an exact GPU count and non-fleet policy")
     if type(global_batch) is not int or global_batch <= 0 or global_batch % policy.min_gpus:
         raise ValueError("--global-batch must be a positive integer divisible by --gpus")
-    spec = recipe(prefix, global_batch=global_batch)
+    spec = recipe(prefix, global_batch=global_batch, context_length=context_length)
     directory.mkdir(parents=True, exist_ok=True)
     log = logging.Logger("waltzer-remote", level=logging.INFO)
     log.addHandler(logging.StreamHandler())

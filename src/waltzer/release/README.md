@@ -95,7 +95,7 @@ The following shares determine how often each source supplies an optimizer updat
 | [SwallowMath](https://huggingface.co/datasets/tokyotech-llm/swallow-math/tree/014870710de3c5c70e75a61f7c4946185799f958) | 6.1% |
 | [FineWeb-Edu](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu/tree/87f09149ef4734204d70ed1d046ddc9ca3f2b8f9) | 15.0% |
 
-FineWeb and FineWeb-Edu can overlap. Nominal target counts include repeated tokens and targets masked by Wikipedia citation filtering.
+FineWeb and FineWeb-Edu can overlap. Nominal counts include repeated exposures. In the original billion-position comparison they also include positions masked after removing Wikipedia references. The wider packs remove those references before tokenization, so every training position has a target.
 
 ## Evaluation and limitations
 

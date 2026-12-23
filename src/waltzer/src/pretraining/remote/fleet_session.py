@@ -208,7 +208,7 @@ class Rounds:
         now = monotonic()
         reports = self.metrics.values()
         tokens = sum(m["completed tokens"] for m in reports)
-        if not 0 < tokens - self.tokens <= self.interval * self.positions * n:
+        if tokens - self.tokens != self.interval * self.positions * n:
             raise ValueError("Invalid aggregate target count")
         # Rank zero supplies fixed-set validation and best weights. AdamW batches have equal size.
         merged = {**self.metrics[0], "completed tokens": tokens, "loss": sum(m["loss"] for m in reports) / n,
@@ -245,6 +245,8 @@ def follow(channels: FleetChannels, hosts: list[tuple[Connection, int]], store: 
         exchange = uuid4().hex
         for peer, rank in ranks.items():
             peer.send("start", rank=rank, device=devices[rank], step=rounds.merged,
+                      context_length=spec["settings"]["model"]["context_length"],
+                      batch_per_gpu=spec["settings"]["batch_size"],
                       interval=rounds.interval, manifest=spec["pack"].rsplit("/", 1)[1], numel=numel,
                       exchange=exchange, hosts=len(hosts), downloads=store.replica_downloads(rank))
         stopped = set()

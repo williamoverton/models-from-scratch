@@ -9,6 +9,7 @@ from shared.config import ModelConfig
 from .pretrain_mix import SOURCES
 
 
+PACK_CONTEXT = 32_768
 PROBE_DATA = Path("trained-models/waltzer-rd-20261218")
 
 
@@ -16,14 +17,14 @@ PROBE_DATA = Path("trained-models/waltzer-rd-20261218")
 class PretrainConfig:
     """Launch settings for pretraining from the workspace root."""
 
-    data_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-wiki-qa-32k-ctx1024")
-    fineweb_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-fineweb-32k-ctx1024")
-    arxiv_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-arxiv-32k-ctx1024")
-    youtube_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-youtube-32k-ctx1024")
-    primeintellect_math_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-primeintellect-math-32k-ctx1024")
-    swallow_math_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-swallow-math-32k-ctx1024")
-    fineweb_edu_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-fineweb-edu-32k-ctx1024")
-    run_dir: Path = Path("trained-models/waltzer/runs/waltzer-v1.1-54M-base")
+    data_dir: Path = Path(f"/mnt/StorageBox/datasets/pretrain-wiki-qa-32k-ctx{PACK_CONTEXT}")
+    fineweb_dir: Path = Path(f"/mnt/StorageBox/datasets/pretrain-fineweb-32k-ctx{PACK_CONTEXT}")
+    arxiv_dir: Path = Path(f"/mnt/StorageBox/datasets/pretrain-arxiv-32k-ctx{PACK_CONTEXT}")
+    youtube_dir: Path = Path(f"/mnt/StorageBox/datasets/pretrain-youtube-32k-ctx{PACK_CONTEXT}")
+    primeintellect_math_dir: Path = Path(f"/mnt/StorageBox/datasets/pretrain-primeintellect-math-32k-ctx{PACK_CONTEXT}")
+    swallow_math_dir: Path = Path(f"/mnt/StorageBox/datasets/pretrain-swallow-math-32k-ctx{PACK_CONTEXT}")
+    fineweb_edu_dir: Path = Path(f"/mnt/StorageBox/datasets/pretrain-fineweb-edu-32k-ctx{PACK_CONTEXT}")
+    run_dir: Path = Path("trained-models/waltzer/runs/waltzer-v1.1-54M-base-pack32k")
     init_from: Path | None = None
     sample_prompt: str = "Nottinghamshire is located in the center of"
     verify_shards: bool = False
@@ -38,6 +39,11 @@ class PretrainConfig:
             name = f"{source}_dir"
             paths[name] = getattr(self, name)
         return paths
+
+
+def validation_windows(context_length: int) -> int:
+    """Keep a fixed per-source token budget at long contexts, leaving text for quality probes."""
+    return min(60, max(1, 60 * 1024 // context_length))
 
 
 @dataclass(frozen=True)
@@ -59,12 +65,12 @@ class PretrainSettings:
     @property
     def eval_batch_size(self) -> int:
         """Bound validation memory on GPU zero even when the training batch spans many GPUs."""
-        return min(4, self.batch_size)
+        return min(4, self.batch_size, max(1, 4096 // self.model.context_length))
 
     @property
     def eval_batches(self) -> int:
-        """Keep the same 60 windows per source. Every evaluation batch size divides 60."""
-        return 60 // self.eval_batch_size
+        """Include a final partial batch when the fixed sample doesn't divide evenly."""
+        return (validation_windows(self.model.context_length) + self.eval_batch_size - 1) // self.eval_batch_size
 
     def __post_init__(self) -> None:
         if type(self.batch_size) is not int or min(

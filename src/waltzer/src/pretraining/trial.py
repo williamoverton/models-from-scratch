@@ -1,7 +1,7 @@
 """Run a bounded Waltzer v1.1 trial or score a saved checkpoint on CUDA.
 
 uv run --locked python -m pretraining.trial train --until-step 1000
-uv run --locked python -m pretraining.trial score trained-models/waltzer/trials/s42-b2-ctx1024/pretrain-latest.pt
+uv run --locked python -m pretraining.trial score trained-models/waltzer/trials/pack32k/s42-b2-ctx1024/pretrain-latest.pt
 """
 
 import argparse
@@ -28,7 +28,7 @@ from .pretrain_packs import inspect_bundle
 from .pretraining import run_pretraining
 
 
-ROOT = Path('trained-models/waltzer/trials')
+ROOT = Path('trained-models/waltzer/trials/pack32k')
 
 
 def _notify(message: str) -> None:
@@ -141,7 +141,7 @@ def main() -> None:
     fit.add_argument('--schedule-steps', type=int,
                      help='Use an isolated 2%% warmup/cosine schedule; does not determine when training stops.')
     fit.add_argument('--seed', type=int, choices=(42, 73), default=42)
-    fit.add_argument('--batch', type=int, choices=(2, 3), default=2)
+    fit.add_argument('--batch', type=int, choices=(1, 2, 3), default=2)
     test = actions.add_parser('score')
     test.add_argument('checkpoint', type=Path)
     test.add_argument('--final', action='store_true')

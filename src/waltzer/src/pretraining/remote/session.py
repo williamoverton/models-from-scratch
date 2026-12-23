@@ -62,6 +62,7 @@ def follow(connection: Connection, store: RunStore, directory: Path, pack: dict,
             last = store.state["step"]
             spec = store.state["recipe"]
             send(process.stdin, "start", step=last, until=until, gpus=gpus, global_batch=spec["settings"]["batch_size"],
+                 context_length=spec["settings"]["model"]["context_length"],
                  manifest=spec["pack"].rsplit("/", 1)[1], downloads=store.downloads(pack))
             started = stopping = stopped = False
             snapshot_step = None

@@ -20,7 +20,7 @@ from shared.pacing import VALIDATION_DELAY_SCALE, pace
 from shared.precision import autocast, use_bf16
 from shared.sampling import SAMPLE_INTERVAL
 
-from .config import PretrainSettings
+from .config import PretrainSettings, validation_windows
 from .distributed import DistributedBatch, check_devices, distributed_batch
 from .generation import create_pretraining_preview
 from .loop_telemetry import observe_loops
@@ -60,7 +60,7 @@ class TrainingStream(Protocol):
 
 
 def _learning_rate(config: PretrainSettings, update_tokens: int) -> float:
-    """Schedule by committed window positions, independent of citation padding."""
+    """Schedule by next-token targets, advancing only on successful updates."""
     if config.pretrain_warmup_tokens and update_tokens <= config.pretrain_warmup_tokens:
         return config.pretrain_peak_lr * update_tokens / config.pretrain_warmup_tokens
     if config.pretrain_decay_end_tokens is None:
@@ -123,7 +123,7 @@ def _validate(model: LanguageModel, validation: dict[str, PackedSplit], config: 
         loop_samples = []
         for index, source in enumerate(SOURCES):
             split = validation[source]
-            sample_size = min(len(split), config.eval_batch_size * config.eval_batches)
+            sample_size = min(len(split), validation_windows(config.model.context_length))
             rng = np.random.Generator(np.random.PCG64([config.seed, index, 0, 1]))
             indices = rng.choice(len(split), size=sample_size, replace=False)
             total = 0.0
@@ -224,8 +224,8 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
     tokens_per_step = config.batch_size * config.model.context_length
     log.info("Training mix: %s.", ", ".join(
         f"{source} {100 * count / len(MIX):.1f}%" for source, count in MIX_COUNTS.items()))
-    log.info("Wikipedia training citations: %s. Validation is unchanged.",
-             "removed before packing" if bundle.wikipedia_cleaned else "filtering at batch load")
+    log.info("Packed context %s: %s complete windows per row, %s targets unused.",
+             bundle.stored_context, bundle.stored_context // bundle.context_length, bundle.discarded_targets)
     log.info("Pretraining runs until stopped; warmup: %s positions, peak LR %g.",
              config.pretrain_warmup_tokens, config.pretrain_peak_lr)
     if config.pretrain_decay_end_tokens is None:
@@ -307,14 +307,14 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
             rows = samplers[source].take(batch_index * config.batch_size, config.batch_size)
         else:
             rows = stream.sample(source, config.batch_size)
-        batch, targets = splits.train[source].counted_batch(rows, batch_device)
+        batch = splits.train[source].batch(rows, batch_device)
         learning_rate = _learning_rate(config, (progress.step + 1) * tokens_per_step)
         for group in optimizer.param_groups:
             group["lr"] = learning_rate
         # A skipped update retries the same rows and learning rate.
         while not stop_event.is_set():
             if parallel is not None:
-                loss = parallel.backward(batch, targets, learning_rate)
+                loss = parallel.backward(batch, learning_rate)
             else:
                 if training_graph is None:
                     training_graph = _TrainingGraph(model, batch, scaler)
@@ -344,7 +344,7 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
                 log.info("FP16 overflow before update %s; retrying %s batch.", progress.step + 1, source)
                 continue
             progress.step += 1
-            progress.completed_tokens += targets
+            progress.completed_tokens += tokens_per_step
             progress.last_loss = loss_value
             loss_sum += loss_value
             measured_steps += 1
