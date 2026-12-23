@@ -2,6 +2,7 @@
 
 from dataclasses import asdict
 import json
+from threading import Lock
 from typing import TextIO
 
 from shared.config import MODELS
@@ -29,7 +30,12 @@ def recipe(model: str, pack: str) -> dict:
     return json.loads(json.dumps({"candidate": model, "pack": pack, "settings": spec, "mix": MIX}))
 
 
+_write_lock = Lock()
+
+
 def send(pipe: TextIO, kind: str, **fields) -> None:
-    """Keep URLs on the SSH pipe, never in arguments or logs."""
-    pipe.write(json.dumps({"kind": kind, **fields}, allow_nan=False, separators=(",", ":")) + "\n")
-    pipe.flush()
+    """Keep each trainer or uploader event intact. Never log the signed URLs."""
+    line = json.dumps({"kind": kind, **fields}, allow_nan=False, separators=(",", ":")) + "\n"
+    with _write_lock:
+        pipe.write(line)
+        pipe.flush()

@@ -48,11 +48,13 @@ class Spending:
 def _stop_requests(directory: Path, deadline: float):
     """Use a single cooperative stop event for signals, a separate CLI, or the end of a lease."""
     stop, finished = Event(), Event()
+    # A 5090 host took about 150 seconds per publication. Stop can have two to drain.
+    drain_seconds = min(360, (deadline - monotonic()) / 2)
 
     def monitor() -> None:
-        """Leave two minutes for the final upload before the guard destroys the instance."""
+        """Leave room for the in-flight and final uploads without extending the lease."""
         while not finished.wait(0.5):
-            if (directory / lease.STOP).exists() or monotonic() >= deadline - 120:
+            if (directory / lease.STOP).exists() or monotonic() >= deadline - drain_seconds:
                 stop.set()
                 return
 

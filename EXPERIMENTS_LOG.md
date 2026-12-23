@@ -2603,6 +2603,20 @@ A wrong manifest, a bad file digest and cancellation exposed no invalid
 rows. These were loader checks using local transfers, not a timed Vast run.
 The two on-demand workers already training kept their original sampler.
 
+### 23 December · Overlap remote checkpoint uploads with training
+
+On the two Lithuanian 5090s, the first complete R2 publications paused the
+trainer for 137–158 seconds per 860 MB generation. Between uploads, 12,500
+updates took roughly eight minutes. This spent about a quarter of elapsed
+time on publication. The GPU can work on the next batch once the local
+save is complete.
+
+For subsequent launches, keep one publication in flight and freeze both
+the saved files and their matching metrics. A slow upload can delay the
+next publication or Stop. A hard interruption can discard more than one
+interval's worth of provisional progress. The two active runs kept their
+original synchronous worker. No distributed run or measured speedup yet.
+
 ## Research notes and hypotheses
 
 **Does another pass pay for itself?** [Miles, BabyLM 2026](https://aclanthology.org/2026.babylm-main.41/) reported 1.3222 → 1.3175 bits/byte across three seeds on a 50M model with tied depth, without a clear downstream win. [Intra-Layer Recurrence](https://arxiv.org/html/2505.01855) found a small perplexity gain at 100M for more compute. [Inkling 2 Mini](https://thinkingmachines.ai/news/inkling-2-mini/) uses three passes but different message routing. [GLM-5.4](https://z.ai/blog/glm-5.4) used continued training, not our from-scratch recipe. Test a trained third pass, not a third pass bolted onto an untrained gate.

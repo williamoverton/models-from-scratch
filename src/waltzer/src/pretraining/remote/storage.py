@@ -91,7 +91,7 @@ class Bucket:
         return files
 
 
-def _backup(source: Path, destination: Path) -> None:
+def backup_history(source: Path, destination: Path) -> None:
     """SQLite's online backup also refreshes the database seen by an attached observer."""
     with (closing(sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro", uri=True)) as src,
           closing(sqlite3.connect(destination)) as dest):
@@ -170,7 +170,7 @@ class RunStore:
             with TemporaryDirectory(dir=directory) as temp:
                 path = Path(temp) / HISTORY
                 download(path, self.bucket.get(self.state["files"][HISTORY]))
-                _backup(path, directory / HISTORY)
+                backup_history(path, directory / HISTORY)
 
     def downloads(self, pack: dict) -> dict:
         """Distinguish background training shards from required startup files."""
@@ -197,8 +197,8 @@ class RunStore:
             puts[name] = self.bucket.put(files[name])
         return files, puts
 
-    def commit(self, step: int, files: dict, history: Path) -> None:
-        """Verify the uploaded objects, save consistent metrics, then atomically move current."""
+    def commit(self, step: int, files: dict, snapshot: Path) -> None:
+        """Verify the uploaded objects, publish the frozen metrics, then atomically move current."""
         client = self.bucket.client
         old = self.state["files"]
         for name, item in files.items():
@@ -207,13 +207,10 @@ class RunStore:
             head = client.head_object(Bucket=BUCKET, Key=item["key"])
             if (head["ContentLength"] != item["size"] or head["ETag"].strip('"') != b64decode(item["md5"]).hex()):
                 raise ValueError(f"R2 upload integrity failure: {name}")
-        with TemporaryDirectory(dir=history.parent) as temp:
-            snapshot = Path(temp) / HISTORY
-            _backup(history, snapshot)
-            key = files[LATEST]["key"].removesuffix(LATEST) + HISTORY
-            files[HISTORY] = {"key": key, **describe(snapshot)}
-            with snapshot.open("rb") as file:
-                client.put_object(Bucket=BUCKET, Key=key, Body=file, ContentMD5=files[HISTORY]["md5"], IfNoneMatch="*")
+        key = files[LATEST]["key"].removesuffix(LATEST) + HISTORY
+        files[HISTORY] = {"key": key, **describe(snapshot)}
+        with snapshot.open("rb") as file:
+            client.put_object(Bucket=BUCKET, Key=key, Body=file, ContentMD5=files[HISTORY]["md5"], IfNoneMatch="*")
         self._replace(step=step, files=files)
         # A failed upload cannot touch the last committed generation. A reused best stays live.
         for name, item in old.items():

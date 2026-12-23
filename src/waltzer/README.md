@@ -335,8 +335,10 @@ This is an early-learning candidate, not a proven long-run optimum. It
 reports every 100 updates, validates 60 rows per source after update 1
 and every 5,000, and skips text previews. Training has no implicit update
 limit. For a bounded experiment only, add `--until-step` with a positive
-multiple of 100 or 1. The lease clock includes setup and starts a cooperative
-save two minutes before its deadline.
+multiple of 100 or 1. The lease clock includes setup. The controller requests
+Stop six minutes before the deadline (half the lease for leases shorter than
+12 minutes) to allow an upload already in progress and the final save to finish.
+Slow transfers can still hit the hard deadline.
 
 From a second terminal:
 
@@ -354,10 +356,15 @@ use `uv run --locked waltzer-remote cleanup base-01 --yes` on the original
 workstation. It checks the exact rental label and refuses an active local run.
 If the workstation goes offline, verify the contract in Vast directly.
 
-Local GPU saves run every 2,500 updates and on improvements. R2 publishes
-after update 1, every 12,500 updates (about 51M positions) and on graceful stop.
+Local GPU saves run every 2,500 updates and on improvements. After update 1
+and every 12,500 updates (about 51M positions), the worker pins the saved files
+and uploads them in the background. Training and the dashboard keep moving.
+If an upload takes longer than the entire interval, the next publication
+waits for it. Stop also waits for outstanding work and publishes the final save.
+
 Only a complete latest checkpoint, any changed best weights and a matching
-SQLite snapshot move `runs/base-01/current.json`. An abrupt loss rolls back
+SQLite snapshot move `runs/base-01/current.json`. Look for **R2 committed**
+in the log. Later steps on the dashboard are provisional. An abrupt loss rolls back
 to that committed step, including charts, optimizer, model RNGs, learning
 rate and position in the source schedule. A replacement draws fresh rows:
 there's no record of which individual windows have already been seen.

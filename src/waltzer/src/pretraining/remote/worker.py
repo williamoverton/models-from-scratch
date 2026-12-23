@@ -1,6 +1,6 @@
 """Single-purpose GPU process. No Vast credentials, R2 key, or ability to rent another host."""
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 import json
 import logging
 import os
@@ -8,6 +8,7 @@ from pathlib import Path
 from queue import Empty, Queue
 import shutil
 import sys
+from tempfile import TemporaryDirectory
 from threading import Event, Thread
 
 from model_training.progress import TrainingStarted
@@ -74,13 +75,64 @@ class Channel:
         return message
 
 
-def _train(channel: Channel, stream: RemoteRows) -> None:
-    """Use the same model, training graph, cursor, validation and checkpoint code as local training."""
+class CheckpointUploads:
+    """Keep one immutable generation in flight, independent of training and shard downloads."""
+
+    def __init__(self, channel: Channel, pool: ThreadPoolExecutor, directory: Path):
+        self.channel = channel
+        self.pool = pool
+        self.directory = directory
+        self.pending: Future | None = None
+        self.committed = channel.job["step"]
+        best = _RUN / BEST
+        self.best_stamp = best.stat().st_mtime_ns if best.exists() else None
+
+    def wait(self) -> None:
+        """Drain the previous generation and propagate any failed upload or commit."""
+        if self.pending is not None:
+            self.committed = self.pending.result()
+            self.pending = None
+
+    def submit(self, step: int) -> None:
+        """Pin the current files before the next atomic save can replace either path."""
+        self.wait()
+        best = _RUN / BEST
+        stamp = best.stat().st_mtime_ns if best.exists() else None
+        names = [LATEST]
+        if stamp != self.best_stamp:
+            names.append(BEST)
+        for name in names:
+            (self.directory / name).hardlink_to(_RUN / name)
+        self.best_stamp = stamp
+        # This marker follows the matching metrics and precedes every later training report.
+        send(sys.stdout, "snapshot", step=step)
+        self.pending = self.pool.submit(self._publish, step, names)
+        self.pending.add_done_callback(self._stop_on_error)
+
+    def _stop_on_error(self, future: Future) -> None:
+        """Stop at an update boundary rather than train without a working recovery path."""
+        if future.exception() is not None:
+            self.channel.stop.set()
+
+    def _publish(self, step: int, names: list[str]) -> int:
+        """Hash and transfer pinned files off the GPU thread; only a controller ACK commits."""
+        files = {name: describe(self.directory / name) for name in names}
+        send(sys.stdout, "checkpoint", step=step, files=files)
+        puts = self.channel.expect("upload")["puts"]
+        for name in names:
+            upload(self.directory / name, puts[name], lambda: send(sys.stdout, "uploading"))
+        send(sys.stdout, "uploaded", step=step)
+        self.channel.expect("committed")
+        for name in names:
+            (self.directory / name).unlink()
+        return step
+
+
+def _train(channel: Channel, stream: RemoteRows, uploads: CheckpointUploads) -> None:
+    """Use the same training graph, source schedule and validation as local training."""
     job = channel.job
     stop = channel.stop
-    last_step = published = saved = job["step"]
-    best = _RUN / BEST
-    best_stamp = best.stat().st_mtime_ns if best.exists() else None
+    last_step = saved = job["step"]
 
     def report(point) -> None:
         """Permit only an explicit study boundary, never an implicit training ceiling."""
@@ -95,36 +147,23 @@ def _train(channel: Channel, stream: RemoteRows) -> None:
         if job["until"] is not None and last_step >= job["until"]:
             stop.set()
 
-    def publish() -> None:
-        """Never run another optimizer update until the complete save has been acknowledged."""
-        nonlocal best_stamp, published
-        files = {LATEST: describe(_RUN / LATEST)}
-        if best.exists() and best.stat().st_mtime_ns != best_stamp:
-            files[BEST] = describe(best)
-        send(sys.stdout, "checkpoint", step=saved, files=files)
-        puts = channel.expect("upload")["puts"]
-        for name in files:
-            upload(_RUN / name, puts[name], lambda: send(sys.stdout, "uploading"))
-        send(sys.stdout, "uploaded", step=saved)
-        channel.expect("committed")
-        published = saved
-        best_stamp = best.stat().st_mtime_ns if best.exists() else None
-
     def checkpoint(step: int) -> None:
-        """Use frequent on-disk saves, and publish every fifth interval or on cooperative stop."""
+        """Queue the first and every fifth periodic save. Flush any remaining save on Stop."""
         nonlocal saved
         saved = step
         if step == 1 or step % (5 * config.checkpoint_interval) == 0 or stop.is_set():
-            publish()
+            uploads.submit(step)
 
     config = settings(job["model"])
     run_pretraining(report, stop, **{key: Path("data") / root for key, root in ROOTS.items()},
                     run_dir=_RUN, config=config, generate_previews=False, on_checkpoint=checkpoint, stream=stream,
                     log=logging.getLogger("waltzer"), sample_prompt=lambda: "", step_delay=lambda: 0.0)
     # Stop can arrive at a checkpoint boundary just after the regular save hook returned.
-    if saved != published:
-        publish()
-    send(sys.stdout, "stopped", step=published)
+    uploads.wait()
+    if saved != uploads.committed:
+        uploads.submit(saved)
+        uploads.wait()
+    send(sys.stdout, "stopped", step=uploads.committed)
 
 
 def main() -> None:
@@ -145,12 +184,14 @@ def main() -> None:
             raise
         send(sys.stdout, "stopped", step=channel.job["step"])
         return
-    with ThreadPoolExecutor(max_workers=12) as pool:
+    with (TemporaryDirectory(dir=_RUN) as snapshot, ThreadPoolExecutor(max_workers=1) as uploader,
+          ThreadPoolExecutor(max_workers=12) as downloads):
         try:
-            _train(channel, RemoteRows(channel.job["manifest"], training, channel.stop, pool))
+            stream = RemoteRows(channel.job["manifest"], training, channel.stop, downloads)
+            _train(channel, stream, CheckpointUploads(channel, uploader, Path(snapshot)))
         finally:
             channel.stop.set()
-            pool.shutdown(wait=False, cancel_futures=True)
+            downloads.shutdown(wait=False, cancel_futures=True)
 
 
 if __name__ == "__main__":
