@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488 904" width="488" height="904" fill="none" font-family="monospace" font-size="14" text-anchor="middle" role="img" aria-labelledby="title desc">
   <title id="title">waltzer-v1.1-54M-base: 14 blocks, 22 block applications</title>
-  <desc id="desc">Blocks 1 to 3 feed the eight-block core. A per-token gate blends the saved core input with the result of pass one. LayerNorm sends this blend through blocks 4 to 11 again, with separate residual gates. Blocks 12 to 14 then lead to next-token scores.</desc>
+  <desc id="desc">Blocks 1 to 3 feed the eight-block core. Each pass reads residual updates after every pair of core blocks. A per-token gate blends the saved core input with the result of pass one. LayerNorm sends this blend through blocks 4 to 11 again, with separate residual gates. Blocks 12 to 14 feed a tied vocabulary projection and a causal copy head.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
       <path d="m1 1 6 3-6 3" fill="none" stroke="#c6f467"/>
@@ -30,7 +30,7 @@
   </g>
   <g fill="#eef2e8">
     <text x="146" y="32">Token embeddings</text>
-    <text x="372" y="74" font-size="12">All attention layers</text>
+    <text x="372" y="74" font-size="12">Block attention</text>
     <text x="372" y="93" font-size="12">QK RMSNorm → RoPE</text>
     <text x="146" y="213">Original core input</text>
     <g text-anchor="start" font-size="13">
@@ -43,7 +43,7 @@
       <text x="42" y="692">12 · Causal convolution</text><text x="42" y="734">13 · Global attention</text>
       <text x="42" y="776">14 · Causal convolution</text>
     </g>
-    <text x="146" y="824">Final LayerNorm</text><text x="146" y="841">+ vocabulary projection</text>
+    <text x="146" y="824">Final LayerNorm</text><text x="146" y="841">Tied vocabulary + copy</text>
     <text x="146" y="887">Next-token scores</text>
     <g font-size="13">
       <text x="370" y="441" fill="#c6f467">Learned blend</text>
@@ -54,6 +54,10 @@
     <text x="155" y="244">Pass 1</text><text x="32" y="282">Shared core</text><text x="165" y="282">Two passes</text>
     <text x="333" y="348">Pass 2</text><text x="333" y="367">Separate gates</text>
     <text x="333" y="550">After pass 1</text><text x="155" y="658">After pass 2</text>
+    <text x="333" y="582" fill="#c6f467">Depth reads</text>
+    <text x="333" y="600">After blocks</text>
+    <text x="333" y="618">5, 7, 9 and 11</text>
+    <text x="333" y="636">on each pass</text>
     <text x="308" y="194">Saved core input</text>
     <text x="282" y="691" fill="#c6f467">Cross-loop attention</text>
     <text x="282" y="712">Pass 1: full prefix</text>

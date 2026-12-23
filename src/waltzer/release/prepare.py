@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 import torch
 from model_tokenizer.tokenizer import Tokenizer
 from pretraining.pretrain_mix import source_updates
-from shared.config import ModelConfig
+from shared.config import ModelConfig, checkpoint_config
 from shared.model import LanguageModel
 
 _RELEASE = Path(__file__).resolve().parent
@@ -61,17 +61,13 @@ def _validate_checkpoint(checkpoint: dict, release: dict) -> None:
             or metadata.get("vocab_size") != release["vocab_size"]):
         raise ValueError("Checkpoint tokenizer differs from the release config.")
 
-    frozen = release["model_settings"]
+    frozen = ModelConfig.from_mapping(release["model_settings"])
     settings = metadata.get("settings")
-    if not isinstance(settings, dict):
-        raise ValueError("Checkpoint model settings are missing.")
-    for name, expected in frozen.items():
-        # The trainer uses asdict(), which preserves the tuples in the block schedule.
-        if name not in settings or json.dumps(settings[name], sort_keys=True) != json.dumps(expected, sort_keys=True):
-            raise ValueError(f"Checkpoint setting {name} differs from the release config.")
+    if not isinstance(settings, dict) or checkpoint_config(settings) != frozen:
+        raise ValueError("Checkpoint model settings differ from the release config.")
 
     with torch.device("meta"):
-        reference = LanguageModel(release["vocab_size"], ModelConfig.from_mapping(frozen))
+        reference = LanguageModel(release["vocab_size"], frozen)
     if sum(parameter.numel() for parameter in reference.parameters()) != release["parameter_count"]:
         raise ValueError("Canonical model parameter count differs from the release config.")
 
@@ -195,7 +191,8 @@ def _prepare(checkpoint_path: Path, tokenizer: Path, output: Path, *, include_we
             with (staging / "README.md").open("a", encoding="utf-8") as readme:
                 readme.write(notes)
                 if int8:
-                    readme.write("\nThis local variant stores matrix and convolution weights as row-wise INT8. "
+                    readme.write("\nThis bundle stores embedding, linear and convolution weights as row-wise INT8. "
+                                 "Depth queries, the pointer sink, biases and normalization weights stay FP32. "
                                  "Layers dequantize weights on demand; this is not an integer-kernel runtime. "
                                  "The loss above, if present, is for the source FP32 checkpoint.\n")
                 if fp16:
@@ -214,7 +211,8 @@ def main() -> None:
     parser.add_argument("--tokenizer", type=Path, default=_DEFAULT_TOKENIZER, help="override the source tokenizer JSON")
     parser.add_argument("--include-weights", action="store_true", help="export weights and record checkpoint statistics")
     weight_format = parser.add_mutually_exclusive_group()
-    weight_format.add_argument("--int8", action="store_true", help="store matrix and convolution weights as row-wise INT8")
+    weight_format.add_argument("--int8", action="store_true",
+                               help="store embedding, linear and convolution weights as row-wise INT8")
     weight_format.add_argument("--fp16", action="store_true", help="store FP16 weights and run inference in FP16")
     args = parser.parse_args()
     if (args.int8 or args.fp16) and not args.include_weights:

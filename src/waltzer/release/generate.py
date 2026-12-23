@@ -1,4 +1,4 @@
-"""Continue a text prompt using the released Waltzer weights and tokenizer."""
+"""Stream a Waltzer v1.1 continuation on CUDA (1,024 tokens including the prompt)."""
 
 import argparse
 import codecs
@@ -57,7 +57,7 @@ def main() -> None:
             parser.error("provide a prompt argument or pipe a prompt into stdin")
         prompt = sys.stdin.read()
     if not torch.cuda.is_available():
-        parser.error("Waltzer inference requires CUDA and a compatible FlashAttention build")
+        parser.error("Waltzer inference requires CUDA. Turing GPUs also need the FlashAttention fork.")
 
     root = Path(__file__).resolve().parent
     manifest = json.loads((root / "config.json").read_text(encoding="utf-8"))

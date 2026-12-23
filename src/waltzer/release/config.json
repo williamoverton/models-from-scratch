@@ -1,6 +1,6 @@
 {
   "model_type": "waltzer",
-  "parameter_count": 53676477,
+  "parameter_count": 53744638,
   "attention": {
     "position_encoding": "interleaved-rope",
     "rope_base": 10000.0,
@@ -11,7 +11,8 @@
   "tokenizer_sha256": "2ebd9a2014cacf3a5a6e38ee1245f75b6eff624c843d95340a0f9c1520a95700",
   "eod_token_id": 32767,
   "model_settings": {
-    "context_length": 800,
+    "context_length": 1024,
+    "copy_dim": 64,
     "embedding_dim": 512,
     "feed_forward_dim": 1024,
     "feed_forward_type": "swiglu",
@@ -23,7 +24,10 @@
           "convolution", ["local", 64], "convolution", "global",
           "convolution", ["local", 128], "convolution", "global"
         ],
-        "passes": 2
+        "passes": 2,
+        "read_after": [2, 4, 6, 8],
+        "widths": [512, 512, 512, 512, 512, 512, 512, 512],
+        "across_passes": false
       },
       "convolution", "global", "convolution"
     ],

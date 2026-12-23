@@ -1,4 +1,4 @@
-"""Pack a Waltzer v1.1 checkpoint for the portfolio's native WebGPU decoder."""
+"""Pack a Waltzer v1.1 checkpoint for a WebGPU decoder with depth reads and a copy head."""
 
 import argparse
 from hashlib import sha256
@@ -46,7 +46,11 @@ def export_webgpu(checkpoint_path: Path, output: Path) -> None:
         raise ValueError("Checkpoint weights cannot be represented as finite FP16 values.")
 
     header = json.dumps({
-        "format": "waltzer-v1.1-54M-base/f16-2", "step": step, "offsets": offsets,
+        "format": "waltzer-v1.1-54M-base/f16-3", "step": step, "offsets": offsets,
+        "shapes": {name: list(tensor.shape) for name, tensor in tensors.items()},
+        "modelSettings": config["model_settings"], "parameterCount": config["parameter_count"],
+        "vocabSize": config["vocab_size"], "eodTokenId": config["eod_token_id"],
+        "tokenizerSha256": config["tokenizer_sha256"],
         "attention": config["attention"],
         "predictionWeight": "embeddings.token_embedding.weight",
         "sha256": sha256(weights).hexdigest(), "tokenizer": json.loads(_DEFAULT_TOKENIZER.read_bytes()),

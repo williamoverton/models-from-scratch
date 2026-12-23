@@ -16,7 +16,11 @@ def _history(run: Path, through: int) -> list[tuple[int, float]]:
     """Recover early points from rotated logs; prefer persisted precise values."""
     points = {}
     logs = sorted(run.glob("training.log.*"), key=lambda path: int(path.suffix[1:]), reverse=True)
-    for path in (*logs, run / "training.log"):
+    # A fetched R2 run has SQLite history but no worker logs.
+    current = run / "training.log"
+    if current.is_file():
+        logs.append(current)
+    for path in logs:
         with path.open(encoding="utf-8") as log:
             for line in log:
                 match = _VALIDATION.search(line)

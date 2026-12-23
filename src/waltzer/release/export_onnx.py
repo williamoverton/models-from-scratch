@@ -1,7 +1,9 @@
 """Export a local Waltzer release for portable cached ONNX inference."""
 
 import argparse
+from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import repeat
 import json
 from pathlib import Path
 from shutil import copyfile
@@ -14,13 +16,23 @@ from safetensors.torch import load_file
 import torch
 from torch import nn
 from torch.nn import functional as F
+from torch.overrides import TorchFunctionMode
 
 from prepare import _character_classes, _require_new_output, _validate_tokenizer
 from shared.config import ModelConfig
 from shared.model import (
     CROSS_LOOP_WINDOW, ROPE_BASE, GatedShortConvolution, LanguageModel, LoopBlock, MultiHeadAttention,
-    TransformerBlock, rotary,
+    rotary,
 )
+
+
+@dataclass
+class _ExportState:
+    """Consume flat cache inputs and emit replacements in canonical block traversal order."""
+
+    positions: torch.Tensor
+    past: Iterator[torch.Tensor]
+    present: list[torch.Tensor]
 
 
 class _ExportAttention(nn.Module):
@@ -77,44 +89,66 @@ class _ExportAttention(nn.Module):
             mixed = mixed * torch.sigmoid(self.head_gate(vectors)).unsqueeze(-1)
         return self.output(mixed.flatten(2))
 
-    def forward(self, vectors: torch.Tensor, *, state=None, step=None, memory=None, positions=None) -> torch.Tensor:
-        """Portable full-prefix reference, without cache or sentinel."""
-        assert state is None and step is None
-        if positions is None:
+    def forward(self, vectors: torch.Tensor, *, state: _ExportState | None = None, step=None, memory=None):
+        if state is None:
+            # The portable full-prefix reference has no cache or sentinel.
             positions = torch.arange(vectors.shape[1], device=vectors.device)
-        return self._mix(vectors, *self._project(vectors, positions), positions, memory)
+            return self._mix(vectors, *self._project(vectors, positions), positions, memory)
 
-    def cached(self, vectors, positions, past_keys, past_values, memory, pass_index):
-        queries, keys, values = self._project(vectors, positions)
-        keys = torch.cat((past_keys, keys), dim=2)
-        values = torch.cat((past_values, values), dim=2)
-        mixed = self._mix(vectors, queries, keys, values, positions, memory)
-        window = self.window_for_pass(pass_index)
+        queries, keys, values = self._project(vectors, state.positions)
+        keys = torch.cat((next(state.past), keys), dim=2)
+        values = torch.cat((next(state.past), values), dim=2)
+        window = CROSS_LOOP_WINDOW if memory is not None and self in memory else self.window
+        mixed = self._mix(vectors, queries, keys, values, state.positions, memory)
         if window is not None:
             history = window - 1
             keys = keys[:, :, -history:, :]
             values = values[:, :, -history:, :]
-        return mixed, keys, values
+        state.present.extend((keys, values))
+        return mixed
 
 
-class _ExportRMSNorm(nn.Module):
-    """Spell out RMSNorm using operators available in ONNX opset 18."""
+class _ExportConvolution(nn.Module):
+    """Use the previous gated inputs in place of left padding during cached inference."""
 
-    def __init__(self, norm: nn.RMSNorm):
+    def __init__(self, mixer: GatedShortConvolution):
         super().__init__()
-        self.weight = norm.weight
-        self.eps = norm.eps if norm.eps is not None else torch.finfo(torch.float32).eps
+        self.mixer = mixer
 
-    def forward(self, vectors: torch.Tensor) -> torch.Tensor:
-        inverse_rms = torch.rsqrt(vectors.square().mean(dim=-1, keepdim=True) + self.eps)
-        return (vectors * inverse_rms) * self.weight
+    def forward(self, vectors: torch.Tensor, *, state: _ExportState | None = None, step=None, memory=None):
+        if state is None:
+            return self.mixer(vectors)
+        mixer = self.mixer
+        input_gate, values, output_gate = mixer.input_projection(vectors).chunk(3, dim=-1)
+        gated = torch.cat((next(state.past), (input_gate * values).transpose(1, 2)), dim=-1)
+        state.present.append(gated[:, :, -(mixer.kernel_size - 1):])
+        mixed = mixer.convolution(gated).transpose(1, 2)
+        return mixer.output_projection(output_gate * mixed)
+
+
+class _ExportRMSNorm(TorchFunctionMode):
+    """Lower both the block norms and the unweighted depth reads only while tracing."""
+
+    def __torch_function__(self, func, types, args=(), kwargs=None):
+        if func is F.rms_norm or func is torch.rms_norm:
+            return self._normalize(*args, **(kwargs or {}))
+        return func(*args, **(kwargs or {}))
+
+    @staticmethod
+    def _normalize(input, normalized_shape, weight=None, eps=None):
+        # All Waltzer norms operate on the last dimension in FP32.
+        eps = torch.finfo(torch.float32).eps if eps is None else eps
+        normalized = input * torch.rsqrt(input.square().mean(dim=-1, keepdim=True) + eps)
+        return normalized if weight is None else normalized * weight
 
 
 @dataclass(frozen=True)
 class _CacheSlot:
     name: str
     shape: tuple[int, ...]
+    history_axis: int | None = None
     history_limit: int | None = None
+    dtype: torch.dtype = torch.float32
 
     @property
     def input(self) -> str:
@@ -123,17 +157,6 @@ class _CacheSlot:
     @property
     def output(self) -> str:
         return f"present_{self.name}"
-
-    @property
-    def is_attention(self) -> bool:
-        return len(self.shape) == 4
-
-
-def _apply_convolution(mixer: GatedShortConvolution, vectors: torch.Tensor, past: torch.Tensor):
-    input_gate, values, output_gate = mixer.input_projection(vectors).chunk(3, dim=-1)
-    gated = torch.cat((past, (input_gate * values).transpose(1, 2)), dim=-1)
-    mixed = mixer.convolution(gated).transpose(1, 2)
-    return mixer.output_projection(output_gate * mixed), gated[:, :, -(mixer.kernel_size - 1):]
 
 
 class _CachedModel(nn.Module):
@@ -144,67 +167,43 @@ class _CachedModel(nn.Module):
         self.model = model
         slots = []
         application = 0
-        for blocks, passes, _ in self._groups():
+        for layer in model.blocks:
+            blocks, passes = (layer.core, layer.passes) if isinstance(layer, LoopBlock) else ((layer,), 1)
             for pass_index in range(passes):
                 for block in blocks:
-                    if not isinstance(block, TransformerBlock):
-                        continue
                     mixer = block.mixer
-                    if isinstance(mixer, _ExportAttention) and mixer.window != 1:
+                    if isinstance(mixer, _ExportAttention):
                         shape = (1, mixer.num_heads, 1, mixer.head_dim)
                         window = mixer.window_for_pass(pass_index)
-                        history_limit = None if window is None else window - 1
-                        slots.extend(_CacheSlot(f"{application}_{kind}", shape, history_limit)
+                        limit = None if window is None else window - 1
+                        slots.extend(_CacheSlot(f"{application}_{kind}", shape, 2, limit)
                                      for kind in ("key", "value"))
-                    elif isinstance(mixer, GatedShortConvolution) and mixer.kernel_size > 1:
-                        slots.append(_CacheSlot(f"{application}_conv",
-                                                (1, mixer.convolution.in_channels, mixer.kernel_size - 1)))
+                    else:
+                        conv = mixer.mixer.convolution
+                        slots.append(_CacheSlot(f"{application}_conv", (1, conv.in_channels, conv.kernel_size[0] - 1)))
                     application += 1
+        slots.append(_CacheSlot("pointer_key", (1, 1, model.pointer.key.out_features), 1))
+        slots.append(_CacheSlot("pointer_ids", (1, 1), 1, dtype=torch.int32))
         self.cache_slots = tuple(slots)
 
-    def _groups(self):
-        for block in self.model.blocks:
-            if isinstance(block, LoopBlock):
-                yield block.core, block.passes, block.reenter
-            else:
-                yield (block,), 1, None
-
     def initial_cache(self) -> tuple[torch.Tensor, ...]:
-        return tuple(torch.zeros(slot.shape, dtype=torch.float32) for slot in self.cache_slots)
+        return tuple(torch.zeros(slot.shape, dtype=slot.dtype) for slot in self.cache_slots)
 
     def forward(self, token_ids: torch.Tensor, position_offset: torch.Tensor, *cache: torch.Tensor):
         positions = torch.arange(token_ids.shape[1], device=token_ids.device, dtype=torch.int32) + position_offset
-        # The browser enforces the context limit; don't trace a Python shape check.
-        vectors = self.model.embeddings.token_embedding(token_ids)
-        past = iter(cache)
-        present = []
-        for blocks, passes, reenter in self._groups():
-            source = vectors
-            memory = {}
-            for pass_index in range(passes):
-                if pass_index:
-                    vectors = reenter(source, vectors)
-                for block in blocks:
-                    if not isinstance(block, TransformerBlock):
-                        vectors = block(vectors)
-                        continue
-                    mixer = block.mixer
-                    normalized = block.attention_norm(vectors)
-                    if isinstance(mixer, _ExportAttention):
-                        if mixer.window == 1:
-                            mixed = mixer(normalized, positions=positions)
-                        else:
-                            mixed, keys, values = mixer.cached(normalized, positions, next(past), next(past),
-                                                               memory, pass_index)
-                            present.extend((keys, values))
-                    elif isinstance(mixer, GatedShortConvolution) and mixer.kernel_size > 1:
-                        mixed, history = _apply_convolution(mixer, normalized, next(past))
-                        present.append(history)
-                    else:
-                        mixed = mixer(normalized)
-                    vectors = block.finish_block(vectors, normalized, mixed, pass_index)
-        logits = self.model.logits(vectors[:, -1, :])
-        return logits, *present
+        # Keep the core's residual history, pass gates and re-entry identical to full-prefix inference.
+        state = _ExportState(positions, iter(cache), [])
+        embedding = self.model.embeddings.token_embedding
+        vectors = self.model._cached_hidden(embedding(token_ids), repeat(state), None)
+        hidden = self.model.final_norm(vectors)
+        pointer = self.model.pointer
+        keys = torch.cat((next(state.past), pointer.key(hidden)), dim=1)
+        ids = torch.cat((next(state.past), token_ids), dim=1)
+        # The last query sees the entire prefix, including itself but never the initial sentinel.
+        mass = pointer(hidden[:, -1:], keys[:, 1:])
+        logits = self.model.prediction(hidden[:, -1], embedding.weight)
+        scores = pointer.mix(logits, ids[:, 1:].long(), mass[:, 0])
+        return scores, *state.present, keys, ids
 
 
 def _load_model(release_dir: Path, manifest: dict) -> _CachedModel:
@@ -222,8 +221,8 @@ def _load_model(release_dir: Path, manifest: dict) -> _CachedModel:
     for name, module in list(model.named_modules()):
         if isinstance(module, MultiHeadAttention):
             model.set_submodule(name, _ExportAttention(module))
-        elif isinstance(module, nn.RMSNorm):
-            model.set_submodule(name, _ExportRMSNorm(module))
+        elif isinstance(module, GatedShortConvolution):
+            model.set_submodule(name, _ExportConvolution(module))
     return _CachedModel(model).eval()
 
 
@@ -262,8 +261,11 @@ def _verify(path: Path, model: _CachedModel, context_length: int, vocab_size: in
     for prefill in sorted(length for length in lengths if length <= context_length):
         length = min(prefill + 2, context_length)
         token_ids = torch.randint(vocab_size, (1, length), dtype=torch.int32, generator=rng)
-        # Causal full-prefix logits at all tested positions need only one FP32 run.
-        expected = model.model(token_ids).numpy()
+        # Force duplicate IDs across the cache boundary, including the sentinel's token value.
+        token_ids[:, 0] = token_ids[:, -1] = 0
+        token_ids[:, prefill - 1] = 0
+        full = token_ids.long()
+        expected = model.model.scores(full, model.model.hidden(full), (slice(None), slice(prefill - 1, None))).numpy()
         cache = initial
         offset = 0
         for end in range(prefill, length + 1):
@@ -275,16 +277,18 @@ def _verify(path: Path, model: _CachedModel, context_length: int, vocab_size: in
             actual, *present = session.run(outputs, feeds)
             if actual.shape != (1, vocab_size) or actual.dtype != np.float32 or not np.isfinite(actual).all():
                 raise ValueError(f"Expected finite FP32 logits of shape (1, {vocab_size}) at length {end}.")
-            for slot, tensor, previous in zip(slots, present, cache):
-                shape = slot.shape
-                if slot.is_attention:
-                    history = previous.shape[2] + end - offset
+            for slot, tensor, empty in zip(slots, present, initial):
+                shape = list(slot.shape)
+                if slot.history_axis is not None:
+                    history = end + 1  # one leading masked slot until a local window fills
                     if slot.history_limit is not None:
                         history = min(history, slot.history_limit)
-                    shape = (*shape[:2], history, shape[3])
-                if tensor.shape != shape or tensor.dtype != np.float32 or not np.isfinite(tensor).all():
-                    raise ValueError(f"Expected finite FP32 {slot.output} of shape {shape} at length {end}.")
-            reference = expected[:, end - 1, :]
+                    shape[slot.history_axis] = history
+                if tensor.shape != tuple(shape) or tensor.dtype != empty.dtype or not np.isfinite(tensor).all():
+                    raise ValueError(f"Expected finite {empty.dtype} {slot.output} of shape {shape} at length {end}.")
+                if slot.name == "pointer_ids":
+                    np.testing.assert_array_equal(tensor[:, 1:], token_ids[:, :end].numpy())
+            reference = expected[:, end - prefill, :]
             # Half-precision storage rounds the weights, not the computations or cache.
             mode = "prefill" if offset == 0 else "decode"
             np.testing.assert_allclose(actual, reference, rtol=0.01, atol=0.05, equal_nan=False,
@@ -314,19 +318,21 @@ def _export(release_dir: Path, output: Path, *, verify: bool) -> None:
         slots = model.cache_slots
         dynamic_axes = {"token_ids": {1: "time"}}
         for slot in slots:
-            if slot.is_attention:
-                dynamic_axes[slot.input] = {2: f"{slot.input}_length"}
-                dynamic_axes[slot.output] = {2: f"{slot.output}_length"}
-        torch.onnx.export(
-            model, (example, offset, *model.initial_cache()), str(path), dynamo=False, opset_version=18,
-            input_names=["token_ids", "position_offset", *(slot.input for slot in slots)],
-            output_names=["logits", *(slot.output for slot in slots)],
-            dynamic_axes=dynamic_axes,
-        )
+            if slot.history_axis is not None:
+                dynamic_axes[slot.input] = {slot.history_axis: f"{slot.input}_length"}
+                dynamic_axes[slot.output] = {slot.history_axis: f"{slot.output}_length"}
+        with _ExportRMSNorm():
+            torch.onnx.export(
+                model, (example, offset, *model.initial_cache()), str(path), dynamo=False, opset_version=18,
+                input_names=["token_ids", "position_offset", *(slot.input for slot in slots)],
+                output_names=["logits", *(slot.output for slot in slots)],
+                dynamic_axes=dynamic_axes,
+            )
         _store_half_weights(path)
         if verify:
             _verify(path, model, context_length, vocab_size)
         (staging / "model.json").write_text(json.dumps({
+            "format": "waltzer-v1.1-54M-base/onnx-2",
             "contextLength": context_length,
             "positionEncoding": "rope",
             "ropeBase": ROPE_BASE,
@@ -337,6 +343,7 @@ def _export(release_dir: Path, output: Path, *, verify: bool) -> None:
             "bytes": path.stat().st_size,
             "characterClasses": _character_classes(),
             "cache": [{"input": slot.input, "output": slot.output, "shape": slot.shape,
+                       "dtype": str(slot.dtype).removeprefix("torch."), "historyAxis": slot.history_axis,
                        "historyLimit": slot.history_limit} for slot in slots],
         }, separators=(",", ":")) + "\n", encoding="utf-8")
         _require_new_output(output)

@@ -4,14 +4,15 @@ import torch
 from torch import nn
 from torch.nn.utils.parametrize import register_parametrization
 
-INT8_FORMAT = "symmetric-int8-per-row"
+INT8_FORMAT = "waltzer-v1.1-54M-base/int8-per-row-2"
 
 
 def quantize_weights(weights: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
-    """Quantize matrix and convolution weights along their first (output) axis."""
+    """Match the embedding, linear and convolution slots installed by prepare_int8_model."""
     result = {}
     for name, weight in weights.items():
-        if weight.ndim < 2:
+        # The core's [4, 512] depth queries are a parameter, not a layer weight.
+        if weight.ndim < 2 or not name.endswith(".weight"):
             result[name] = weight.contiguous()
             continue
         # Use one FP32 scale per output row; zero rows keep a harmless unit scale.
