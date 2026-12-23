@@ -1,4 +1,4 @@
-"""Control Waltzer training on one interruptible or on-demand Vast.ai GPU."""
+"""Control a single Vast.ai trainer or a distributed Waltzer fleet."""
 
 import argparse
 import math
@@ -22,13 +22,18 @@ def _directory(name: str) -> Path:
     return _RUNS / name
 
 
-def _market(parser) -> None:
+def _market(parser, *, fleet: bool = False) -> None:
     """Apply the same limits during discovery, creation and replacement."""
-    parser.add_argument("--gpu", default="RTX 5090", help="One GPU name as shown by Vast (default: RTX 5090)")
+    parser.add_argument("--gpu", default="any" if fleet else "RTX 5090",
+                        help="Exact Vast GPU name (default: any)" if fleet else "Vast GPU name (default: RTX 5090)")
+    if fleet:
+        parser.add_argument("--min-gpus", type=int, default=1, help="Minimum rented GPUs per machine (default 1)")
+        parser.add_argument("--max-gpus", type=int, default=8, help="Maximum rented GPUs per machine (default 8)")
     market = parser.add_mutually_exclusive_group(required=True)
-    market.add_argument("--bid", type=float, help="Interruptible GPU bid, USD/hour excluding disk")
+    market.add_argument("--bid", type=float, help=("Maximum interruptible bid per machine, USD/hour excluding disk"
+                                                  if fleet else "Interruptible GPU bid, USD/hour excluding disk"))
     market.add_argument("--on-demand", action="store_true", help="Rent at the advertised on-demand rate instead of bidding")
-    parser.add_argument("--max-hourly", type=float, required=True, help="Maximum GPU plus disk, USD/hour")
+    parser.add_argument("--max-hourly", type=float, required=True, help="Maximum per machine including disk, USD/hour")
     parser.add_argument("--disk-gb", type=int, default=180)
     parser.add_argument("--max-download", type=float, default=0.002, help="Maximum inbound USD/GB (default 0.002)")
     parser.add_argument("--max-upload", type=float, default=0.01, help="Maximum outbound USD/GB (default 0.01)")
@@ -39,6 +44,8 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("configure", help="Store bucket-scoped S3 credentials locally (hidden prompts)")
     _market(commands.add_parser("offers", help="List eligible verified UK/EU offers without renting"))
+    _market(commands.add_parser("fleet-offers", help="Rank eligible UK/EU machines by TFLOPS/$ without renting"),
+            fleet=True)
     for command, help_text in (
         ("watch", "Follow the local dashboard read-only; Q detaches"),
         ("stop", "Ask the local controller to save and release its lease"),
@@ -51,17 +58,23 @@ def _parser() -> argparse.ArgumentParser:
             action.add_argument("--history-only", action="store_true")
         elif command == "cleanup":
             action.add_argument("--yes", action="store_true", required=True, help="Authorize cleanup")
-    action = commands.add_parser("run", help="Lease a GPU and train, with optional bounded replacements")
-    action.add_argument("directory", metavar="NAME", type=_directory)
-    action.add_argument("--yes", action="store_true", required=True, help="Authorize this rental")
-    _market(action)
-    action.add_argument("--model", choices=MODELS, required=True)
-    action.add_argument("--resume", action="store_true", help="Require an existing, matching R2 run")
-    action.add_argument("--minutes", type=int, required=True, help="Total lease lifetime including setup and replacements")
-    action.add_argument("--budget", type=float, required=True, help="USD to reserve for compute, disk and transfers")
-    action.add_argument("--replacements", type=int, default=0, help="Additional interrupted rentals allowed (default 0)")
-    action.add_argument("--until-step", type=int, help="Explicit research stop at update 1 or a multiple of 100")
-    action.add_argument("--pack-id", default=PACK.rsplit("/", 1)[1], help="Ordered manifest digest of a 32K/1024 pack")
+    for name, description in (("run", "Lease one GPU and train"), ("fleet", "Train one model across all rented GPUs")):
+        action = commands.add_parser(name, help=description)
+        action.add_argument("directory", metavar="NAME", type=_directory)
+        action.add_argument("--yes", action="store_true", required=True, help="Authorize this rental plan")
+        _market(action, fleet=name == "fleet")
+        action.add_argument("--model", choices=MODELS, required=True)
+        action.add_argument("--resume", action="store_true", help="Require an existing, matching R2 run")
+        action.add_argument("--minutes", type=int, required=True, help="Lease lifetime including setup and replacements")
+        action.add_argument("--budget", type=float, required=True, help="Total USD for compute, disk and transfers")
+        action.add_argument("--replacements", type=int, default=0, help="Additional interrupted rentals allowed (default 0)")
+        action.add_argument("--until-step", type=int, help=("Stop at a multiple of --sync-steps per GPU" if name == "fleet"
+                                                          else "Explicit research stop at update 1 or a multiple of 100"))
+        action.add_argument("--pack-id", default=PACK.rsplit("/", 1)[1], help="Ordered manifest digest of a 32K/1024 pack")
+        if name == "fleet":
+            action.add_argument("--hosts", type=int, default=2, help="Distinct machines to rent (default 2)")
+            action.add_argument("--offer", type=int, action="append", default=[], help="Pin one offer ID per host; repeat")
+            action.add_argument("--sync-steps", type=int, default=500, help="Local AdamW updates per merge (default 500)")
     return parser
 
 
@@ -92,8 +105,16 @@ def _execute(args) -> None:
 
         configure()
         return
-    if args.command in ("offers", "run"):
-        policy = RentalPolicy(args.gpu, args.bid, args.disk_gb, args.max_download, args.max_upload, args.max_hourly)
+    if args.command in ("offers", "run", "fleet-offers", "fleet"):
+        fleet = args.command in ("fleet", "fleet-offers")
+        policy = RentalPolicy(args.gpu, args.bid, args.disk_gb, args.max_download, args.max_upload, args.max_hourly,
+                              min_gpus=args.min_gpus if fleet else 1, max_gpus=args.max_gpus if fleet else 1, fleet=fleet)
+        if args.command == "fleet-offers":
+            print("Offer      Machine   Region GPUs  GPU                TFLOPS/$  GPU+disk/h  Download/GB  Upload/GB")
+            for o in offers(policy):
+                print(f"{o.id:<10} {o.machine_id:<9} {o.country:<6} {o.gpus:<5} {o.gpu:<18} {o.tflops/o.hourly:<9.1f} "
+                      f"${o.hourly:<10.4f} ${o.download:<11.5f} ${o.upload:.5f}")
+            return
         if args.command == "offers":
             print("Offer      Country  GPU                GPU+disk/h  Download/GB  Upload/GB")
             for offer in offers(policy):
@@ -102,13 +123,18 @@ def _execute(args) -> None:
             return
         if not (args.minutes >= 5 and args.replacements >= 0 and math.isfinite(args.budget) and args.budget > 0):
             raise ValueError("Specify at least 5 minutes, a positive budget and a nonnegative replacement count")
-        if args.until_step is not None and (args.until_step < 1 or (args.until_step != 1 and args.until_step % 100)):
-            raise ValueError("--until-step must be 1 or a positive multiple of 100")
-        from .controller import run
+        options = dict(model=args.model, prefix=f"packs/32k-ctx1024/{args.pack_id}", minutes=args.minutes,
+                       budget=args.budget, replacements=args.replacements, resume=args.resume, until=args.until_step)
+        if fleet:
+            from .fleet import run
 
-        run(args.directory, policy, model=args.model, prefix=f"packs/32k-ctx1024/{args.pack_id}",
-            minutes=args.minutes, budget=args.budget, replacements=args.replacements,
-            resume=args.resume, until=args.until_step)
+            run(args.directory, policy, hosts=args.hosts, ids=args.offer, interval=args.sync_steps, **options)
+        else:
+            from .controller import run
+
+            if args.until_step is not None and (args.until_step < 1 or (args.until_step != 1 and args.until_step % 100)):
+                raise ValueError("--until-step must be 1 or a positive multiple of 100")
+            run(args.directory, policy, **options)
         return
 
     directory = args.directory
@@ -136,7 +162,7 @@ def _execute(args) -> None:
 
 
 def main() -> None:
-    """Only `run --yes` can create a contract."""
+    """Only `run --yes` and `fleet --yes` can create contracts."""
     from botocore.exceptions import BotoCoreError, ClientError
 
     parser = _parser()

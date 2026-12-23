@@ -6,7 +6,8 @@ Waltzer is a small looped language model. Pretrain it on ordinary text, then
 fine-tune the base model on synthetic tool calls to propose a call and write
 an answer from its simulated result. Neither the dashboard nor the model executes
 a generated call. Use `waltzer` locally or [train on a Vast.ai GPU](#train-on-a-vastai-gpu)
-with `waltzer-remote`. Run commands from the workspace root.
+with `waltzer-remote`. You can also [train one model across several GPUs](#train-one-model-across-several-gpus).
+Run commands from the workspace root.
 
 | Candidate | Parameters | How it predicts the next token |
 | --- | ---: | --- |
@@ -385,6 +386,85 @@ uv run --locked waltzer-remote fetch base-01
 
 The second command also downloads the hashed latest and best checkpoints
 and prints their local paths. It never loads remote model files into Python.
+
+### Train one model across several GPUs
+
+`fleet` trains **one candidate** across GPU machines, not Base and Copy
+together. Each rented GPU gets its own trainer, four-row batches and AdamW
+optimizer. Trainers on one machine read the same growing pool of verified
+shards but draw their own samples. There’s no per-update network traffic
+between GPUs. Use the same workstation and bucket setup as for `run`.
+
+Start with a read-only search. Both commands below require verified UK/EU
+hosts with CUDA 13.2 or newer, native BF16 and at least 16 GB per card.
+`fleet-offers` ranks whole machines by advertised TFLOPS per dollar including
+disk, with a slight UK preference. It doesn’t measure throughput or price
+in transfer fees.
+
+```sh
+uv run --locked waltzer-remote fleet-offers --on-demand --max-hourly 0.45 \
+  --min-gpus 1 --max-gpus 2 --max-download 0.003 --max-upload 0.006
+```
+
+**Paid example:** rent two distinct machines. This uses every GPU on both
+contracts, between two and four replicas in total. `--max-hourly` and
+`--disk-gb` apply **per machine**. `--budget` and `--minutes` cover the
+**whole fleet**, including startup, transfers and any replacements. As for
+`run`, the budget is a conservative reservation, not a provider billing limit.
+
+```sh
+uv run --locked waltzer-remote fleet fleet-base --model read-base \
+  --hosts 2 --min-gpus 1 --max-gpus 2 --on-demand --max-hourly 0.45 \
+  --max-download 0.003 --max-upload 0.006 --sync-steps 500 \
+  --minutes 30 --budget 2 --until-step 1500 --yes
+```
+
+- For one multi-GPU machine use `--hosts 1 --min-gpus 2`. Use `--gpu` to
+  restrict the GPU model, or leave it unset to allow different types.
+- To pin machines, pass one `--offer ID` per host from the search. If
+  any is unavailable or outside the limits, the controller refuses to
+  substitute another. Pinned IDs exclude automatic replacements.
+- For interruptible machines replace `--on-demand` in both commands with
+  e.g. `--bid 0.30`. In fleet mode this is a ceiling for the **whole host**
+  excluding disk. The controller bids the quoted minimum eligible price.
+- `--until-step` is an optional research limit **per replica** and must
+  end on a merge boundary. The example processes 1,500 × 4 × 1,024 positions
+  per GPU. Without a step limit the fleet runs until Stop or a lease or
+  spending limit intervenes.
+
+Every `--sync-steps` local updates (default 500), trainers on the same
+machine exchange changes in weights through shared disk. With multiple
+machines, each GPU also uploads its change to R2 once (about 107 MB).
+Each other machine downloads it once, regardless of GPU count. One trainer
+per machine averages the changes in rank order. The workstation checks that
+the resulting averages match, without relaying the weights. Each GPU then
+applies the same [DiLoCo](https://arxiv.org/html/2311.08105) momentum update.
+The slowest machine sets the pace. More machines also mean more transfers
+per round, so compare wall time and bandwidth costs before scaling up.
+
+Use `waltzer-remote watch fleet-base` and `waltzer-remote stop fleet-base`
+from another terminal. The dashboard counts scored tokens across all
+replicas. Updates and learning-rate warmup advance at the **per-GPU** rate.
+Fleet tokens/s includes synchronization, validation and waits between
+reports. Validation uses the first replica's fixed held-out samples, once
+at the first merge, then every 5,000 local updates rounded up to a complete
+round, and when stopping. Compare time and cost to reach the same validation
+loss, not just total tokens/s.
+
+Stop finishes the current round. The first merge, each 12,500 updates
+rounded up to a round and the final merge publish the shared history,
+each GPU's own latest checkpoint and any new best weights. The
+`pretrain-latest.pt` file is replica zero; `replica-1.pt` and higher
+hold the other optimizers. Each also contains the shared model and
+outer momentum. Use `pretrain-best.pt` for export.
+
+After an interruption, all replicas resume at the same complete R2
+generation. `--replacements N` allows up to N new contracts for lost
+machines, each with the same number of GPUs as the machine it replaces.
+Healthy machines keep their downloads. The default is no replacements.
+To restart later, add `--resume` and give a new lease allowance. Keep the
+model, pack, **total GPU count** and merge interval unchanged. Use the same
+`fetch` and `cleanup` commands as for a single trainer.
 
 ### Compare architectures
 

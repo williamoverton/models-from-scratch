@@ -37,7 +37,11 @@ def cleanup(directory: Path, label: str) -> None:
         # A timed-out creation may not have appeared in inventory yet. Keep the
         # guard and lease until it is visible or the reconciliation window closes.
         until = pending.stat().st_mtime + 120
-        while not destroy_owned(label) and time() < until:
+        # Seeing an earlier fleet contract says nothing about a later, ambiguous create.
+        fleet = pending.read_text() == "fleet"
+        while time() < until:
+            if destroy_owned(label) and not fleet:
+                break
             sleep(min(10, max(0, until - time())))
         pending.unlink(missing_ok=True)
     destroy_owned(label)

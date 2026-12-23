@@ -98,6 +98,32 @@ def backup_history(source: Path, destination: Path) -> None:
         src.backup(dest)
 
 
+def replica_file(rank: int) -> str:
+    """Rank zero remains the canonical checkpoint for sampling and export."""
+    if type(rank) is not int or rank < 0:
+        raise ValueError("Expected a nonnegative replica rank")
+    return LATEST if rank == 0 else f"replica-{rank}.pt"
+
+
+def _replicas(recipe: dict) -> int | None:
+    if not isinstance(recipe, dict):
+        raise ValueError("Invalid training recipe")
+    if "diloco" not in recipe:
+        return None
+    settings = recipe["diloco"]
+    count = settings.get("replicas") if isinstance(settings, dict) else None
+    if type(count) is not int or count < 1:
+        raise ValueError("Expected a positive DiLoCo replica count")
+    return count
+
+
+def _check_description(data: dict) -> None:
+    if not (isinstance(data, dict) and type(data.get("size")) is int and 0 < data["size"] <= 1_000_000_000
+            and isinstance(data.get("sha256"), str) and re.fullmatch("[0-9a-f]{64}", data["sha256"])
+            and isinstance(data.get("md5"), str) and len(b64decode(data["md5"], validate=True)) == 16):
+        raise ValueError("Invalid checkpoint description")
+
+
 class RunStore:
     """The controller owns the run pointer. Uploaded files alone never advance it."""
 
@@ -105,6 +131,7 @@ class RunStore:
         self.bucket = bucket
         self.prefix = f"runs/{name}/"
         self.pointer = self.prefix + "current.json"
+        self._issued_deltas: set[str] = set()
         try:
             data, self.etag = bucket.read(self.pointer)
         except bucket.client.exceptions.NoSuchKey:
@@ -112,13 +139,36 @@ class RunStore:
             self.state = {"step": 0, "files": {}, "owner": None}
         else:
             self.state = json.loads(data)
-            files = self.state["files"]
-            if files.keys() - {LATEST, BEST, HISTORY} or (self.state["step"] and not {LATEST, HISTORY} <= files.keys()):
-                raise ValueError("Incomplete checkpoint manifest")
-            for filename, item in files.items():
-                pattern = re.escape(self.prefix) + r"[0-9a-f]{32}/" + re.escape(filename)
-                if not re.fullmatch(pattern, item["key"]):
-                    raise ValueError("Checkpoint reference outside this run")
+            if not isinstance(self.state, dict) or "recipe" not in self.state or "owner" not in self.state:
+                raise ValueError("Invalid run manifest")
+            self._validate(self.state.get("step"), self.state.get("files"))
+
+    def _check_names(self, files: dict, *, history: bool) -> None:
+        count = _replicas(self.state["recipe"]) or 1
+        if (len(files) != count + history + (BEST in files) or (HISTORY in files) != history
+                or any(replica_file(rank) not in files for rank in range(count))):
+            raise ValueError("Incomplete checkpoint generation or unexpected filename")
+
+    def _validate(self, step: int, files: dict) -> None:
+        if type(step) is not int or step < 0 or not isinstance(files, dict):
+            raise ValueError("Invalid checkpoint manifest")
+        if not step:
+            _replicas(self.state.get("recipe"))
+            if files:
+                raise ValueError("Unexpected files for a fresh run")
+            return
+        self._check_names(files, history=True)
+        generation = None
+        for name, item in files.items():
+            _check_description(item)
+            key = item.get("key")
+            pattern = re.escape(self.prefix) + r"([0-9a-f]{32})/" + re.escape(name)
+            if not isinstance(key, str) or not (match := re.fullmatch(pattern, key)):
+                raise ValueError("Checkpoint reference outside this run")
+            if name != BEST:
+                generation = generation or match[1]
+                if match[1] != generation:
+                    raise ValueError("Mixed checkpoint generations")
 
     def _replace(self, **updates) -> None:
         """Reject stale or concurrent writers, including first-writer races."""
@@ -135,6 +185,7 @@ class RunStore:
             raise RuntimeError("Run has an outstanding lease; stop or clean up its original controller first")
         if resume != bool(self.etag):
             raise ValueError("No R2 run to resume" if resume else "Run already exists; explicitly use --resume")
+        _replicas(recipe)
         if resume and self.state["recipe"] != recipe:
             raise ValueError("Refusing to change model, pack, mix or training recipe on resume")
         self._replace(owner=label, recipe=recipe, code_sha256=code)
@@ -151,17 +202,57 @@ class RunStore:
         except (BotoCoreError, ClientError):
             logging.warning("Could not reclaim obsolete R2 object %s", key)
 
+    def share_delta(self, rank: int, description: dict, numel: int) -> tuple[dict, dict]:
+        """Sign a single transient FP16 replica update, independent of checkpoint generations."""
+        if not self.state["owner"]:
+            raise RuntimeError("An exclusive run lease is required for delta exchange")
+        count = _replicas(self.state["recipe"])
+        if count is None or type(rank) is not int or not 0 <= rank < count:
+            raise ValueError("Rank outside this DiLoCo run")
+        _check_description(description)
+        if type(numel) is not int or description["size"] != 2 * numel:
+            raise ValueError("Unexpected FP16 delta size")
+        key = f"{self.prefix}deltas/{uuid4().hex}/{rank}.bin"
+        item = {"key": key, "size": description["size"], "sha256": description["sha256"],
+                "md5": description["md5"]}
+        put = self.bucket.put(item)
+        self._issued_deltas.add(key)
+        return item, put
+
+    def discard_delta(self, item: dict) -> None:
+        """Only reclaim keys generated by this controller; prune handles interrupted exchanges."""
+        if not self.state["owner"]:
+            raise RuntimeError("An exclusive run lease is required for delta cleanup")
+        key = item.get("key")
+        if not isinstance(key, str) or key not in self._issued_deltas:
+            raise ValueError("Unknown delta object")
+        self._issued_deltas.remove(key)
+        self._discard(key)
+
     def prune(self) -> None:
         """After the GPU is gone, discard only unreferenced artifacts in this owned run."""
         if not self.state["owner"]:
             raise RuntimeError("An exclusive run lease is required for cleanup")
         keep = {item["key"] for item in self.state["files"].values()}
+        replicas = _replicas(self.state["recipe"])
+        count = replicas or 1
         pages = self.bucket.client.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=self.prefix)
         for page in pages:
             for row in page.get("Contents", []):
                 key = row["Key"]
+                if key in keep or not key.startswith(self.prefix):
+                    continue
                 generation, _, name = key.removeprefix(self.prefix).partition("/")
-                if key not in keep and re.fullmatch(r"[0-9a-f]{32}", generation) and name in (LATEST, BEST, HISTORY):
+                if replicas and generation == "deltas":
+                    delta = re.fullmatch(r"[0-9a-f]{32}/(0|[1-9][0-9]*)\.bin", name)
+                    if delta and int(delta[1]) < replicas:
+                        self._issued_deltas.discard(key)
+                        self._discard(key)
+                    continue
+                if not re.fullmatch(r"[0-9a-f]{32}", generation):
+                    continue
+                replica = re.fullmatch(r"replica-([1-9][0-9]*)\.pt", name)
+                if name in (LATEST, BEST, HISTORY) or (replica and int(replica[1]) < count):
                     self._discard(key)
 
     def restore_history(self, directory: Path) -> None:
@@ -174,24 +265,40 @@ class RunStore:
 
     def downloads(self, pack: dict) -> dict:
         """Distinguish background training shards from required startup files."""
+        if _replicas(self.state.get("recipe", {})) is not None:
+            raise ValueError("DiLoCo requires rank-specific downloads")
         result = {path: {**self.bucket.get(item, 7200), "train": item["train"]} for path, item in pack.items()}
         for name, item in self.state["files"].items():
             if name != HISTORY:
                 result[f"run/{name}"] = self.bucket.get(item, 7200)
         return result
 
+    def replica_downloads(self, rank: int) -> dict:
+        """Expose one local optimizer state under the worker's usual checkpoint name."""
+        name = replica_file(rank)
+        count = _replicas(self.state["recipe"])
+        if count is None or rank >= count:
+            raise ValueError("Rank outside this DiLoCo run")
+        files = self.state["files"]
+        if not files:
+            return {}
+        result = {LATEST: self.bucket.get(files[name], 7200)}
+        if rank == 0 and BEST in files:
+            result[BEST] = self.bucket.get(files[BEST], 7200)
+        return result
+
     def begin(self, step: int, descriptions: dict) -> tuple[dict, dict]:
         """Authorize the latest snapshot and only a changed best, never caller-selected keys."""
-        if step < self.state["step"] or not step or set(descriptions) not in ({LATEST}, {LATEST, BEST}):
+        if not self.state["owner"]:
+            raise RuntimeError("An exclusive run lease is required for publication")
+        if type(step) is not int or step < self.state["step"] or not step or not isinstance(descriptions, dict):
             raise ValueError("Unexpected checkpoint request")
+        self._check_names(descriptions, history=False)
         generation = self.prefix + uuid4().hex + "/"
         files = dict(self.state["files"])
         puts = {}
         for name, data in descriptions.items():
-            if not (type(data["size"]) is int and 0 < data["size"] <= 1_000_000_000
-                    and re.fullmatch("[0-9a-f]{64}", data["sha256"])
-                    and len(b64decode(data["md5"], validate=True)) == 16):
-                raise ValueError("Invalid checkpoint description")
+            _check_description(data)
             files[name] = {"key": generation + name, "size": data["size"], "sha256": data["sha256"],
                            "md5": data["md5"]}
             puts[name] = self.bucket.put(files[name])
@@ -201,14 +308,25 @@ class RunStore:
         """Verify the uploaded objects, publish the frozen metrics, then atomically move current."""
         client = self.bucket.client
         old = self.state["files"]
+        if not self.state["owner"]:
+            raise RuntimeError("An exclusive run lease is required for publication")
+        if type(step) is not int or not step or step < self.state["step"] or (BEST in old and BEST not in files):
+            raise ValueError("Unexpected checkpoint commit")
+        self._check_names(files, history=HISTORY in old)
+        generation = files[LATEST]["key"].removesuffix(LATEST)
+        if files[LATEST]["key"] == old.get(LATEST, {}).get("key"):
+            raise ValueError("Checkpoint generation already published")
+        if BEST in files and files[BEST] != old.get(BEST) and files[BEST]["key"] != generation + BEST:
+            raise ValueError("Changed best must belong to the new generation")
+        key = generation + HISTORY
+        files[HISTORY] = {"key": key, **describe(snapshot)}
+        self._validate(step, files)
         for name, item in files.items():
-            if item == old.get(name):
+            if name == HISTORY or item == old.get(name):
                 continue
             head = client.head_object(Bucket=BUCKET, Key=item["key"])
             if (head["ContentLength"] != item["size"] or head["ETag"].strip('"') != b64decode(item["md5"]).hex()):
                 raise ValueError(f"R2 upload integrity failure: {name}")
-        key = files[LATEST]["key"].removesuffix(LATEST) + HISTORY
-        files[HISTORY] = {"key": key, **describe(snapshot)}
         with snapshot.open("rb") as file:
             client.put_object(Bucket=BUCKET, Key=key, Body=file, ContentMD5=files[HISTORY]["md5"], IfNoneMatch="*")
         self._replace(step=step, files=files)

@@ -22,7 +22,7 @@ _MODULES = {
     "src/waltzer/src/pretraining": (
         "__init__ config generation loop_telemetry pretrain_checkpoint pretrain_citations "
         "pretrain_mix pretrain_packs pretraining remote/__init__ remote/protocol remote/stream "
-        "remote/transfer remote/worker"
+        "remote/transfer remote/worker remote/diloco remote/stage remote/replica remote/reduction"
     ),
     "src/waltzer/src/shared": (
         "__init__ _checkpoint_io config copy_head corpus decode_residual decoding forward_trace "
@@ -99,7 +99,20 @@ apt-get -qq update
 apt-get -qq install -y --no-install-recommends python3-venv ca-certificates gcc libc6-dev python3-dev
 python3.12 -m venv .venv
 .venv/bin/python -m pip --isolated --disable-pip-version-check install -q --no-cache-dir --require-hashes --only-binary=:all: -r requirements.txt
-.venv/bin/python -c 'import torch; assert torch.__version__ == "2.15.0+cu132" and torch.cuda.is_available()'
+.venv/bin/python - <<'PY'
+import ctypes
+import torch
+
+version = ctypes.c_int()
+if ctypes.CDLL("libcuda.so.1").cuDriverGetVersion(ctypes.byref(version)) or version.value < 13020:
+    raise RuntimeError("Waltzer requires a CUDA 13.2 or newer driver")
+if torch.__version__ != "2.15.0+cu132" or torch.cuda.device_count() != {gpus}:
+    raise RuntimeError("Runtime or visible GPU count does not match the contract")
+for device in range({gpus}):
+    with torch.cuda.device(device):
+        if not torch.cuda.is_bf16_supported(including_emulation=False):
+            raise RuntimeError("Every GPU must support native BF16")
+PY
 """
 
 
@@ -159,7 +172,7 @@ class Connection:
             *(f"-o{option}" for option in options), f"root@{self.host}", command,
         ]
 
-    def install(self, archive: Path, stop: threading.Event, log: logging.Logger) -> None:
+    def install(self, archive: Path, stop: threading.Event, log: logging.Logger, *, gpus: int = 1) -> None:
         """Wait for sshd, then upload and provision exactly once on the fresh host."""
         self.known_hosts.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         log.info("Waiting for SSH at %s:%s", self.host, self.port)
@@ -177,13 +190,22 @@ class Connection:
         with archive.open("rb") as source:
             digest = hashlib.file_digest(source, "sha256").hexdigest()
             source.seek(0)
-            command = self._ssh(_INSTALL.format(digest=digest))
+            command = self._ssh(_INSTALL.format(digest=digest, gpus=gpus))
             status, error = _run(command, source.fileno(), stop, 900)
         # A preempted host can still be listed as running when OpenSSH exits.
         if (status == 255 or status < 0) and "Host key verification failed" not in error:
             raise Interrupted(f"Lost SSH during runtime installation (exit {status})")
         if status:
             raise RuntimeError(f"Worker installation failed ({status}): {error!r}")
+
+    def fleet_process(self, *, stage: bool) -> subprocess.Popen[str]:
+        """Give each stager or replica a private, full-duplex SSH channel."""
+        module = "stage" if stage else "replica"
+        # Keep seeded CPU initialization consistent across hosts with different SIMD support.
+        command = ("cd /root/waltzer && export PYTORCH_ALLOC_CONF=expandable_segments:True "
+                   f"OMP_NUM_THREADS=2 ATEN_CPU_CAPABILITY=default && exec .venv/bin/python -u -m pretraining.remote.{module}")
+        return subprocess.Popen(self._ssh(command), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, encoding="utf-8", bufsize=1)
 
     def start(self) -> subprocess.Popen[str]:
         """Open the worker JSON channel; the controller drains stderr separately."""

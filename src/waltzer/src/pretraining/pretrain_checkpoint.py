@@ -1,4 +1,4 @@
-"""Read and publish pretraining v1 checkpoints without changing their on-disk fields."""
+"""Read and publish pretraining v1 checkpoints, including optional DiLoCo state."""
 
 from dataclasses import dataclass
 from logging import Logger
@@ -112,7 +112,7 @@ def _check_layout(metadata: dict, bundle: PackedBundle) -> None:
 
 def restore_latest(path: Path, metadata: dict, bundle: PackedBundle, model: LanguageModel,
                    optimizer: torch.optim.AdamW, scaler: torch.amp.GradScaler,
-                   device: torch.device) -> tuple[Progress, dict] | None:
+                   device: torch.device) -> tuple[Progress, dict, torch.Tensor | None] | None:
     """Restore a current-mix checkpoint, or start fresh if it is missing."""
     try:
         try:
@@ -123,6 +123,16 @@ def restore_latest(path: Path, metadata: dict, bundle: PackedBundle, model: Lang
             raise ValueError("Expected a regular checkpoint file.")
         saved = torch.load(path, map_location="cpu", weights_only=True)
         previous = _latest_metadata(saved, bundle)
+        if previous.get("diloco_interval") != metadata.get("diloco_interval"):
+            raise ValueError("Cannot change DiLoCo mode or merge interval on resume.")
+        momentum = saved.get("outer_momentum")
+        if "diloco_interval" in metadata:
+            numel = sum(p.numel() for p in model.parameters() if p.requires_grad)
+            if (not isinstance(momentum, torch.Tensor) or momentum.dtype != torch.float32
+                    or momentum.shape != (numel,) or not momentum.is_contiguous()):
+                raise ValueError("Missing or invalid DiLoCo outer momentum.")
+        elif "outer_momentum" in saved:
+            raise ValueError("Cannot resume DiLoCo state in single-worker training.")
         if previous.get("optimizer") != _OPTIMIZER:
             raise ValueError("Checkpoint does not use fused AdamW; set PretrainConfig.init_from to load weights only.")
         _check_layout(previous, bundle)
@@ -157,7 +167,7 @@ def restore_latest(path: Path, metadata: dict, bundle: PackedBundle, model: Lang
             scaler.load_state_dict(saved["scaler"])
         torch.set_rng_state(saved["cpu_rng"])
         torch.cuda.set_rng_state(saved["cuda_rng"], device)
-        return progress, previous
+        return progress, previous, momentum
     except Exception as error:
         raise ValueError(f"Cannot resume {path}: {error} For a fresh start, change PretrainConfig.run_dir.") from error
 
@@ -177,13 +187,15 @@ def read_preview_weights(path: Path, bundle: PackedBundle, model: ModelConfig) -
 
 
 def write_latest(path: Path, metadata: dict, progress: dict, model: LanguageModel,
-                 optimizer: torch.optim.AdamW, scaler: torch.amp.GradScaler, device: torch.device) -> None:
+                 optimizer: torch.optim.AdamW, scaler: torch.amp.GradScaler, device: torch.device,
+                 *, outer_momentum: torch.Tensor | None = None) -> None:
     """Commit model, optimizer, scaler, RNGs, and derived cursor inputs together."""
     atomic_save(path, {
         "kind": "latest", "metadata": metadata, "progress": progress,
         "model": model.state_dict(), "optimizer": optimizer.state_dict(),
         "scaler": scaler.state_dict(), "cpu_rng": torch.get_rng_state(),
         "cuda_rng": torch.cuda.get_rng_state(device),
+        **({"outer_momentum": outer_momentum} if outer_momentum is not None else {}),
     })
 
 

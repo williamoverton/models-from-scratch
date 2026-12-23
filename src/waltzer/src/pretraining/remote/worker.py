@@ -47,7 +47,7 @@ class Channel:
     def __init__(self):
         self.stop = Event()
         self.commands = Queue()
-        self.input = os.fdopen(os.dup(0), encoding="utf-8")
+        self.input = os.fdopen(os.dup(0), "r", encoding="utf-8")
         self.job = json.loads(self.input.readline())
         Thread(target=self._listen, daemon=True).start()
 
@@ -59,15 +59,19 @@ class Channel:
                 if command["kind"] == "stop":
                     self.stop.set()
                 else:
-                    self.commands.put(command)
+                    self.receive(command)
         finally:
             self.stop.set()
-            self.commands.put({"kind": "disconnected"})
+            self.receive({"kind": "disconnected"})
+
+    def receive(self, command: dict) -> None:
+        """Route a decoded command to the corresponding operation."""
+        self.commands.put(command)
 
     def expect(self, kind: str) -> dict:
         """Wait for the corresponding controller response, not an unbounded network stall."""
         try:
-            message = self.commands.get(timeout=300)
+            message = self.commands.get(timeout=600 if "rank" in self.job else 300)
         except Empty:
             raise TimeoutError(f"Controller did not acknowledge {kind}") from None
         if message["kind"] != kind:
@@ -78,13 +82,14 @@ class Channel:
 class CheckpointUploads:
     """Keep one immutable generation in flight, independent of training and shard downloads."""
 
-    def __init__(self, channel: Channel, pool: ThreadPoolExecutor, directory: Path):
+    def __init__(self, channel: Channel, pool: ThreadPoolExecutor, directory: Path, *, run: Path = _RUN):
         self.channel = channel
         self.pool = pool
         self.directory = directory
+        self.run = run
         self.pending: Future | None = None
         self.committed = channel.job["step"]
-        best = _RUN / BEST
+        best = run / BEST
         self.best_stamp = best.stat().st_mtime_ns if best.exists() else None
 
     def wait(self) -> None:
@@ -96,13 +101,13 @@ class CheckpointUploads:
     def submit(self, step: int) -> None:
         """Pin the current files before the next atomic save can replace either path."""
         self.wait()
-        best = _RUN / BEST
+        best = self.run / BEST
         stamp = best.stat().st_mtime_ns if best.exists() else None
         names = [LATEST]
-        if stamp != self.best_stamp:
+        if stamp != self.best_stamp and self.channel.job.get("rank", 0) == 0:
             names.append(BEST)
         for name in names:
-            (self.directory / name).hardlink_to(_RUN / name)
+            (self.directory / name).hardlink_to(self.run / name)
         self.best_stamp = stamp
         # This marker follows the matching metrics and precedes every later training report.
         send(sys.stdout, "snapshot", step=step)

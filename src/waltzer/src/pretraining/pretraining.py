@@ -33,6 +33,19 @@ from .pretrain_mix import MIX, MIX_COUNTS, SOURCES, source_batch
 from .pretrain_packs import IGNORE_TARGET, PackedBundle, PackedSplit, ShuffledRows, TrainingSplits, inspect_bundle
 
 
+class TrainingRounds(Protocol):
+    """Synchronize shared weights while keeping the optimizer and progress rank-local."""
+
+    interval: int
+    momentum: torch.Tensor
+
+    def initialize(self, model: torch.nn.Module, step: int, momentum: torch.Tensor | None) -> None:
+        ...
+
+    def merge(self, step: int) -> None:
+        ...
+
+
 class TrainingStream(Protocol):
     """Grow a remote training pool without changing the source schedule or validation set."""
 
@@ -166,9 +179,11 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
            optimizer: torch.optim.AdamW, scaler: torch.amp.GradScaler, sample_prompt: Callable[[], str],
            init_from: Path | None, generation_request: Event | None, step_delay: Callable[[], float],
            generate_previews: bool, on_checkpoint: Callable[[int], None] | None,
-           stream: TrainingStream | None) -> None:
+           stream: TrainingStream | None, rounds: TrainingRounds | None = None) -> None:
     """Keep source weights, the update schedule, validation and best record stable across resumes."""
     metadata = make_metadata(config, bundle)
+    if rounds is not None:
+        metadata["diloco_interval"] = rounds.interval
     latest_path = run_dir / LATEST
     best_path = run_dir / BEST
     if init_from is not None and any(path.exists() or path.is_symlink() for path in (latest_path, best_path)):
@@ -185,12 +200,14 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
         if best_path.exists():
             raise ValueError(f"Best weights exist but {latest_path} is missing; change PretrainConfig.run_dir.")
         progress = Progress()
+        momentum = None
         if init_from is not None:
             initialize_weights(init_from, metadata, model, log)
         else:
             log.info("Starting pretraining from scratch.")
     else:
-        progress, previous_metadata = restored
+        progress, previous_metadata, momentum = restored
+        del restored
         # Latest is published first. If interrupted before publishing best, latest still
         # contains those exact weights until the run is able to continue.
         if progress.best_step and progress.best_step == progress.step:
@@ -199,6 +216,10 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
             )["step"] != progress.best_step:
                 save_best(previous_metadata)
         log.info("Resuming pretraining at completed update %s.", progress.step)
+    merged_step = progress.step
+    if rounds is not None:
+        rounds.initialize(model, progress.step, momentum)
+        del momentum
     report(TrainingStarted(progress.step))
     mix_start_step = metadata["mix_start_step"]
     mix_offsets = metadata["mix_offsets"]
@@ -211,7 +232,8 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
         snapshot = asdict(progress)
         if snapshot == saved:
             return
-        write_latest(latest_path, metadata, snapshot, model, optimizer, scaler, device)
+        write_latest(latest_path, metadata, snapshot, model, optimizer, scaler, device,
+                     outer_momentum=rounds.momentum if rounds is not None else None)
         log.info("Saved latest checkpoint at step %s: %s", progress.step, latest_path)
         if progress.best_step != saved["best_step"]:
             save_best(metadata)
@@ -235,14 +257,32 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
         log.info("Pretraining slowdown: %g seconds after each update, %g after each validation batch.",
                  initial_delay, initial_delay * VALIDATION_DELAY_SCALE)
 
+    def merge_if_due() -> bool:
+        """Complete a scheduled merge or notify the exchange of a local interruption."""
+        nonlocal merged_step
+        if rounds is None or progress.step == merged_step:
+            return False
+        if progress.step - merged_step < rounds.interval and not stop_event.is_set():
+            return False
+        rounds.merge(progress.step)
+        merged_step = progress.step
+        return True
+
     def validate_if_due() -> dict[str, float]:
         """Retry a due validation on resume if Stop interrupted it before completion."""
         step = progress.step
-        if (step <= max(progress.validated_step, mix_start_step)
-                or (step != mix_start_step + 1 and step % config.eval_interval)
-                or stop_event.is_set()):
+        if step <= max(progress.validated_step, mix_start_step):
             return {}
-        result = _validate(model, splits.validation, config, device, stop_event, step_delay)
+        if rounds is None:
+            if stop_event.is_set() or (step != mix_start_step + 1 and step % config.eval_interval):
+                return {}
+        elif (not stop_event.is_set() and progress.validated_step > mix_start_step
+              and step // config.eval_interval == progress.validated_step // config.eval_interval):
+            # Evaluate the first merge crossing each scheduled step.
+            return {}
+        # A stop delivered with the mean must not interrupt validation of that shared state.
+        validation_stop = stop_event if rounds is None else Event()
+        result = _validate(model, splits.validation, config, device, validation_stop, step_delay)
         if result is None:
             return {}
         losses, telemetry = result
@@ -326,10 +366,23 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
             break
         del batch
         measured_seconds += pace(stop_event, step_delay) - started
+        merged = merge_if_due()
+        if rounds is not None and not merged:
+            # Signal real local progress without publishing provisional loss or weights.
+            if progress.step % config.report_interval == 0:
+                report(TrainingProgress(progress.step, None, {"completed tokens": progress.completed_tokens}))
+            continue
         validation_metrics = validate_if_due()
-        save_due = (stop_event.is_set() or progress.step % config.checkpoint_interval == 0
-                    or progress.best_step == progress.step)
-        if save_due or progress.step == first_step or progress.step % config.report_interval == 0 or validation_metrics:
+        if merged:
+            # Different GPUs may select different best steps. Publish latest together.
+            interval = config.checkpoint_interval
+            save_due = (stop_event.is_set() or bool(validation_metrics)
+                        or progress.step // interval > saved["step"] // interval)
+        else:
+            save_due = (stop_event.is_set() or progress.step % config.checkpoint_interval == 0
+                        or progress.best_step == progress.step)
+        if (merged or save_due or progress.step == first_step
+                or progress.step % config.report_interval == 0 or validation_metrics):
             _report_training(report, log, progress, reported_tokens, learning_rate,
                              measured_steps, loss_sum, measured_seconds, validation_metrics)
             reported_tokens = progress.completed_tokens
@@ -353,10 +406,12 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
                 report(TrainingProgress(progress.step, None, {}, preview))
 
     # Stop may also arrive between updates, during a preview or an overflow retry.
+    merged = merge_if_due()
+    validation_metrics = validate_if_due() if merged else {}
     if measured_steps:
         _report_training(report, log, progress, reported_tokens,
                          _learning_rate(config, progress.step * tokens_per_step),
-                         measured_steps, loss_sum, measured_seconds, {})
+                         measured_steps, loss_sum, measured_seconds, validation_metrics)
     elif progress.overflow_skips != reported_skips:
         report(TrainingProgress(progress.step, None, {
             "completed tokens": progress.completed_tokens, "overflow skips": progress.overflow_skips,
@@ -415,7 +470,7 @@ def run_pretraining(report: ProgressCallback, stop_event: Event, *, data_dir: Pa
                     generation_request: Event | None = None,
                     config: PretrainSettings = PretrainSettings(), generate_previews: bool = True,
                     on_checkpoint: Callable[[int], None] | None = None,
-                    stream: TrainingStream | None = None) -> None:
+                    stream: TrainingStream | None = None, rounds: TrainingRounds | None = None) -> None:
     """Run until stopped; notify synchronously after metrics and checkpoint files are complete."""
     initial_delay = step_delay()
     if not isfinite(initial_delay) or initial_delay < 0:
@@ -451,4 +506,4 @@ def run_pretraining(report: ProgressCallback, stop_event: Event, *, data_dir: Pa
         _train(report, stop_event, log=log, run_dir=run_dir, bundle=bundle, splits=splits, config=config,
                device=device, model=model, optimizer=optimizer, scaler=scaler, sample_prompt=sample_prompt,
                init_from=init_from, generation_request=generation_request, step_delay=step_delay,
-               generate_previews=generate_previews, on_checkpoint=on_checkpoint, stream=stream)
+               generate_previews=generate_previews, on_checkpoint=on_checkpoint, stream=stream, rounds=rounds)
