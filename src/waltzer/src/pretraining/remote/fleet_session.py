@@ -244,7 +244,7 @@ def follow(channels: FleetChannels, hosts: list[tuple[Connection, int]], store: 
         saves = Publication(store, peers, path, Path(temp) / HISTORY, channels.log)
         exchange = uuid4().hex
         for peer, rank in ranks.items():
-            peer.send("start", model=spec["candidate"], rank=rank, device=devices[rank], step=rounds.merged,
+            peer.send("start", rank=rank, device=devices[rank], step=rounds.merged,
                       interval=rounds.interval, manifest=spec["pack"].rsplit("/", 1)[1], numel=numel,
                       exchange=exchange, hosts=len(hosts), downloads=store.replica_downloads(rank))
         stopped = set()

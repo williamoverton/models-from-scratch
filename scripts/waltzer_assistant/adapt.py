@@ -1,7 +1,7 @@
-"""Adapt a frozen read-base or read-copy snapshot in a separate, resumable run.
+"""Adapt a frozen Waltzer snapshot in a separate, resumable run.
 
 lab=trained-models/waltzer-rd-20261218
-uv run --locked python scripts/waltzer_assistant/adapt.py "$lab/read-base-s42-b3/snapshot-76000.pt" "$lab/assistant-32k" "$lab/adapt-read-base-76000" --until-step 1000
+uv run --locked python scripts/waltzer_assistant/adapt.py "$lab/read-copy-s42-b3/snapshot-76000.pt" "$lab/assistant-32k" "$lab/adapt-76000" --until-step 1000
 """
 
 import argparse

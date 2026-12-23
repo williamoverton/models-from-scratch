@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "tool-calling"
 version = "0.1.0"
-description = "A small language model trained on synthetic tool calls"
+description = "Waltzer v1.1, a looped language model with a causal copy head"
 requires-python = ">=3.12"
 dependencies = [
     "torch==2.15.0", "model-training", "model-tokenizer", "pyarrow", "numpy", "safetensors", "tzdata",

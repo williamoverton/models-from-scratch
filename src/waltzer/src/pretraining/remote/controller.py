@@ -139,7 +139,7 @@ def _choose(policy: RentalPolicy, avoid: set[int], pack_bytes: int, minutes: int
     return min(available, key=lambda offer: cost(offer) * (1 if offer.country == "GB" else 1.05))
 
 
-def run(directory: Path, policy: RentalPolicy, *, model: str, prefix: str, minutes: int, budget: float,
+def run(directory: Path, policy: RentalPolicy, *, prefix: str, minutes: int, budget: float,
         replacements: int, resume: bool, until: int | None) -> None:
     """Preflight without a rental. Each replacement uses the same archive and committed recipe."""
     directory.mkdir(parents=True, exist_ok=True)
@@ -150,7 +150,7 @@ def run(directory: Path, policy: RentalPolicy, *, model: str, prefix: str, minut
         store = RunStore(bucket, directory.name)
         if until is not None and until <= store.state["step"]:
             raise ValueError(f"R2 already has update {store.state['step']}; no rental needed")
-        spec = recipe(model, prefix)
+        spec = recipe(prefix)
         pack = bucket.pack(prefix)
         size = sum(item["size"] for item in pack.values())
         if policy.disk_gb * 1e9 < size + 35e9:
@@ -166,8 +166,8 @@ def run(directory: Path, policy: RentalPolicy, *, model: str, prefix: str, minut
             store.claim(spec, label, resume, code)
             handler.start_segment()
             log.addHandler(handler)
-            log.info("%s · %s · %.2f GB pack · %d-minute lease · $%.2f planned cap · %s",
-                     directory.name, model, size / 1e9, minutes, budget, label)
+            log.info("%s · Waltzer v1.1 · %.2f GB pack · %d-minute lease · $%.2f planned cap · %s",
+                     directory.name, size / 1e9, minutes, budget, label)
             pool = VastPool(policy, label)
             store.restore_history(directory)
             for attempt in range(replacements + 1):

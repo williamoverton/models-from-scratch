@@ -1,4 +1,4 @@
-"""Compare storage precision on a frozen read-base or read-copy snapshot.
+"""Compare storage precision on a frozen Waltzer snapshot.
 
 snapshot=trained-models/waltzer-rd-20261218/read-copy-s42-b3/snapshot-76000.pt
 uv run --locked python scripts/waltzer_weight_budget.py "$snapshot" --score --formats fp16 int8 int4
@@ -16,12 +16,12 @@ import numpy as np
 import torch
 
 from pretraining import induction
+from pretraining.config import PretrainConfig
 from pretraining.context_quality import context_quality
 from pretraining.pretrain_citations import WikipediaCitationFilter
 from pretraining.pretrain_mix import SOURCES, source_updates
 from pretraining.pretrain_packs import ShuffledRows, inspect_bundle
 from pretraining.train_tokenizer import TOKENIZER
-from pretraining.trial import _paths
 from shared.config import checkpoint_config
 from shared.model import LanguageModel
 from shared.precision import autocast
@@ -200,7 +200,7 @@ def main():
     frequent = None
     if args.score or 'lookup4-hot' in args.formats:
         stop = Event()
-        bundle = inspect_bundle(**_paths(), stop_event=stop, context_length=config.context_length)
+        bundle = inspect_bundle(**PretrainConfig().pack_dirs(), stop_event=stop, context_length=config.context_length)
         if bundle.manifest_sha256 != meta['manifest_sha256']:
             raise ValueError('Prepared bundle differs from the training bundle')
         splits = bundle.open_training(stop, verify_shards=False)

@@ -1,6 +1,6 @@
 """Score story endings, pick-up locations and matched object queries without generating actions.
 
-snapshot=trained-models/waltzer-rd-20261218/read-base-s42-b3/snapshot-76000.pt
+snapshot=trained-models/waltzer-rd-20261218/read-copy-s42-b3/snapshot-76000.pt
 uv run --locked python scripts/waltzer_assistant/locations.py "$snapshot"
 """
 
@@ -15,14 +15,14 @@ from model_tokenizer import Tokenizer
 import torch
 
 from pretraining.train_tokenizer import TOKENIZER
-from pretraining.trial import ROOT
+from pretraining.config import PROBE_DATA
 from shared.config import checkpoint_config
 from shared.model import LanguageModel
 from shared.precision import autocast
 from tool_calling.prepare_data import _sha256
 
 
-DATA = ROOT / 'entity-tracking-emnlp'
+DATA = PROBE_DATA / 'entity-tracking-emnlp'
 SOURCE = ('https://github.com/karolinadrozdz/entity_tracking_EMNLP/tree/'
           '8bd6c7832e6a3caa87727f6c5cae92493593d037/model_results/results_pythia')
 HASHES = {

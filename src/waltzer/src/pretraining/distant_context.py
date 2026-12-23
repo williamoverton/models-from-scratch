@@ -13,10 +13,10 @@ from shared.config import checkpoint_config
 from shared.model import LanguageModel
 from shared.precision import autocast
 
+from .config import PretrainConfig
 from .context_quality import _excerpts
 from .pretrain_mix import SOURCES
 from .pretrain_packs import inspect_bundle
-from .trial import _paths
 
 
 def _loss(model, ids):
@@ -77,7 +77,7 @@ def main():
         raise FileExistsError(output)
     stop = Event()
     config = checkpoint_config(meta['settings'])
-    bundle = inspect_bundle(**_paths(), stop_event=stop, context_length=config.context_length)
+    bundle = inspect_bundle(**PretrainConfig().pack_dirs(), stop_event=stop, context_length=config.context_length)
     if (bundle.manifest_sha256, bundle.tokenizer_sha256) != (meta['manifest_sha256'], meta['tokenizer_sha256']):
         raise ValueError('Evaluation needs the identical datasets and tokenizer.')
     validation = bundle.open_training(stop, verify_shards=False).validation

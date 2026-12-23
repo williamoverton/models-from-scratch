@@ -6,7 +6,6 @@ from pathlib import Path
 import re
 import subprocess
 
-from shared.config import MODELS
 from . import lease
 from .protocol import HISTORY, PACK
 from .vast import RentalPolicy, offers
@@ -63,7 +62,6 @@ def _parser() -> argparse.ArgumentParser:
         action.add_argument("directory", metavar="NAME", type=_directory)
         action.add_argument("--yes", action="store_true", required=True, help="Authorize this rental plan")
         _market(action, fleet=name == "fleet")
-        action.add_argument("--model", choices=MODELS, required=True)
         action.add_argument("--resume", action="store_true", help="Require an existing, matching R2 run")
         action.add_argument("--minutes", type=int, required=True, help="Lease lifetime including setup and replacements")
         action.add_argument("--budget", type=float, required=True, help="Total USD for compute, disk and transfers")
@@ -123,7 +121,7 @@ def _execute(args) -> None:
             return
         if not (args.minutes >= 5 and args.replacements >= 0 and math.isfinite(args.budget) and args.budget > 0):
             raise ValueError("Specify at least 5 minutes, a positive budget and a nonnegative replacement count")
-        options = dict(model=args.model, prefix=f"packs/32k-ctx1024/{args.pack_id}", minutes=args.minutes,
+        options = dict(prefix=f"packs/32k-ctx1024/{args.pack_id}", minutes=args.minutes,
                        budget=args.budget, replacements=args.replacements, resume=args.resume, until=args.until_step)
         if fleet:
             from .fleet import run

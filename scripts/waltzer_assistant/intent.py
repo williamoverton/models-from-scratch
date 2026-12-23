@@ -1,7 +1,7 @@
 """Teach two-way intent choice from training requests without showing tool calls.
 
 lab=trained-models/waltzer-rd-20261218
-uv run --locked python scripts/waltzer_assistant/intent.py "$lab/read-base-s42-b3/snapshot-76000.pt" "$lab/assistant-32k" "$lab/intent-read-base" --steps 512
+uv run --locked python scripts/waltzer_assistant/intent.py "$lab/read-copy-s42-b3/snapshot-76000.pt" "$lab/assistant-32k" "$lab/choices-76000" --steps 512
 """
 
 import argparse

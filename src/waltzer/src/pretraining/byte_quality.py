@@ -1,4 +1,4 @@
-"""Compare finalist checkpoints on the same UTF-8 continuations in bits per byte."""
+"""Compare Waltzer checkpoints on the same UTF-8 continuations in bits per byte."""
 
 import argparse
 from hashlib import sha256
@@ -16,10 +16,10 @@ from shared.config import checkpoint_config
 from shared.model import LanguageModel
 from shared.precision import autocast
 
+from .config import PretrainConfig
 from .context_quality import _excerpts
 from .pretrain_mix import SOURCES
 from .pretrain_packs import inspect_bundle
-from .trial import _paths
 
 
 def _continuation(reference: Tokenizer, row) -> tuple[str, str]:
@@ -60,7 +60,7 @@ def measure(model: LanguageModel, tokenizer: Tokenizer, validation) -> dict:
 
 
 def main() -> None:
-    """Load a frozen finalist checkpoint and retain per-passage evidence."""
+    """Load a frozen checkpoint and retain per-passage evidence."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('checkpoint', type=Path)
     path = parser.parse_args().checkpoint
@@ -72,7 +72,7 @@ def main() -> None:
         raise FileExistsError(output)
     stop = Event()
     config = checkpoint_config(meta['settings'])
-    bundle = inspect_bundle(**_paths(), stop_event=stop, context_length=config.context_length)
+    bundle = inspect_bundle(**PretrainConfig().pack_dirs(), stop_event=stop, context_length=config.context_length)
     if (bundle.manifest_sha256, bundle.tokenizer_sha256) != (meta['manifest_sha256'], meta['tokenizer_sha256']):
         raise ValueError('Evaluation needs the identical datasets and tokenizer.')
     validation = bundle.open_training(stop, verify_shards=False).validation

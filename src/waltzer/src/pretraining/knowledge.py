@@ -18,10 +18,10 @@ from shared.model import LanguageModel
 from shared.precision import autocast
 
 from .train_tokenizer import TOKENIZER
-from .trial import ROOT
+from .config import PROBE_DATA
 
 
-_DATA = ROOT / 'babylm/evaluation_data/full_eval'
+_DATA = PROBE_DATA / 'babylm/evaluation_data/full_eval'
 
 
 def _rows(name):

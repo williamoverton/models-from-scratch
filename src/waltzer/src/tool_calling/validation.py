@@ -126,7 +126,8 @@ class Validation:
                 inputs = pad_sequence([torch.tensor(item[0], device=device) for item in active],
                                       batch_first=True)
                 with autocast():
-                    logits = model(inputs)[torch.arange(len(active), device=device), lengths - 1]
+                    selection = (torch.arange(len(active), device=device), lengths - 1)
+                    logits = model.scores(inputs, model.hidden(inputs), selection)
                 if not torch.isfinite(logits).all().item():
                     raise FloatingPointError("Non-finite logits during greedy tool-name validation.")
                 logits[:, self.assistant_id] = -torch.inf
@@ -158,19 +159,20 @@ class Validation:
             records = self.direct_answers[offset:offset + self.batch_size]
             inputs, targets = pack_batch(records, device)
             supervised = targets != IGNORE_TARGET
+            counts = supervised.sum(1)
             with autocast():
-                logits = model(inputs)
-                losses = token_losses(logits, targets, "none").reshape_as(targets).sum(1)
+                logits = model.scores(inputs, model.hidden(inputs), supervised)
+                nll = token_losses(logits.unsqueeze(0), targets[supervised].unsqueeze(0), "none")
+                losses = nll.new_zeros(targets.shape).masked_scatter_(supervised, nll).sum(1)
             if not torch.isfinite(losses).all().item():
                 raise FloatingPointError("Non-finite Stack Exchange validation loss.")
-            # The first supervised target follows the runtime-supplied assistant marker.
-            starts = supervised.long().argmax(1)
-            first = logits[torch.arange(len(records), device=device), starts]
+            # Boolean selection packs each row's supervised targets in sequence order.
+            first = logits[counts.cumsum(0) - counts]
             del logits
             first[:, self.assistant_id] = -torch.inf
             false_calls = first.argmax(1) == self.call_id
             for record, total, count, called in zip(
-                records, losses.tolist(), supervised.sum(1).tolist(), false_calls.tolist(),
+                records, losses.tolist(), counts.tolist(), false_calls.tolist(),
             ):
                 stats = groups[record.schema_id]
                 stats[0] += total
@@ -194,7 +196,7 @@ class Validation:
                 records = self.records[offset:offset + self.batch_size]
                 inputs, targets = pack_batch(records, device)
                 with autocast():
-                    losses = token_losses(model(inputs), targets, "none").reshape_as(targets)
+                    losses = model.loss(inputs, targets, reduction="none")
                 finite_rows = torch.isfinite(losses).all(dim=1)
                 if not finite_rows.all().item():
                     invalid = sorted({record.schema_id for record, finite

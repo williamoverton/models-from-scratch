@@ -5,20 +5,19 @@ import json
 from threading import Lock
 from typing import TextIO
 
-from shared.config import MODELS
 from ..config import PretrainConfig, PretrainSettings
-from ..pretrain_mix import MIX, SOURCES
+from ..pretrain_mix import MIX
 
 
 PACK = "packs/32k-ctx1024/12f69c81fda0da23d2fb8ace4881c47149734504ab21ef87033b32ef14e0d1aa"
 HISTORY = "pretrain-metrics.sqlite3"
 # One root supplies both Wikipedia and Q&A. The order is part of the pack identity.
-ROOTS = {name: getattr(PretrainConfig(), name).name for name in ("data_dir", *(f"{s}_dir" for s in SOURCES[2:]))}
+ROOTS = {name: path.name for name, path in PretrainConfig().pack_dirs().items()}
 
 
-def settings(model: str, interval: int | None = None) -> PretrainSettings:
+def settings(interval: int | None = None) -> PretrainSettings:
     """Align distributed reporting, validation and recovery with complete local rounds."""
-    config = PretrainSettings(model=MODELS[model], batch_size=4, eval_batches=15,
+    config = PretrainSettings(batch_size=4, eval_batches=15,
                               pretrain_peak_lr=6e-4, pretrain_decay_end_tokens=None,
                               checkpoint_interval=2500, eval_interval=5000, report_interval=100)
     if interval is None:
@@ -31,11 +30,12 @@ def settings(model: str, interval: int | None = None) -> PretrainSettings:
                    checkpoint_interval=align(5 * config.checkpoint_interval))
 
 
-def recipe(model: str, pack: str, interval: int | None = None) -> dict:
+def recipe(pack: str, interval: int | None = None) -> dict:
     """Pin the model, source mix and schedule, not the host's random row draws."""
-    config = settings(model, interval)
+    config = settings(interval)
     spec = {**asdict(config), "model": config.model.to_mapping()}
-    return json.loads(json.dumps({"candidate": model, "pack": pack, "settings": spec, "mix": MIX}))
+    # This storage ID is part of the exact recipe compared on R2 resume.
+    return json.loads(json.dumps({"candidate": "read-copy", "pack": pack, "settings": spec, "mix": MIX}))
 
 
 _write_lock = Lock()

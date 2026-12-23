@@ -100,7 +100,7 @@ def _latest_metadata(saved: dict, bundle: PackedBundle) -> dict:
 def _check_model(metadata: dict, model: ModelConfig) -> None:
     """Reject changes even when the new architecture accepts the same tensors."""
     if checkpoint_config(metadata["settings"]) != model:
-        raise ValueError("Checkpoint model configuration differs from the selected model.")
+        raise ValueError("Checkpoint architecture or context length differs from this run.")
 
 
 def _check_layout(metadata: dict, bundle: PackedBundle) -> None:

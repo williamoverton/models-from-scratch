@@ -1,7 +1,7 @@
 """Score known weather tools and rarely seen declarations without executing a call.
 
 lab=trained-models/waltzer-rd-20261218
-uv run --locked python scripts/waltzer_assistant/toolbox.py "$lab/read-base-s42-b3/snapshot-76000.pt" "$lab/assistant-32k" "$lab/adapt-read-base-76000"
+uv run --locked python scripts/waltzer_assistant/toolbox.py "$lab/read-copy-s42-b3/snapshot-76000.pt" "$lab/assistant-32k" "$lab/adapt-76000"
 """
 
 import argparse

@@ -1,6 +1,6 @@
 """Teach short conversations on a fresh trial copy, then measure free answers and paired preferences.
 
-snapshot=trained-models/waltzer-rd-20261218/read-base-s42-b3/snapshot-76000.pt
+snapshot=trained-models/waltzer-rd-20261218/read-copy-s42-b3/snapshot-76000.pt
 uv run --locked python scripts/waltzer_assistant/basic.py "$snapshot" --steps 512
 """
 
@@ -20,7 +20,7 @@ from adapt import DEVICE, SETTINGS, update
 from assess import _greedy_answers
 from bindings import training_copy
 from pretraining.train_tokenizer import TOKENIZER
-from pretraining.trial import ROOT
+from pretraining.config import PROBE_DATA
 from rephrase import encode
 from shared.precision import autocast
 from simple_cases import amazon_reviews, cases, readings
@@ -118,7 +118,7 @@ def _contains(answer, text):
 
 def short_dialogues(tokenizer):
     """Use CoQA's first two questions when both answers occur in their evidence."""
-    path = ROOT / 'coqa/data/validation-00000-of-00001.parquet'
+    path = PROBE_DATA / 'coqa/data/validation-00000-of-00001.parquet'
     if _sha256(path) != 'd66f4811dd137818923a3db7a629ce3cf9e73977b5e2541471311c1566bf349f':
         raise ValueError('Unexpected CoQA validation split')
     for pair, row in enumerate(pq.read_table(path).to_pylist()):
@@ -232,7 +232,7 @@ def main():
     started = perf_counter()
     examples = list(readings(split) if args.reading else cases(split))
     if args.final:
-        examples.extend(short_dialogues(tokenizer) if args.reading else amazon_reviews(ROOT / 'sentiment-uci.zip'))
+        examples.extend(short_dialogues(tokenizer) if args.reading else amazon_reviews(PROBE_DATA / 'sentiment-uci.zip'))
     rows = evaluate(model, tokenizer, examples)
     report = dict(**identity, weights_sha256=digest, split=split, progress=progress, rows=rows,
                   early=early, evaluation_seconds=perf_counter() - started)

@@ -61,7 +61,7 @@ def follow(connection: Connection, store: RunStore, directory: Path, pack: dict,
         try:
             last = store.state["step"]
             spec = store.state["recipe"]
-            send(process.stdin, "start", model=spec["candidate"], step=last, until=until,
+            send(process.stdin, "start", step=last, until=until,
                  manifest=spec["pack"].rsplit("/", 1)[1], downloads=store.downloads(pack))
             started = stopping = stopped = False
             snapshot_step = None

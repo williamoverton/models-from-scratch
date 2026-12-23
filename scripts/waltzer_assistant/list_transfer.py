@@ -1,6 +1,6 @@
 """Can learning lists on other topics teach a frozen 32K base how to extend a category?
 
-snapshot=trained-models/waltzer-rd-20261218/read-base-s42-b3/snapshot-76000.pt
+snapshot=trained-models/waltzer-rd-20261218/read-copy-s42-b3/snapshot-76000.pt
 uv run --locked python scripts/waltzer_assistant/list_transfer.py "$snapshot" related --steps 192
 """
 
@@ -21,10 +21,10 @@ from torch.nn.utils.rnn import pad_sequence
 from adapt import DEVICE, SETTINGS, update
 from bindings import training_copy
 from pretraining.categories import _BANKS, evaluate
+from pretraining.config import PROBE_DATA, PretrainConfig
 from pretraining.context_quality import context_quality
 from pretraining.pretrain_packs import inspect_bundle
 from pretraining.train_tokenizer import TOKENIZER
-from pretraining.trial import ROOT, _paths
 from shared.precision import autocast
 from tool_calling.batching import IGNORE_TARGET
 from tool_calling.prepare_data import _sha256
@@ -35,7 +35,7 @@ WORDNET_SHA256 = 'cbda5ea6eef7f36a97a43d4a75f85e07fccbb4f23657d27b4ccbc93e2646ab
 
 def families(tokenizer):
     """Read direct noun parents from Princeton WordNet 3.0, not transitive descendants."""
-    path = ROOT / 'wordnet.zip'
+    path = PROBE_DATA / 'wordnet.zip'
     if _sha256(path) != WORDNET_SHA256:
         raise ValueError('Expected the WordNet 3.0 archive distributed by NLTK.')
     exclude = {w.lower() for label, items in _BANKS[0].items() for w in (label + ' ' + items).split()}
@@ -112,7 +112,8 @@ def main():
         raise FileExistsError(path)
     meta, tokenizer, model, optimizer, scaler = training_copy(args.snapshot, TOKENIZER)
     groups = families(tokenizer)
-    bundle = inspect_bundle(**_paths(), stop_event=Event(), context_length=meta['settings']['context_length'])
+    bundle = inspect_bundle(**PretrainConfig().pack_dirs(), stop_event=Event(),
+                            context_length=meta['settings']['context_length'])
     if bundle.manifest_sha256 != meta['manifest_sha256']:
         raise ValueError('Expected the original pretraining data.')
     validation = bundle.open_training(Event(), verify_shards=False).validation

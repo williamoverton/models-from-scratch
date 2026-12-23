@@ -10,7 +10,7 @@ from threading import Event
 
 from model_training.logs import SegmentLogHandler
 from shared._checkpoint_io import lock_run
-from shared.config import MODELS
+from shared.config import ModelConfig
 from shared.model import LanguageModel
 import torch
 
@@ -160,7 +160,7 @@ def _train(hosts: list[Host], pool: VastPool, store: RunStore, pack: dict, direc
             stop.set()
 
 
-def run(directory: Path, policy: RentalPolicy, *, model: str, prefix: str, minutes: int, budget: float,
+def run(directory: Path, policy: RentalPolicy, *, prefix: str, minutes: int, budget: float,
         replacements: int, resume: bool, until: int | None, hosts: int, ids: list[int], interval: int) -> None:
     """Claim one R2 pointer and one independent deadline guard for a complete fleet."""
     if not policy.fleet or hosts < 1 or interval < 1 or (until is not None and (until < 1 or until % interval)):
@@ -184,10 +184,10 @@ def run(directory: Path, policy: RentalPolicy, *, model: str, prefix: str, minut
             raise ValueError(f"Reserve the pack size plus at least {extra} GB for runtime and per-GPU checkpoints")
         # Do not accept a host-supplied allocation size or deserialize a rented GPU's weights here.
         with torch.device("meta"):
-            shape = LanguageModel(32768, MODELS[model])
+            shape = LanguageModel(32768, ModelConfig())
             numel = sum(p.numel() for p in shape.parameters() if p.requires_grad)
         spending = FleetBudget(policy, minutes, budget, size, numel, hosts, replicas)
-        spec = recipe(model, prefix, interval)
+        spec = recipe(prefix, interval)
         spec["diloco"] = {"interval": interval, "replicas": replicas, "lr": 0.7, "momentum": 0.9,
                           "wire": "fp16-delta"}
         archive = directory / "worker.tar.gz"
@@ -198,8 +198,8 @@ def run(directory: Path, policy: RentalPolicy, *, model: str, prefix: str, minut
             store.claim(spec, label, resume, code)
             handler.start_segment()
             log.addHandler(handler)
-            log.info("%s · %s · %d machines, %d replicas · %d-step DiLoCo · %d minutes · $%.2f total cap · %s",
-                     directory.name, model, hosts, replicas, interval, minutes, budget, label)
+            log.info("%s · Waltzer v1.1 · %d machines, %d replicas · %d-step DiLoCo · %d minutes · $%.2f total cap · %s",
+                     directory.name, hosts, replicas, interval, minutes, budget, label)
             store.restore_history(directory)
             pool = VastPool(policy, label, max_hosts=hosts)
             _train([Host(offer) for offer in selected], pool, store, pack, directory, archive, stop, log,

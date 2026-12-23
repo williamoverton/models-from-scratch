@@ -1,4 +1,4 @@
-"""Prepare local text or tool-call data and train the model in Textual."""
+"""Prepare data, pretrain Waltzer v1.1 or fine-tune it for tool calls."""
 
 import argparse
 import os
@@ -110,7 +110,6 @@ def _run_training(*, tool_config: ToolConfig | None = None, train=None) -> int:
     if tool_config is None:
         from pretraining.config import PretrainConfig, PretrainSettings
         from pretraining.pretraining import generate_pretraining_example, run_pretraining
-        from shared.config import MODELS
 
         launch = PretrainConfig()
         if not launch.sample_prompt.strip():
@@ -120,13 +119,10 @@ def _run_training(*, tool_config: ToolConfig | None = None, train=None) -> int:
         headless = launch.headless
         generation_prompt = launch.sample_prompt
         step_delay_seconds = launch.step_delay_seconds
-        inputs = dict(data_dir=launch.data_dir, fineweb_dir=launch.fineweb_dir, arxiv_dir=launch.arxiv_dir,
-                      youtube_dir=launch.youtube_dir, primeintellect_math_dir=launch.primeintellect_math_dir,
-                      swallow_math_dir=launch.swallow_math_dir, fineweb_edu_dir=launch.fineweb_edu_dir,
-                      run_dir=run_dir, config=PretrainSettings(model=MODELS[launch.model_name]))
+        inputs = dict(**launch.pack_dirs(), run_dir=run_dir, config=PretrainSettings())
         train = partial(run_pretraining, **inputs, sample_prompt=lambda: generation_prompt,
                         verify_shards=launch.verify_shards, init_from=launch.init_from)
-        title = f"Language Pretraining · {launch.model_name}"
+        title = "Waltzer v1.1 · Pretraining"
         if not headless:
             generation_request = Event()
             generate_text = partial(generate_pretraining_example, **inputs)
@@ -135,7 +131,7 @@ def _run_training(*, tool_config: ToolConfig | None = None, train=None) -> int:
         history_path = run_dir / "metrics.sqlite3"
         headless = tool_config.headless
         step_delay_seconds = tool_config.step_delay_seconds
-        title = "Tool Calling"
+        title = "Waltzer v1.1 · Tool Calling"
 
     log_path = run_dir / "training.log"
     if headless:

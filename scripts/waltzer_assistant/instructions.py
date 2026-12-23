@@ -1,7 +1,7 @@
 """Compare literal responses on two assistants trained on the same questions.
 
 After evaluating basic.py on the same snapshot and step count:
-snapshot=trained-models/waltzer-rd-20261218/read-base-s42-b3/snapshot-76000.pt
+snapshot=trained-models/waltzer-rd-20261218/read-copy-s42-b3/snapshot-76000.pt
 uv run --locked python scripts/waltzer_assistant/instructions.py "$snapshot" --steps 512
 """
 
@@ -16,7 +16,7 @@ from assess import _greedy_answers
 from basic import RECIPE, conversation, copy_identity, curriculum, evaluate, lesson, normalized, teach, validated_copy
 from bindings import training_copy
 from pretraining.train_tokenizer import TOKENIZER
-from pretraining.trial import ROOT
+from pretraining.config import PROBE_DATA
 from rephrase import encode
 from shared.precision import autocast
 from simple_cases import amazon_reviews, cases
@@ -96,7 +96,7 @@ def main():
 
     examples = list(instruction_cases(split))
     if args.final:
-        examples.extend(amazon_case(row) for row in amazon_reviews(ROOT / 'sentiment-uci.zip'))
+        examples.extend(amazon_case(row) for row in amazon_reviews(PROBE_DATA / 'sentiment-uci.zip'))
     instructed = measure(model, tokenizer, examples)
     # Check if demanding strict outputs harmed ordinary conversation.
     ordinary = evaluate(model, tokenizer, cases(split))

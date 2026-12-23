@@ -18,7 +18,7 @@ from shared.model import LanguageModel
 from shared.precision import autocast
 
 from .train_tokenizer import TOKENIZER
-from .trial import ROOT
+from .config import PROBE_DATA
 
 
 _SHA256 = '172a1a714d72e72a89e8384dd531483f3d0f8a9aee3d33dccaf7992d8cecbb73'
@@ -26,7 +26,7 @@ _SHA256 = '172a1a714d72e72a89e8384dd531483f3d0f8a9aee3d33dccaf7992d8cecbb73'
 
 def _examples(tokenizer, context_length):
     """Group by exact token count so neither sentence needs padding."""
-    path = ROOT / 'BLiMP.zip'
+    path = PROBE_DATA / 'BLiMP.zip'
     if sha256(path.read_bytes()).hexdigest() != _SHA256:
         raise ValueError('Wrong BLiMP archive.')
     eod = tokenizer.control_token_ids['<END_OF_DOCUMENT>']

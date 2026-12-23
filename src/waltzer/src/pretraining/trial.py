@@ -1,7 +1,7 @@
-"""Run a bounded finalist trial or score a saved checkpoint on CUDA.
+"""Run a bounded Waltzer v1.1 trial or score a saved checkpoint on CUDA.
 
-uv run --locked python -m pretraining.trial train read-copy --until-step 1000
-uv run --locked python -m pretraining.trial score trained-models/waltzer-rd-20261218/read-copy-s42-b2-ctx1024/pretrain-latest.pt
+uv run --locked python -m pretraining.trial train --until-step 1000
+uv run --locked python -m pretraining.trial score trained-models/waltzer/trials/s42-b2-ctx1024/pretrain-latest.pt
 """
 
 import argparse
@@ -15,7 +15,7 @@ from time import perf_counter
 
 import torch
 
-from shared.config import MODELS, Loop, checkpoint_config
+from shared.config import Loop, checkpoint_config
 from shared.headless import run_headless
 from shared.model import LanguageModel, ResidualReadCore
 from shared.precision import autocast
@@ -28,12 +28,7 @@ from .pretrain_packs import inspect_bundle
 from .pretraining import run_pretraining
 
 
-ROOT = Path('trained-models/waltzer-rd-20261218')
-
-
-def _paths() -> dict[str, Path]:
-    """Use the same prepared packs as the ordinary trainer."""
-    return {k: v for k, v in vars(PretrainConfig()).items() if k.endswith('_dir')}
+ROOT = Path('trained-models/waltzer/trials')
 
 
 def _notify(message: str) -> None:
@@ -44,19 +39,21 @@ def _notify(message: str) -> None:
             channel.sendto(message.encode(), address.replace('@', '\0', 1))
 
 
-def train(name: str, seed: int, batch: int, until: int, schedule_steps: int | None) -> int:
+def train(seed: int, batch: int, until: int, schedule_steps: int | None) -> int:
     """Stop cooperatively at an explicitly requested validation boundary; keep all resume state."""
-    settings = PretrainSettings(model=MODELS[name], seed=seed, batch_size=batch, eval_batches=60 // batch)
+    launch = PretrainConfig()
+    settings = PretrainSettings(seed=seed, batch_size=batch, eval_batches=60 // batch)
+    name = f's{seed}-b{batch}-ctx{settings.model.context_length}'
     if schedule_steps is not None:
         # Convert a measured time budget to a reproducible schedule, independent of pauses.
         if schedule_steps <= 0 or schedule_steps % settings.eval_interval:
             raise ValueError('Schedule steps must be a positive multiple of the validation interval.')
         tokens = schedule_steps * batch * settings.model.context_length
         settings = replace(settings, pretrain_warmup_tokens=tokens // 50, pretrain_decay_end_tokens=tokens)
-        name = f'{name}-decay{schedule_steps}'
+        name = f'decay{schedule_steps}-{name}'
     if until <= 0 or until % settings.eval_interval:
         raise ValueError('Choose a positive multiple of the validation interval.')
-    directory = ROOT / f'{name}-s{seed}-b{batch}-ctx{settings.model.context_length}'
+    directory = ROOT / name
     with torch.device('meta'):
         shape = LanguageModel(32768, settings.model)
         count = sum(p.numel() for p in shape.parameters())
@@ -85,8 +82,8 @@ def train(name: str, seed: int, batch: int, until: int, schedule_steps: int | No
             if point.step >= until and 'validation loss' in metrics:
                 stop_event.set()
 
-        run_pretraining(record, stop_event, **_paths(), config=settings, run_dir=directory, log=log,
-                        sample_prompt=lambda: PretrainConfig().sample_prompt, step_delay=lambda: 0.0)
+        run_pretraining(record, stop_event, **launch.pack_dirs(), config=settings, run_dir=directory, log=log,
+                        sample_prompt=lambda: launch.sample_prompt, step_delay=lambda: 0.0)
 
     return run_headless(worker, directory / 'training.log', history_path=directory / 'pretrain-metrics.sqlite3')
 
@@ -98,15 +95,13 @@ def score(path: Path, final: bool) -> None:
     checkpoint = torch.load(path, map_location='cpu', weights_only=True, mmap=True)
     meta = checkpoint['metadata']
     config = checkpoint_config(meta['settings'])
-    if not any(config == replace(model, context_length=config.context_length) for model in MODELS.values()):
-        raise ValueError('Trial scoring requires a read-base or read-copy checkpoint.')
     step = checkpoint['step'] if checkpoint['kind'] == 'best' else checkpoint['progress']['step']
     split = 'final' if final else 'periodic'
     output = path.parent / f'{split}-{step}.json'
     if output.exists():
         raise FileExistsError(output)
     stop = Event()
-    bundle = inspect_bundle(**_paths(), stop_event=stop, context_length=config.context_length)
+    bundle = inspect_bundle(**PretrainConfig().pack_dirs(), stop_event=stop, context_length=config.context_length)
     if (meta['manifest_sha256'], meta['tokenizer_sha256']) != (bundle.manifest_sha256, bundle.tokenizer_sha256):
         raise ValueError('Evaluation needs the identical datasets and tokenizer.')
     splits = bundle.open_training(stop, verify_shards=False)
@@ -142,7 +137,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest='action', required=True)
     fit = actions.add_parser('train')
-    fit.add_argument('name', choices=MODELS)
     fit.add_argument('--until-step', type=int, required=True)
     fit.add_argument('--schedule-steps', type=int,
                      help='Use an isolated 2%% warmup/cosine schedule; does not determine when training stops.')
@@ -155,7 +149,7 @@ def main() -> None:
     if args.action == 'score':
         score(args.checkpoint, args.final)
     else:
-        raise SystemExit(train(args.name, args.seed, args.batch, args.until_step, args.schedule_steps))
+        raise SystemExit(train(args.seed, args.batch, args.until_step, args.schedule_steps))
 
 
 if __name__ == '__main__':

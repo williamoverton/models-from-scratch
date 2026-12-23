@@ -12,7 +12,6 @@ from typing import Protocol
 from model_training.progress import ProgressCallback, TextGenerationPreview, TrainingProgress, TrainingStarted
 import numpy as np
 import torch
-from torch.nn import functional as F
 
 from shared._checkpoint_io import lock_run
 from shared.forward_trace import log_forward_failure
@@ -30,7 +29,7 @@ from .pretrain_checkpoint import (
     write_best, write_latest,
 )
 from .pretrain_mix import MIX, MIX_COUNTS, SOURCES, source_batch
-from .pretrain_packs import IGNORE_TARGET, PackedBundle, PackedSplit, ShuffledRows, TrainingSplits, inspect_bundle
+from .pretrain_packs import PackedBundle, PackedSplit, ShuffledRows, TrainingSplits, inspect_bundle
 
 
 class TrainingRounds(Protocol):
@@ -76,23 +75,6 @@ def _learning_rate(config: PretrainSettings, update_tokens: int) -> float:
     ) / 2
 
 
-def _loss(model: LanguageModel, batch: tuple[torch.Tensor, torch.Tensor],
-          reduction: str) -> torch.Tensor:
-    """Score shifted targets, excluding padding after removed citations."""
-    inputs, targets = batch
-    if model.pointer is not None:
-        return model.copy_loss(inputs, model.hidden(inputs), targets, reduction)
-    if reduction == "sum":
-        # Keep full causal context, but limit the FP32 softmax workspace while
-        # the CUDA training graph and optimizer are still resident.
-        hidden = model.hidden(inputs).flatten(0, 1)
-        chunks = zip(hidden.split(400), targets.flatten().split(400), strict=True)
-        return sum(F.cross_entropy(model.logits(x), y, ignore_index=IGNORE_TARGET, reduction="sum")
-                   for x, y in chunks)
-    return F.cross_entropy(model(inputs).flatten(0, 1), targets.flatten(),
-                           ignore_index=IGNORE_TARGET, reduction=reduction)
-
-
 class _TrainingGraph:
     """Replay pretraining forward and backward with stable inputs and gradients."""
 
@@ -102,9 +84,9 @@ class _TrainingGraph:
         parameters = tuple(model.parameters())
 
         def forward_backward() -> tuple[torch.Tensor, tuple[torch.Tensor, ...]]:
-            """Capture the same next-token objective for both model variants."""
+            """Capture the next-token objective and its scaled gradients."""
             with autocast():
-                loss = _loss(model, self.batch, "mean")
+                loss = model.loss(*self.batch)
             return loss, torch.autograd.grad(scaler.scale(loss), parameters)
 
         device = batch[0].device
@@ -152,10 +134,10 @@ def _validate(model: LanguageModel, validation: dict[str, PackedSplit], config: 
                 with autocast():
                     if start == 0:
                         with observe_loops(model) as sample:
-                            loss = _loss(model, batch, "sum")
+                            loss = model.loss(*batch, reduction="sum")
                         loop_samples.append(sample)
                     else:
-                        loss = _loss(model, batch, "sum")
+                        loss = model.loss(*batch, reduction="sum")
                     total += loss.item()
                 del batch
                 # Validation runs only the forward pass, so the full update delay over-throttles it.
@@ -165,8 +147,6 @@ def _validate(model: LanguageModel, validation: dict[str, PackedSplit], config: 
             losses[source] = total / (sample_size * config.model.context_length)
         # Equal weight per source, with a single host transfer for all loop diagnostics.
         names = loop_samples[0].keys()
-        if not names:
-            return losses, {}
         rows = torch.stack([torch.stack([sample[name] for name in names]) for sample in loop_samples])
         return losses, dict(zip(names, rows.mean(dim=0).tolist(), strict=True))
     finally:
@@ -342,7 +322,7 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
                 log.error("Tracing non-finite loss %s before update %s (%s, rows %s).",
                           loss_value, progress.step + 1, source, rows.tolist())
                 with autocast():
-                    log_forward_failure(model, lambda: _loss(model, batch, "mean"), log)
+                    log_forward_failure(model, lambda: model.loss(*batch), log)
                 raise FloatingPointError(f"Non-finite pretraining loss before update {progress.step + 1}.")
             scaler.step(optimizer)
             scaler.update()

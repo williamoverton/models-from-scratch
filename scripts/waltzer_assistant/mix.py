@@ -1,12 +1,11 @@
-"""Compare ordinary and problem-heavy pretraining from one frozen finalist snapshot.
+"""Compare ordinary and problem-heavy pretraining from one frozen Waltzer snapshot.
 
 lab=trained-models/waltzer-rd-20261218
-uv run --locked python scripts/waltzer_assistant/mix.py "$lab/read-copy-s42-b3/snapshot-42000.pt" control "$lab/mix-read-copy-control" --steps 4000
+uv run --locked python scripts/waltzer_assistant/mix.py "$lab/read-copy-s42-b3/snapshot-42000.pt" control "$lab/mix-control-42000" --steps 4000
 """
 
 import argparse
 from collections import Counter
-from dataclasses import replace
 from hashlib import sha256
 import json
 from math import isfinite
@@ -17,13 +16,13 @@ from time import perf_counter
 
 import torch
 
-from pretraining.config import PretrainSettings
+from pretraining.config import PretrainConfig, PretrainSettings
 from pretraining.pretrain_citations import WikipediaCitationFilter
 from pretraining.pretrain_mix import MIX, MIX_COUNTS, SOURCES, current_cursor, source_updates
 from pretraining.pretrain_packs import ShuffledRows, inspect_bundle
 from pretraining.pretraining import _TrainingGraph, _learning_rate, _validate
-from pretraining.trial import _notify, _paths
-from shared.config import MODELS, checkpoint_config
+from pretraining.trial import _notify
+from shared.config import checkpoint_config
 from shared.model import LanguageModel
 from shared.precision import use_bf16
 from tool_calling.prepare_data import _sha256
@@ -118,12 +117,10 @@ def run(snapshot, condition, steps, directory):
     settings = metadata['settings']
     architecture = checkpoint_config(settings)
     batch, seed = settings['batch_size'], settings['seed']
-    if (start <= 0 or start % 1000 or seed not in (42, 73) or batch not in (2, 3)
-            or not any(architecture == replace(model, context_length=architecture.context_length)
-                       for model in MODELS.values())):
-        raise ValueError('Expected a finalist trial at a positive multiple of 1000 updates.')
+    if start <= 0 or start % 1000 or seed not in (42, 73) or batch not in (2, 3):
+        raise ValueError('Expected a trial at a positive multiple of 1000 updates.')
     stop = Event()
-    bundle = inspect_bundle(**_paths(), stop_event=stop, context_length=architecture.context_length)
+    bundle = inspect_bundle(**PretrainConfig().pack_dirs(), stop_event=stop, context_length=architecture.context_length)
     current_cursor(metadata, start, bundle.manifest_sha256)
     if metadata['vocab_size'] != bundle.tokenizer.vocab_size or metadata['tokenizer_sha256'] != bundle.tokenizer_sha256:
         raise ValueError('Expected the original tokenizer.')

@@ -7,7 +7,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from .config import BlockReads, BlockSpec, Loop, ModelConfig
+from .config import BlockSpec, Loop, ModelConfig
 from .copy_head import CopyHead
 from .precision import use_bf16
 
@@ -400,26 +400,16 @@ def _apply_block(
     return block(vectors, state=state, step=step, pass_index=pass_index, memory=memory)
 
 
-class _SharedCore(nn.ModuleList):
-    """Run the shared blocks with the gates and optional cache for one pass."""
-
-    def forward(self, vectors: torch.Tensor, pass_index: int, states: Iterator[_MixerState] | None,
-                step: _GraphDecodeStep | None, memory: _LoopMemory) -> torch.Tensor:
-        """Keep each pass visible to the non-finite forward tracer."""
-        for block in self:
-            vectors = _apply_block(block, vectors, states, step, pass_index, memory)
-        return vectors
-
-
 class ResidualReadCore(nn.ModuleList):
     """Read completed groups with the same learned queries and fresh history each pass."""
 
-    def __init__(self, config: ModelConfig, spec: BlockReads):
+    def __init__(self, config: ModelConfig, spec: Loop):
         super().__init__(TransformerBlock(config, block, spec.passes) for block in spec.blocks)
         self.read_after = {end: index for index, end in enumerate(spec.read_after)}
         self.queries = nn.Parameter(torch.zeros(len(spec.read_after), config.embedding_dim))
 
     def forward(self, vectors, pass_index, states, step, memory):
+        """Read this pass's input and the net update from each completed group."""
         start = vectors
         history = [start]
         for position, block in enumerate(self, 1):
@@ -446,17 +436,13 @@ class LoopBlock(nn.Module):
 
     def __init__(self, config: ModelConfig, spec: Loop):
         super().__init__()
-        if isinstance(spec, BlockReads):
-            self.core = ResidualReadCore(config, spec)
-        else:
-            self.core = _SharedCore(TransformerBlock(config, block, spec.passes) for block in spec.blocks)
+        self.core = ResidualReadCore(config, spec)
         self.passes = spec.passes
-        if self.passes > 1:
-            self.reentry_norm = nn.LayerNorm(config.embedding_dim)
-            self.message_gate = nn.Linear(2 * config.embedding_dim, 1)
-            # Start near the original input, with a nonzero gradient through the first pass.
-            nn.init.zeros_(self.message_gate.weight)
-            nn.init.constant_(self.message_gate.bias, -2.0)
+        self.reentry_norm = nn.LayerNorm(config.embedding_dim)
+        self.message_gate = nn.Linear(2 * config.embedding_dim, 1)
+        # Start near the original input, with a nonzero gradient through the first pass.
+        nn.init.zeros_(self.message_gate.weight)
+        nn.init.constant_(self.message_gate.bias, -2.0)
 
     def reenter(self, original: torch.Tensor, previous: torch.Tensor) -> torch.Tensor:
         """Learn how much of the prior pass to keep at each token."""
@@ -498,7 +484,7 @@ class _TiedPrediction(nn.Module):
 
 
 class LanguageModel(nn.Module):
-    """Predict next-token logits from a batch of causal token sequences."""
+    """Mix tied vocabulary predictions with copies of tokens in the causal prefix."""
 
     def __init__(self, vocab_size: int, config: ModelConfig):
         super().__init__()
@@ -508,11 +494,7 @@ class LanguageModel(nn.Module):
         self.blocks = nn.ModuleList(_build_layer(config, spec) for spec in config.block_schedule)
         self.final_norm = nn.LayerNorm(config.embedding_dim)
         self.prediction = _TiedPrediction(vocab_size)
-        self.pointer = CopyHead(config.embedding_dim, config.copy_dim) if config.copy_dim is not None else None
-
-    def logits(self, vectors: torch.Tensor) -> torch.Tensor:
-        """Project final hidden states with the current token embedding matrix."""
-        return self.prediction(self.final_norm(vectors), self.embeddings.token_embedding.weight)
+        self.pointer = CopyHead(config.embedding_dim, config.copy_dim)
 
     def fuse_qkv_for_inference(self) -> None:
         """Pack each distinct attention module once, after loading checkpoint weights."""
@@ -528,19 +510,16 @@ class LanguageModel(nn.Module):
         return vectors
 
     def scores(self, token_ids: torch.Tensor, vectors: torch.Tensor, selection=...) -> torch.Tensor:
-        """Score selected positions, keeping the full input available to contextual heads."""
-        if self.pointer is None:
-            return self.logits(vectors[selection])
+        """Score selected positions without excluding earlier input tokens from the copy head."""
         states = self.final_norm(vectors)
         mass = self.pointer(states, self.pointer.key(states))
         ids = token_ids[:, None, :].expand_as(mass)
         logits = self.prediction(states[selection], self.embeddings.token_embedding.weight)
         return self.pointer.mix(logits, ids[selection], mass[selection])
 
-    def copy_loss(self, inputs, vectors, targets, reduction):
-        """Score only the target token at each position during read-copy training."""
-        assert self.pointer is not None
-        states = self.final_norm(vectors)
+    def loss(self, inputs: torch.Tensor, targets: torch.Tensor, reduction: str = "mean") -> torch.Tensor:
+        """Score shifted targets directly, without building the full mixed distribution."""
+        states = self.final_norm(self.hidden(inputs))
         logits = self.prediction(states, self.embeddings.token_embedding.weight)
         return self.pointer.loss(inputs, states, logits, targets, reduction)
 
@@ -571,8 +550,6 @@ class LanguageModel(nn.Module):
     def _cached_logits(self, token_ids, states, step):
         """Project the newest cached state, omitting scores for earlier prompt tokens."""
         vectors = self._cached_hidden(self.embeddings(token_ids), states, step)
-        if self.pointer is None:
-            return self.logits(vectors[:, -1])
 
         # Keep one pointer key and input ID per position, independent of the loop caches.
         hidden = self.final_norm(vectors)

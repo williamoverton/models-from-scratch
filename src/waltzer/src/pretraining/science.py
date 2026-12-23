@@ -18,7 +18,7 @@ from shared.model import LanguageModel
 
 from .knowledge import evaluate
 from .train_tokenizer import TOKENIZER
-from .trial import ROOT
+from .config import PROBE_DATA
 
 
 _SHA256 = {
@@ -100,7 +100,7 @@ def main() -> None:
     output = args.checkpoint.parent / f'science-{split}-{step}.json'
     if output.exists():
         raise FileExistsError(output)
-    source = ROOT / 'sciq/data' / f'{split}-00000-of-00001.parquet'
+    source = PROBE_DATA / 'sciq/data' / f'{split}-00000-of-00001.parquet'
     if sha256(source.read_bytes()).hexdigest() != _SHA256[split]:
         raise ValueError(f'Wrong SciQ {split} file.')
     if meta['vocab_size'] != 32768 or sha256(TOKENIZER.read_bytes()).hexdigest() != meta['tokenizer_sha256']:

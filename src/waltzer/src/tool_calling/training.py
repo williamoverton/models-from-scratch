@@ -19,13 +19,15 @@ from shared.pacing import pace
 from shared.precision import autocast, use_bf16
 from shared.sampling import SAMPLE_INTERVAL
 
-from .batching import DIRECT_ANSWER_PERCENT, BundleManifest, Record, TokenBatcher, open_bundle, read_bundle_manifest
+from .batching import (
+    DIRECT_ANSWER_PERCENT, IGNORE_TARGET, BundleManifest, Record, TokenBatcher, open_bundle, read_bundle_manifest,
+)
 from .checkpoint import CHECKPOINT_NAME, read_checkpoint, restore_checkpoint, save_checkpoint
 from .data_generation import STACK_EXCHANGE_SOURCE
 from .generation import create_preview
 from .settings import ADAMW_OPTIONS, ToolSettings
 from .tool_base import ToolBase
-from .validation import Validation, stage_masks, token_losses
+from .validation import Validation, stage_masks
 
 
 def _stage_metrics(losses, masks, split: str) -> dict[str, float]:
@@ -232,9 +234,15 @@ def _train(report, stop_event, log, path, manifest_digest, config, settings, dev
     while not stop_event.is_set():
         started = perf_counter()
         inputs, targets = batcher.next_batch(device)
+        first = step == start_step
+        diagnostics_due = first or (step + 1) % settings.eval_interval == 0
         with autocast():
-            logits = model(inputs)
-            loss = token_losses(logits, targets, "mean")
+            if diagnostics_due:
+                losses = model.loss(inputs, targets, reduction="none")
+                loss = losses.sum() / (targets != IGNORE_TARGET).sum()
+                losses = losses.detach()
+            else:
+                loss = model.loss(inputs, targets)
         loss_value = loss.item()
         if not isfinite(loss_value):
             raise FloatingPointError(f"Non-finite training loss before update {step + 1}.")
@@ -252,7 +260,9 @@ def _train(report, stop_event, log, path, manifest_digest, config, settings, dev
         if skipped:
             overflow_skips += 1
             log.info("FP16 overflow before update %s; skipped the AdamW update.", step + 1)
-            del logits, targets
+            if diagnostics_due:
+                del losses
+            del targets
             continue
 
         step += 1
@@ -260,8 +270,6 @@ def _train(report, stop_event, log, path, manifest_digest, config, settings, dev
         if step < settings.warmup_steps:
             optimizer.param_groups[0]["lr"] = settings.learning_rate_for_update(step + 1)
         last_loss = loss_value
-        first = step == start_step + 1
-        diagnostics_due = first or step % settings.eval_interval == 0
         preview_due = first or step % SAMPLE_INTERVAL == 0
         checkpoint_due = step % settings.checkpoint_interval == 0
         if diagnostics_due or preview_due or checkpoint_due or stop_event.is_set():
@@ -276,13 +284,13 @@ def _train(report, stop_event, log, path, manifest_digest, config, settings, dev
             measured_seconds = 0.0
             measured_steps = 0
             if diagnostics_due and not stop_event.is_set():
-                with torch.no_grad(), autocast():
-                    losses = token_losses(logits, targets, "none").reshape_as(targets)
-                    masks = stage_masks(targets, tokenizer)
-                    metrics.update(_stage_metrics(losses, {name: masks[name] for name in ("call", "answer")},
-                                                  "training"))
-                del losses, masks
-        del logits, targets
+                masks = stage_masks(targets, tokenizer)
+                metrics.update(_stage_metrics(losses, {name: masks[name] for name in ("call", "answer")},
+                                              "training"))
+                del masks
+        if diagnostics_due:
+            del losses
+        del targets
 
         if diagnostics_due and not stop_event.is_set():
             result = validation.evaluate(model, device, stop_event, step_delay)

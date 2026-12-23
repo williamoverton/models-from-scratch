@@ -17,7 +17,7 @@ from shared.model import LanguageModel
 from shared.precision import autocast
 
 from .train_tokenizer import TOKENIZER
-from .trial import ROOT
+from .config import PROBE_DATA
 
 
 _SHA256 = {
@@ -30,7 +30,7 @@ _CONDITIONS = ('full', 'local', 'shuffled')
 def _examples(tokenizer, context_length, final):
     """Shuffle fields in file order before grouping by answer length for batching."""
     split = 'test' if final else 'development'
-    data = (ROOT / 'lambada' / f'lambada_{split}_plain_text.txt').read_bytes()
+    data = (PROBE_DATA / 'lambada' / f'lambada_{split}_plain_text.txt').read_bytes()
     digest = sha256(data).hexdigest()
     if digest != _SHA256[split]:
         raise ValueError(f'Wrong LAMBADA {split} corpus.')

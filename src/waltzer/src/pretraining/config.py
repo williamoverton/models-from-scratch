@@ -4,7 +4,12 @@ from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
 
-from shared.config import MODELS, ModelConfig
+from shared.config import ModelConfig
+
+from .pretrain_mix import SOURCES
+
+
+PROBE_DATA = Path("trained-models/waltzer-rd-20261218")
 
 
 @dataclass(frozen=True)
@@ -18,26 +23,27 @@ class PretrainConfig:
     primeintellect_math_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-primeintellect-math-32k-ctx1024")
     swallow_math_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-swallow-math-32k-ctx1024")
     fineweb_edu_dir: Path = Path("/mnt/StorageBox/datasets/pretrain-fineweb-edu-32k-ctx1024")
-    model_name: str = "read-base"
+    run_dir: Path = Path("trained-models/waltzer/runs/waltzer-v1.1-54M-base")
     init_from: Path | None = None
     sample_prompt: str = "Nottinghamshire is located in the center of"
     verify_shards: bool = False
     headless: bool = False
     step_delay_seconds: float = 0.0
 
-    @property
-    def run_dir(self) -> Path:
-        """Keep independent optimizer and data cursors for each finalist."""
-        if self.model_name not in MODELS:
-            raise ValueError(f"Unknown Waltzer model: {self.model_name}")
-        return Path("trained-models/waltzer/runs") / self.model_name
+    def pack_dirs(self) -> dict[str, Path]:
+        """Locate the shared Wikipedia/Q&A pack and one pack per additional source."""
+        paths = {"data_dir": self.data_dir}
+        for source in SOURCES[2:]:
+            name = f"{source}_dir"
+            paths[name] = getattr(self, name)
+        return paths
 
 
 @dataclass(frozen=True)
 class PretrainSettings:
     """Architecture, update schedule, evaluation, and sampling for the pretrainer."""
 
-    model: ModelConfig = MODELS["read-base"]
+    model: ModelConfig = ModelConfig()
     batch_size: int = 2
     seed: int = 42
     pretrain_peak_lr: float = 3e-4

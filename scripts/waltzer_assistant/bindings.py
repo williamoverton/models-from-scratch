@@ -1,6 +1,6 @@
 """Compare grouped and shuffled next-token updates on two-person possession stories.
 
-snapshot=trained-models/waltzer-rd-20261218/read-base-s42-b3/snapshot-76000.pt
+snapshot=trained-models/waltzer-rd-20261218/read-copy-s42-b3/snapshot-76000.pt
 uv run --locked python scripts/waltzer_assistant/bindings.py "$snapshot" paired --steps 512
 """
 

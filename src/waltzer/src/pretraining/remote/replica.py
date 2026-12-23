@@ -84,7 +84,7 @@ def _train(channel: ReplicaChannel, run: Path, uploads: CheckpointUploads) -> No
     """Publish one aligned generation at the first merge, periodically, and on Stop."""
     job = channel.job
     interval = job["interval"]
-    config = settings(job["model"], interval)
+    config = settings(interval)
 
     def report(point) -> None:
         """Keep provisional progress out of the persistent aggregate history."""

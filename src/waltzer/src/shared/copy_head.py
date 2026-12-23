@@ -26,7 +26,8 @@ class CopyHead(nn.Module):
             scores = scores + mask
         elif states.size(1) > 1:
             future = torch.ones(scores.shape[1:], device=scores.device, dtype=torch.bool).triu_(1)
-            scores.masked_fill_(future, -torch.inf)
+            # Zero probability without introducing infinities in the forward failure trace.
+            scores.masked_fill_(future, torch.finfo(scores.dtype).min)
         sink = (query.float() * self.sink).sum(-1, keepdim=True) / sqrt(keys.size(-1))
         weights = torch.cat((scores, sink), dim=-1).softmax(-1)
         return weights[..., :-1] * self.gate(states).float().sigmoid()
@@ -46,5 +47,11 @@ class CopyHead(nn.Module):
         nll = F.cross_entropy(logits.flatten(0, 1), targets.flatten(), reduction="none").view_as(targets)
         base = (1 - mass.sum(-1)).clamp_min(1e-30).log() - nll
         valid = targets != -100  # PyTorch cross-entropy ignore_index.
-        loss = -torch.logaddexp(base, copied.clamp_min(1e-30).log()).masked_fill(~valid, 0).sum()
-        return loss if reduction == "sum" else loss / valid.sum().clamp_min(1)
+        log_prob = torch.logaddexp(base, copied.clamp_min(1e-30).log()).masked_fill(~valid, 0)
+        if reduction == "none":
+            return -log_prob
+        if reduction == "sum":
+            return -log_prob.sum()
+        if reduction == "mean":
+            return -log_prob.sum() / valid.sum().clamp_min(1)
+        raise ValueError(f"Unknown loss reduction: {reduction}")

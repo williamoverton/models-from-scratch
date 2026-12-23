@@ -1,4 +1,4 @@
-"""Can the spaced read-copy assistant distinguish a confirmed change from a rejected suggestion?
+"""Can the spaced-argument assistant distinguish a confirmed change from a rejected suggestion?
 
 uv run --locked python scripts/waltzer_assistant/corrections.py balanced --steps 100
 """
@@ -17,7 +17,8 @@ import torch
 from adapt import DEVICE, SETTINGS, assess, inputs, update
 from assess import evaluate
 from bindings import digest
-from pretraining.trial import ROOT, _notify
+from pretraining.config import PROBE_DATA
+from pretraining.trial import _notify
 from shared.config import checkpoint_config
 from shared.model import LanguageModel
 from shared.precision import use_bf16
@@ -29,9 +30,9 @@ from tool_calling.settings import ADAMW_OPTIONS
 
 
 # A fixed assistant that can already copy a station into the spaced wire format.
-BASE = ROOT / 'read-copy-s42-b3/snapshot-42000.pt'
-ASSISTANT = ROOT / 'adapt-spaced-read-copy-42000/latest.pt'
-DATA = ROOT / 'assistant-spaced-32k'
+BASE = PROBE_DATA / 'read-copy-s42-b3/snapshot-42000.pt'
+ASSISTANT = PROBE_DATA / 'adapt-spaced-read-copy-42000/latest.pt'
+DATA = PROBE_DATA / 'assistant-spaced-32k'
 BATCH = 16
 # Each pair supplies a rejection followed by an acceptance of the second station.
 DECISIONS = (
@@ -159,7 +160,7 @@ def main():
     args = parser.parse_args()
     if args.steps <= 0:
         parser.error('Choose a positive number of steps.')
-    directory = ROOT / f'corrections-{args.condition}-{args.steps}'
+    directory = PROBE_DATA / f'corrections-{args.condition}-{args.steps}'
     if directory.exists() or directory.is_symlink():
         raise FileExistsError(directory)
     meta = torch.load(BASE, map_location='meta', weights_only=True, mmap=True)['metadata']
@@ -178,7 +179,7 @@ def main():
                   training_sha256=digest(records), questions_sha256=digest(cases), before=probe(model, tokenizer, cases))
     report.update(train(model, tokenizer, records, args.steps))
     report['after'] = probe(model, tokenizer, cases)
-    with TemporaryDirectory(dir=ROOT) as temporary:
+    with TemporaryDirectory(dir=PROBE_DATA) as temporary:
         output = Path(temporary)
         assess(model, tokenizer, DATA, output, splits, 'validation', args.steps, Event())
         with (output / 'report.json').open('x') as stream:
