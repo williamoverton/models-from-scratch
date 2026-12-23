@@ -57,8 +57,9 @@ def follow(connection: Connection, store: RunStore, directory: Path, pack: dict,
         errors.start()
         try:
             last = store.state["step"]
-            send(process.stdin, "start", model=store.state["recipe"]["candidate"], step=last,
-                 until=until, downloads=store.downloads(pack))
+            spec = store.state["recipe"]
+            send(process.stdin, "start", model=spec["candidate"], step=last, until=until,
+                 manifest=spec["pack"].rsplit("/", 1)[1], downloads=store.downloads(pack))
             started = stopping = stopped = False
             pending = None
             activity = monotonic()
@@ -87,8 +88,9 @@ def follow(connection: Connection, store: RunStore, directory: Path, pack: dict,
                     continue
                 if stopped or (pending is not None and kind != "uploaded"):
                     raise ValueError("Unexpected worker event order")
-                if kind == "stage" and not started:
-                    log.info("Verified %d/%d objects on the GPU host", event["done"], event["total"])
+                if kind == "stage":
+                    group = "training shards" if event.get("training") else "startup files"
+                    log.info("Verified %d/%d %s on the GPU host", event["done"], event["total"], group)
                 elif kind == "started" and not started and step == last:
                     history.resume(step)
                     started = True

@@ -16,15 +16,16 @@ import torch
 from ..pretrain_checkpoint import BEST, LATEST
 from ..pretraining import run_pretraining
 from .protocol import ROOTS, send, settings
+from .stream import RemoteRows
 from .transfer import describe, download, upload
 
 
 _RUN = Path("run")
 
 
-def _stage(files: dict, stop: Event) -> None:
-    """A source permutation can touch any shard on its first update. Verify the entire pack first."""
-    size = sum(data["size"] for data in files.values())
+def _stage(files: dict, training_bytes: int, stop: Event) -> None:
+    """Stage the fixed inputs and restore files, reserving room for later training downloads."""
+    size = training_bytes + sum(data["size"] for data in files.values())
     if shutil.disk_usage(".").free < size + 4_000_000_000:
         raise OSError("Insufficient free disk for data, weights and atomic checkpoint writes")
     with ThreadPoolExecutor(max_workers=12) as pool:
@@ -73,7 +74,7 @@ class Channel:
         return message
 
 
-def _train(channel: Channel) -> None:
+def _train(channel: Channel, stream: RemoteRows) -> None:
     """Use the same model, training graph, cursor, validation and checkpoint code as local training."""
     job = channel.job
     stop = channel.stop
@@ -118,7 +119,7 @@ def _train(channel: Channel) -> None:
 
     config = settings(job["model"])
     run_pretraining(report, stop, **{key: Path("data") / root for key, root in ROOTS.items()},
-                    run_dir=_RUN, config=config, generate_previews=False, on_checkpoint=checkpoint,
+                    run_dir=_RUN, config=config, generate_previews=False, on_checkpoint=checkpoint, stream=stream,
                     log=logging.getLogger("waltzer"), sample_prompt=lambda: "", step_delay=lambda: 0.0)
     # Stop can arrive at a checkpoint boundary just after the regular save hook returned.
     if saved != published:
@@ -134,14 +135,22 @@ def main() -> None:
         raise RuntimeError("Expected exactly one CUDA GPU with native BF16")
     logging.info("Worker: %s, PyTorch %s", torch.cuda.get_device_name(), torch.__version__)
     _RUN.mkdir(exist_ok=True)
+    files = channel.job.pop("downloads")
+    training = {path: item for path, item in files.items() if item.get("train")}
+    startup = {path: item for path, item in files.items() if path not in training}
     try:
-        _stage(channel.job.pop("downloads"), channel.stop)
+        _stage(startup, sum(item["size"] for item in training.values()), channel.stop)
     except InterruptedError:
         if not channel.stop.is_set():
             raise
         send(sys.stdout, "stopped", step=channel.job["step"])
         return
-    _train(channel)
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        try:
+            _train(channel, RemoteRows(channel.job["manifest"], training, channel.stop, pool))
+        finally:
+            channel.stop.set()
+            pool.shutdown(wait=False, cancel_futures=True)
 
 
 if __name__ == "__main__":

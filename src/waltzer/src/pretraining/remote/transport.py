@@ -21,7 +21,8 @@ _ROOT = Path(__file__).resolve().parents[5]
 _MODULES = {
     "src/waltzer/src/pretraining": (
         "__init__ config generation loop_telemetry pretrain_checkpoint pretrain_citations "
-        "pretrain_mix pretrain_packs pretraining remote/__init__ remote/protocol remote/transfer remote/worker"
+        "pretrain_mix pretrain_packs pretraining remote/__init__ remote/protocol remote/stream "
+        "remote/transfer remote/worker"
     ),
     "src/waltzer/src/shared": (
         "__init__ _checkpoint_io config copy_head corpus decode_residual decoding forward_trace "

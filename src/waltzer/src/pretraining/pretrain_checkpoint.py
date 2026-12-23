@@ -127,7 +127,7 @@ def restore_latest(path: Path, metadata: dict, bundle: PackedBundle, model: Lang
             raise ValueError("Checkpoint does not use fused AdamW; set PretrainConfig.init_from to load weights only.")
         _check_layout(previous, bundle)
         _check_model(previous, checkpoint_config(metadata["settings"]))
-        # The sampler derives its row positions from the saved step and these settings.
+        # The saved step fixes the source schedule and, locally, the shuffled row cursor.
         for name in ("batch_size", "seed"):
             if previous["settings"][name] != metadata["settings"][name]:
                 raise ValueError(f"Cannot preserve the data cursor after changing {name}.")

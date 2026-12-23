@@ -23,7 +23,7 @@ def settings(model: str) -> PretrainSettings:
 
 
 def recipe(model: str, pack: str) -> dict:
-    """Pin every reproducibility input before spending money on a replacement."""
+    """Pin the model, source mix and schedule, not the host's random row draws."""
     config = settings(model)
     spec = {**asdict(config), "model": config.model.to_mapping()}
     return json.loads(json.dumps({"candidate": model, "pack": pack, "settings": spec, "mix": MIX}))

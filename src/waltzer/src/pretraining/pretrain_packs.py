@@ -23,17 +23,23 @@ IGNORE_TARGET = -100
 class PackedSplit:
     """Index model-sized windows within an ordered set of packed shards."""
 
-    def __init__(self, shards: list[np.memmap], context_length: int):
-        """Use only complete, non-overlapping windows from each stored row."""
-        self.shards = shards
-        self.ends = np.cumsum([len(shard) for shard in shards], dtype=np.int64)
+    def __init__(self, descriptors: tuple["_Shard", ...], stored_context: int, context_length: int):
+        """Index local shards in manifest order, or remote shards as they become ready."""
+        self.descriptors = descriptors
+        self.shards: list[np.memmap] = []
+        self._ends = np.empty(len(descriptors), dtype=np.int64)
+        self.width = stored_context + 1
         self.context_length = context_length
-        stored_context = shards[0].shape[1] - 1
         self.windows_per_row = stored_context // context_length
         self.columns = np.arange(context_length + 1, dtype=np.int64)
 
+    @property
+    def ends(self) -> np.ndarray:
+        """Cumulative row counts for verified, mapped files only."""
+        return self._ends[:len(self.shards)]
+
     def __len__(self) -> int:
-        return int(self.ends[-1]) * self.windows_per_row
+        return int(self._ends[len(self.shards) - 1]) * self.windows_per_row if self.shards else 0
 
     def batch(self, indices: np.ndarray, device: torch.device,
               citation_filter: WikipediaCitationFilter | None = None) -> tuple[torch.Tensor, torch.Tensor]:
@@ -41,16 +47,31 @@ class PackedSplit:
         batch, _ = self.counted_batch(indices, device, citation_filter)
         return batch
 
+    def open_shard(self, index: int, stop: Event, *, verify_vocab: int | None = None) -> bool:
+        """Map a complete local file, optionally checking every ID and its digest first."""
+        descriptor = self.descriptors[index]
+        try:
+            shard = _map_shard(descriptor, self.width, stop, verify_vocab)
+        except (OSError, ValueError) as error:
+            raise ValueError(f"Invalid pretraining shard {descriptor.path}: {error}") from error
+        if shard is None:
+            return False
+        start = self._ends[len(self.shards) - 1] if self.shards else 0
+        self._ends[len(self.shards)] = start + descriptor.rows
+        self.shards.append(shard)
+        return True
+
     def counted_batch(self, indices: np.ndarray, device: torch.device,
                       citation_filter: WikipediaCitationFilter | None = None
                       ) -> tuple[tuple[torch.Tensor, torch.Tensor], int]:
         """Count supervised targets on the host before transferring a training batch."""
         rows = np.empty((len(indices), self.context_length + 1), dtype=np.int64)
         row_ids, slots = np.divmod(indices, self.windows_per_row) if self.windows_per_row > 1 else (indices, None)
-        shard_ids = np.searchsorted(self.ends, row_ids, side="right")
+        ends = self.ends
+        shard_ids = np.searchsorted(ends, row_ids, side="right")
         for shard_id in np.unique(shard_ids):
             positions = np.flatnonzero(shard_ids == shard_id)
-            start = self.ends[shard_id - 1] if shard_id else 0
+            start = ends[shard_id - 1] if shard_id else 0
             local_rows = row_ids[positions] - start
             shard = self.shards[shard_id]
             if slots is None:
@@ -92,16 +113,15 @@ def _check_shard(stat_result: os.stat_result, path: Path, rows: int, width: int)
         raise ValueError(f"Shard byte length does not match the manifest: {path}.")
 
 
-def _map_shard(shard: _Shard, width: int, vocab_size: int, stop_event: Event, *,
-               verify_shards: bool) -> np.memmap | None:
+def _map_shard(shard: _Shard, width: int, stop_event: Event, verify_vocab: int | None) -> np.memmap | None:
     """Optionally scan the same opened shard before mapping it."""
     with shard.path.open("rb") as stream:
         _check_shard(os.fstat(stream.fileno()), shard.path, shard.rows, width)
-        if verify_shards:
+        if verify_vocab is not None:
             content_hash = sha256()
             while not stop_event.is_set() and (chunk := stream.read(1024 * 1024)):
                 content_hash.update(chunk)
-                if int(np.frombuffer(chunk, dtype=_TOKEN_DTYPE).max()) >= vocab_size:
+                if int(np.frombuffer(chunk, dtype=_TOKEN_DTYPE).max()) >= verify_vocab:
                     raise ValueError(f"Shard contains token IDs outside the tokenizer vocabulary: {shard.path}.")
             if stop_event.is_set():
                 return None
@@ -124,36 +144,33 @@ class PackedBundle:
     stored_context: int
     context_length: int
     _splits: dict[str, dict[str, tuple[_Shard, ...]]]
+    stream_training: bool
 
     @property
     def discarded_targets(self) -> int:
         return self.stored_context % self.context_length
 
     def open_training(self, stop_event: Event, *, verify_shards: bool) -> TrainingSplits | None:
-        """Map the inspected shards, optionally verifying their full content first."""
+        """Map local files eagerly. A remote stream supplies verified training rows on demand."""
+        if self.stream_training and verify_shards:
+            raise ValueError("A full local scan requires the complete local training pack.")
         splits: dict[str, dict[str, PackedSplit]] = {"train": {}, "validation": {}}
-        width = self.stored_context + 1
-        vocab_size = self.tokenizer.vocab_size
+        verify_vocab = self.tokenizer.vocab_size if verify_shards else None
         for source in SOURCES:
             for split, by_source in splits.items():
-                shards = []
-                for descriptor in self._splits[split][source]:
-                    if stop_event.is_set():
+                data = PackedSplit(self._splits[split][source], self.stored_context, self.context_length)
+                by_source[source] = data
+                if self.stream_training and split == "train":
+                    continue
+                for index in range(len(data.descriptors)):
+                    if stop_event.is_set() or not data.open_shard(index, stop_event, verify_vocab=verify_vocab):
                         return None
-                    try:
-                        shard = _map_shard(descriptor, width, vocab_size, stop_event, verify_shards=verify_shards)
-                    except (OSError, ValueError) as error:
-                        raise ValueError(f"Invalid pretraining shard {descriptor.path}: {error}") from error
-                    if shard is None:
-                        return None
-                    shards.append(shard)
-                by_source[source] = PackedSplit(shards, self.context_length)
         return TrainingSplits(splits["train"], splits["validation"])
 
 
 def inspect_bundle(data_dir: Path, fineweb_dir: Path, arxiv_dir: Path, youtube_dir: Path,
                    primeintellect_math_dir: Path, swallow_math_dir: Path, fineweb_edu_dir: Path, stop_event: Event, *,
-                   context_length: int) -> PackedBundle | None:
+                   context_length: int, stream_manifest: str | None = None) -> PackedBundle | None:
     """Validate current pack identities and shard descriptors without opening batch data."""
     extra_roots = {
         "fineweb": fineweb_dir.resolve(), "arxiv": arxiv_dir.resolve(), "youtube": youtube_dir.resolve(),
@@ -212,6 +229,8 @@ def inspect_bundle(data_dir: Path, fineweb_dir: Path, arxiv_dir: Path, youtube_d
                 raise ValueError(f"Expected exactly the {source} source in {root}.")
             sources[source] = extra["sources"][source]
             identity.update(sha256(extra_bytes).digest())
+        if stream_manifest is not None and identity.hexdigest() != stream_manifest:
+            raise ValueError("The staged manifests do not identify the requested training stream.")
         splits: dict[str, dict[str, tuple[_Shard, ...]]] = {"train": {}, "validation": {}}
         seen: set[Path] = set()
         for source in SOURCES:
@@ -234,11 +253,14 @@ def inspect_bundle(data_dir: Path, fineweb_dir: Path, arxiv_dir: Path, youtube_d
                         raise ValueError(f"Invalid or repeated shard path: {name}.")
                     if type(rows) is not int or rows < 1 or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
                         raise ValueError(f"Invalid shard metadata for {name}.")
-                    _check_shard(path.stat(), path, rows, stored_context + 1)
+                    # The controller checked every object size. The worker checks each file on arrival.
+                    if split != "train" or stream_manifest is None:
+                        _check_shard(path.stat(), path, rows, stored_context + 1)
                     seen.add(path)
                     shards.append(_Shard(path, rows, digest))
                 by_source[source] = tuple(shards)
-        return PackedBundle(tokenizer, identity.hexdigest(), tokenizer_hash, stored_context, context_length, splits)
+        return PackedBundle(tokenizer, identity.hexdigest(), tokenizer_hash, stored_context, context_length,
+                            splits, stream_manifest is not None)
     except (OSError, ValueError, KeyError, TypeError) as error:
         locations = ", ".join(map(str, (data_dir, *extra_roots.values())))
         raise ValueError(f"Invalid pretraining data ({locations}): {error}") from error

@@ -7,6 +7,7 @@ from math import cos, isfinite, pi
 from pathlib import Path
 from threading import Event
 from time import perf_counter
+from typing import Protocol
 
 from model_training.progress import ProgressCallback, TextGenerationPreview, TrainingProgress, TrainingStarted
 import numpy as np
@@ -30,6 +31,20 @@ from .pretrain_checkpoint import (
 )
 from .pretrain_mix import MIX, MIX_COUNTS, SOURCES, source_batch
 from .pretrain_packs import IGNORE_TARGET, PackedBundle, PackedSplit, ShuffledRows, TrainingSplits, inspect_bundle
+
+
+class TrainingStream(Protocol):
+    """Grow a remote training pool without changing the source schedule or validation set."""
+
+    manifest_sha256: str
+
+    def start(self, train: dict[str, PackedSplit]) -> bool:
+        """Wait for a verified initial sample from every source, or Stop."""
+        ...
+
+    def sample(self, source: str, count: int) -> np.ndarray:
+        """Draw from the windows currently available for this source."""
+        ...
 
 
 def _learning_rate(config: PretrainSettings, update_tokens: int) -> float:
@@ -150,8 +165,9 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
            model: LanguageModel,
            optimizer: torch.optim.AdamW, scaler: torch.amp.GradScaler, sample_prompt: Callable[[], str],
            init_from: Path | None, generation_request: Event | None, step_delay: Callable[[], float],
-           generate_previews: bool, on_checkpoint: Callable[[int], None] | None) -> None:
-    """Keep the mix, data cursors, validation cadence, and best record stable across resumes."""
+           generate_previews: bool, on_checkpoint: Callable[[int], None] | None,
+           stream: TrainingStream | None) -> None:
+    """Keep source weights, the update schedule, validation and best record stable across resumes."""
     metadata = make_metadata(config, bundle)
     latest_path = run_dir / LATEST
     best_path = run_dir / BEST
@@ -243,8 +259,9 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
         return {"validation loss": weighted, **{f"validation {name} loss": loss for name, loss in losses.items()},
                 **telemetry}
 
-    samplers = {source: ShuffledRows(len(splits.train[source]), config.seed, index)
-                for index, source in enumerate(SOURCES)}
+    samplers = {} if stream is not None else {
+        source: ShuffledRows(len(splits.train[source]), config.seed, index) for index, source in enumerate(SOURCES)
+    }
     first_step = progress.step + 1
     measured_steps = 0
     reported_tokens = progress.completed_tokens
@@ -259,12 +276,15 @@ def _train(report: ProgressCallback, stop_event: Event, *, log: Logger, run_dir:
             "completed tokens": progress.completed_tokens, **resumed_validation,
         }))
         checkpoint()
+
     training_graph = None
     while not stop_event.is_set():
         started = perf_counter()
         source, batch_index = source_batch(progress.step, mix_start_step, mix_offsets)
-        cursor = batch_index * config.batch_size
-        rows = samplers[source].take(cursor, config.batch_size)
+        if stream is None:
+            rows = samplers[source].take(batch_index * config.batch_size, config.batch_size)
+        else:
+            rows = stream.sample(source, config.batch_size)
         batch, targets = splits.train[source].counted_batch(
             rows, device, citation_filter if source == "wikipedia" else None,
         )
@@ -394,7 +414,8 @@ def run_pretraining(report: ProgressCallback, stop_event: Event, *, data_dir: Pa
                     verify_shards: bool = False, init_from: Path | None = None,
                     generation_request: Event | None = None,
                     config: PretrainSettings = PretrainSettings(), generate_previews: bool = True,
-                    on_checkpoint: Callable[[int], None] | None = None) -> None:
+                    on_checkpoint: Callable[[int], None] | None = None,
+                    stream: TrainingStream | None = None) -> None:
     """Run until stopped; notify synchronously after metrics and checkpoint files are complete."""
     initial_delay = step_delay()
     if not isfinite(initial_delay) or initial_delay < 0:
@@ -410,11 +431,14 @@ def run_pretraining(report: ProgressCallback, stop_event: Event, *, data_dir: Pa
                  fineweb_edu_dir, "on" if verify_shards else "off")
         bundle = inspect_bundle(data_dir, fineweb_dir, arxiv_dir, youtube_dir, primeintellect_math_dir,
                                 swallow_math_dir, fineweb_edu_dir, stop_event,
-                                context_length=config.model.context_length)
+                                context_length=config.model.context_length,
+                                stream_manifest=stream.manifest_sha256 if stream is not None else None)
         if bundle is None or stop_event.is_set():
             return
         splits = bundle.open_training(stop_event, verify_shards=verify_shards)
         if splits is None or stop_event.is_set():
+            return
+        if stream is not None and not stream.start(splits.train):
             return
         torch.manual_seed(config.seed)
         model = LanguageModel(bundle.tokenizer.vocab_size, config.model).to(device)
@@ -427,4 +451,4 @@ def run_pretraining(report: ProgressCallback, stop_event: Event, *, data_dir: Pa
         _train(report, stop_event, log=log, run_dir=run_dir, bundle=bundle, splits=splits, config=config,
                device=device, model=model, optimizer=optimizer, scaler=scaler, sample_prompt=sample_prompt,
                init_from=init_from, generation_request=generation_request, step_delay=step_delay,
-               generate_previews=generate_previews, on_checkpoint=on_checkpoint)
+               generate_previews=generate_previews, on_checkpoint=on_checkpoint, stream=stream)

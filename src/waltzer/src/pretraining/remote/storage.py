@@ -72,20 +72,20 @@ class Bucket:
                 tokenizer = tokenizer or manifest["tokenizer_sha256"]
                 if manifest["context_length"] != 1024 or manifest["tokenizer_sha256"] != tokenizer:
                     raise ValueError(f"Incompatible R2 pack: {root}")
-                expected = {"manifest.json": (len(raw), sha256(raw).hexdigest()),
-                            "tokenizer.json": (sizes[f"{prefix}/{root}/tokenizer.json"], tokenizer)}
+                expected = {"manifest.json": (len(raw), sha256(raw).hexdigest(), False),
+                            "tokenizer.json": (sizes[f"{prefix}/{root}/tokenizer.json"], tokenizer, False)}
                 for splits in manifest["sources"].values():
                     for split in ("train", "validation"):
                         for shard in splits[split]:
                             name = shard["file"]
                             if not re.fullmatch(r"[a-z0-9_-]+\.bin", name) or name in expected:
                                 raise ValueError(f"Unsafe or duplicate shard name in {root}")
-                            expected[name] = (shard["rows"] * 1025 * 2, shard["sha256"])
-                for name, (size, digest) in expected.items():
+                            expected[name] = (shard["rows"] * 1025 * 2, shard["sha256"], split == "train")
+                for name, (size, digest, train) in expected.items():
                     key = f"{prefix}/{root}/{name}"
                     if size <= 0 or sizes.get(key) != size:
                         raise ValueError(f"Missing or wrong-sized R2 object: {key}")
-                    files[f"data/{root}/{name}"] = {"key": key, "size": size, "sha256": digest}
+                    files[f"data/{root}/{name}"] = {"key": key, "size": size, "sha256": digest, "train": train}
         if identity.hexdigest() != prefix.rsplit("/", 1)[1]:
             raise ValueError("Pack ID differs from the ordered manifest hashes")
         return files
@@ -173,8 +173,8 @@ class RunStore:
                 _backup(path, directory / HISTORY)
 
     def downloads(self, pack: dict) -> dict:
-        """Send data and any resumable weights directly to the rented disk."""
-        result = {path: self.bucket.get(item, 7200) for path, item in pack.items()}
+        """Distinguish background training shards from required startup files."""
+        result = {path: {**self.bucket.get(item, 7200), "train": item["train"]} for path, item in pack.items()}
         for name, item in self.state["files"].items():
             if name != HISTORY:
                 result[f"run/{name}"] = self.bucket.get(item, 7200)

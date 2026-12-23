@@ -307,16 +307,27 @@ transfers at the specified limits (`--max-download 0.002`, `--max-upload 0.01`
 by default). `--budget` is a conservative planning limit in USD, **not a
 provider billing guarantee**. It doesn't meter unrelated traffic, R2 storage
 or fees while the workstation cannot reach Vast. Use Vast's billing controls
-too. Each new rental downloads the pack again. The default disk is 180 GB.
-Startup validates object sizes, sends an allowlisted archive with locked wheel
-hashes, then streams and verifies each file against SHA-256 on the host.
+too. Reserve enough disk and transfer budget for the whole pack on each
+rental. The default disk is 180 GB. A replacement uses the remaining time
+on the original lease, not a new clock.
+
+**Training starts during the download.** The controller checks the pack
+manifests and object sizes before renting. The host installs the locked
+runtime, restores any checkpoint, and verifies the tokenizers, manifests
+and fixed validation set. It needs just one verified training shard from
+each of the eight sources to begin. That's about 1.1 GB of data for the
+current pack, plus any checkpoint. More files can arrive during startup.
+
+Each host shuffles its own download order. The trainer keeps the same
+source proportions and samples uniformly, with replacement, from that
+source's available windows. More windows join the pool after their files
+pass size and SHA-256 checks. Early arrivals get more chances to be sampled.
+Two workers won't see identical text, even with the same model seed.
+Local pretraining still uses repeatable, shuffled epochs over the full pack.
+
 A temporary connection or server error opening an R2 download gets two
 more attempts on the same host. A partial file, invalid credentials or a
 checksum mismatch still stops the run. Uploads are never replayed.
-The shuffled sampler can request any shard on the first update. At a sustained
-1 Gbit/s the pack alone takes at least 15 minutes, or 51 minutes at 300 Mbit/s.
-Allow extra time for the CUDA installation and the final save. A replacement
-uses the remaining time on the original lease, not a new clock.
 
 The remote recipe uses four rows per update, fused AdamW and BF16 on a
 single modern GPU. It warms up to `6e-4` over 4M positions and holds there.
@@ -347,7 +358,9 @@ Local GPU saves run every 2,500 updates and on improvements. R2 publishes
 after update 1, every 12,500 updates (about 51M positions) and on graceful stop.
 Only a complete latest checkpoint, any changed best weights and a matching
 SQLite snapshot move `runs/base-01/current.json`. An abrupt loss rolls back
-to that committed step, including charts, optimizer, RNGs and data cursors.
+to that committed step, including charts, optimizer, model RNGs, learning
+rate and position in the source schedule. A replacement draws fresh rows:
+there's no record of which individual windows have already been seen.
 `--replacements` defaults to zero. Replacements require another eligible
 machine, enough reserved funds and confirmed removal of the previous one.
 Training or storage errors do not authorize another rental.
