@@ -2983,19 +2983,53 @@ The dashboard checks five examples per schema. For a second view, exclude those 
 | 8,000 | 594 | 268 | 172 | 74 |
 | 10,000 | 599 | 280 | 178 | 89 |
 | 12,000 | 598 | 300 | 203 | 110 |
+| 14,000 | 598 | 308 | 210 | 123 |
+| 16,000 | 599 | 324 | 215 | 122 |
+| 18,000 | 599 | 311 | 218 | 121 |
+| 20,000 | 599 | 327 | 206 | 119 |
+| 22,000 | 600 | 332 | 228 | 131 |
+| 24,000 | 599 | 325 | 230 | 129 |
+| 26,000 | 600 | 346 | 235 | 143 |
+| 28,100 | 600 | 336 | 236 | 137 |
 
 **Loss and usable calls came apart.** The dashboard's mean validation loss over updates 9,100–10,000 was 0.516. It rose to 0.526 over 11,100–12,000. Yet on the 600 prompts the 12k checkpoint fixed 33 calls and lost 12 compared with 10k. The 600 are development data, not an independent test set. Presentations can share tasks and values.
 
-At update 8k v1.1 got 27/60 greedy names versus v1's 26/60. v1 did not log whole calls then. I rescored the surviving v1 checkpoint at **116,630** updates: 2,854/10,600 exact calls (26.9%) versus 1,181/10,600 (11.1%) for v1.1 at **8,000**. That's an endpoint to beat, not an equal-training comparison. Per-token losses aren't directly comparable across vocabularies.
+**Full validation: 10,600 conversations.** v1.1 selected more correct names than the surviving v1 checkpoint but still assembled fewer correct calls. These are strict first calls, not end-to-end answers. All rows include at least one tool and a reference call. This doesn't test when to abstain.
+
+| Model · updates | Name | Arguments given name | Whole call |
+|---|---:|---:|---:|
+| v1.1 · 8,000 | 4,763 (44.9%) | 2,683 (25.3%) | 1,181 (11.1%) |
+| v1.1 · 16,000 | 5,525 (52.1%) | 3,487 (32.9%) | 2,004 (18.9%) |
+| v1.1 · 20,000 | 5,687 (53.7%) | 3,607 (34.0%) | 2,118 (20.0%) |
+| v1.1 · 22,000 | 5,842 (55.1%) | 3,799 (35.8%) | 2,218 (20.9%) |
+| v1.1 · 24,000 | 5,700 (53.8%) | 3,896 (36.8%) | 2,285 (21.6%) |
+| v1.1 · 28,100 | 5,886 (55.5%) | 3,978 (37.5%) | 2,407 (22.7%) |
+| v1 · 116,630 | 5,716 (53.9%) | 4,884 (46.1%) | 2,854 (26.9%) |
+
+v1 had over four times as many updates. It did not log whole calls during training. For a matched comparison, at 8k v1.1 got 27/60 greedy names versus v1's 26/60. Across the 20 reports from 26,100 through 28,000, mean name accuracy on the same 56 multi-tool prompts was 50.4% for v1.1 versus 42.4% for v1. Don't compare per-token losses across vocabularies.
+
+**Still learning, less quickly.** From 24k to 28,100, v1.1 fixed 595 calls and broke 473. Of the 9,915 multi-tool prompts it got 2,117 complete calls right at the end. Even with the right name supplied, it got the building-hours arguments right 512/800 times but the word-count text just 6/1,000. A good next test is copying a quoted passage intact, including repeated spaces and newlines. That separates passing data to a tool from knowing how to solve the task.
+
+**Recovery:** I paused `w11-8k-01-tools` after the competing evaluation ran out of GPU memory, not because learning stopped. The trainer saved update 28,100 and exited normally. I scored that save separately with pauses between batches. `trained-models/waltzer/runs/w11-8k-01-tools/checkpoint.pt` (SHA-256 `910760d09f0c…`) matched the base, bundle, next learning rate, 489 optimizer entries and sampler replay after 168,600 draws. The [training command](src/waltzer/docs/tool-calling.md) resumes it. Milestones and per-row scores are under `trained-models/waltzer/evaluations/w11-8k-01-tools/` locally.
 
 ### Why can a shuffled menu still change the call?
 
-I replayed all 48,000 draws at 8k and matched the saved sampler state. The shuffle worked. In 42,001 five-tool examples the first requested tool occupied slots 1–5 respectively 8,358, 8,403, 8,387, 8,355 and 8,498 times. The **size** of the menu differed: 87.5% of training draws had five tools versus 6.4% of held-out rows. Many training schemas deliberately offer every tool so the set doesn't reveal the required branch.
+I replayed all 48,000 draws at 8k and matched the saved sampler state. The shuffle worked. In 42,001 five-tool examples the first requested tool occupied slots 1–5 respectively 8,358, 8,403, 8,387, 8,355 and 8,498 times. The **size** of the menu differed: 87.5% of training draws had five tools versus 6.4% of held-out rows. Many training schemas explicitly offer every tool.
+
+At 16k, 24,038 distinct sets of tool names had appeared in multiple orders. But among 95,216 multi-tool draws, **only 20 pairs** kept the request, definitions, parameter order and first target call identical while changing menu order. Randomizing position removes a reliable shortcut. It rarely shows the model exactly what should stay the same when only position changes. Try replacing some ordinary draws with such pairs at the same budget.
 
 Take 20 multi-tool cases per schema, excluding the dashboard rows. Sample distinct (task, ordered arguments) pairs and one presentation of each with seed 42. Greedily generate up to 160 tokens, compare ordinary bytes and control IDs separately, then reverse just the tool list. Never execute a prediction.
 
-- At 8k, v1.1 got 112/240 names in the original order, 113 reversed, but only 82 in both. It got 22, 26 and **14** complete calls respectively. All 22 original-order byte matches agreed with the token test. On one word-count request it chose `document_word_count` but sent only the first word of the marked text.
-- The saved v1 endpoint got 114, 115 and 111 names, and 49, 49 and **45** complete calls. It had considerably more practice.
+| Model · updates | Correct name: original / reversed / both | Whole call: original / reversed / both | Changed name / both names offered |
+|---|---:|---:|---:|
+| v1.1 · 8,000 | 112 / 113 / 82 | 22 / 26 / 14 | 81 / 234 |
+| v1.1 · 16,000 | 124 / 122 / 96 | 31 / 36 / 24 | 64 / 238 |
+| v1.1 · 24,000 | 122 / 122 / 101 | 43 / 39 / 35 | 57 / 238 |
+| v1 · 116,630 | 114 / 115 / 111 | 49 / 49 / 45 | 9 / 221 |
+
+At 24k the two orders look identical on name accuracy, yet 21 prompts worked only forwards and another 21 only backwards. Count the same request right **both ways**. And inspect the payload: for `<text>publish  update</text>` at 16k, Waltzer picked `count_words` but sent only `publish`.
+
+The 16k reference-path and free-generation scores disagreed on one original-order call. Two names were nearly tied. The FP16 winner changed with batch shape. A diagnostic FP32 run with the same causal window gave the same winner for the prefix and full sequence. Use free generation to check small score differences.
 
 **Which part changes its mind?** On all 2,633 two-tool prompts I supplied the start of a call and any common name prefix. I compared just the two tokens at the first fork. At 8k the copy head supplied over 99.9% of their combined probability on average. Reversal flipped 605 choices. Holding the query and vocabulary scores fixed and swapping only the other order's copy keys and token IDs reproduced 985/1,210 directional flips (81%). At 12k, 626 choices still flipped, with 868/1,252 reproduced by the swap. This isolates a lookup effect, not which field caused it. See the [earlier description-order experiment](#21-december-1710-utc--the-first-description-can-pull-the-pointer-towards-the-second-name). Changing the layout alone didn't fix argument assembly.
 
