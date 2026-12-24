@@ -29,7 +29,9 @@ Read [README.md](README.md) for the callback and dashboard mode contract.
   reconciling `TrainingStarted`; clear transient curves on Start.
 - Share one rolling update range across both loss tabs and **Rates**
   (`learning rate`, `tokens/s`). Filter and condense only for rendering;
-  keep full histories, visible extrema and distinct labels for tiny rates.
+  keep full histories and distinct labels for tiny rates. Average losses
+  only after range selection. **M** restores raw loss curves with visible
+  extrema. Never smooth rates or the token timeline.
 - `TrainingApp(None, ...)` is a read-only monitor. Use an existing SQLite
   file, follow commits on the same connection, and release the read snapshot
   before rendering. Reflect rollbacks as well as new reports. Never attach

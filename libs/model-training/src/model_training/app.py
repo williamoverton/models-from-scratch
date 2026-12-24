@@ -126,6 +126,7 @@ class TrainingApp(App):
         ("e", "edit_prompt", "Edit prompt"),
         ("d", "edit_step_delay", "Step delay"),
         ("r", "update_range", "Update range"),
+        ("m", "toggle_loss_average", "Average loss"),
         ("q", "quit", "Quit"),
     ]
 
@@ -165,6 +166,7 @@ class TrainingApp(App):
         self.metrics_history: MetricsHistory | None = None
         self._dataset_loss_charts: dict[str, PlotextPlot] = {}
         self._range_index = 0
+        self._average_loss = True
         self._history_version: int | None = None
         self._log_path = log_path
         self._log_stamp: tuple[int, int, int] | None = None
@@ -572,7 +574,13 @@ class TrainingApp(App):
             else:
                 label = f" {label} "
             options.append(f"[@click=app.update_range({index})]{label}[/]")
-        return "Update range: " + "".join(options)
+        mode = "moving average" if self._average_loss else "raw"
+        return "Update range: " + "".join(options) + f"  [@click=app.toggle_loss_average]Loss: {mode}[/]"
+
+    def action_toggle_loss_average(self) -> None:
+        """Switch both loss tabs between the trend and the original reports."""
+        self._average_loss = not self._average_loss
+        self.action_update_range(self._range_index)
 
     def action_update_range(self, index: int | None = None) -> None:
         """Cycle with R or select a range directly without reloading the database."""
@@ -589,10 +597,10 @@ class TrainingApp(App):
             first = max(0, latest - window + 1)
         for metric, chart_id, _ in _UPDATE_CHARTS:
             if changed is None or metric in changed:
-                self._draw_chart(self.query_one(f"#{chart_id}", PlotextPlot), self.curves[metric], first)
-        for metric, history in self.curves.items():
+                self._draw_chart(self.query_one(f"#{chart_id}", PlotextPlot), metric, first)
+        for metric in self.curves:
             if (changed is None or metric in changed) and fnmatchcase(metric, _DATASET_LOSS_PATTERN):
-                self._draw_chart(self._dataset_loss_chart(metric), history, first)
+                self._draw_chart(self._dataset_loss_chart(metric), metric, first)
 
     def _dataset_loss_chart(self, metric: str) -> PlotextPlot:
         """Mount one chart on the first report for a dataset."""
@@ -607,9 +615,9 @@ class TrainingApp(App):
             self._dataset_loss_charts[metric] = chart
         return chart
 
-    @staticmethod
-    def _draw_chart(chart: PlotextPlot, history: dict[int, float], first: int | None) -> None:
-        """Scale both axes using only reported points in the window."""
+    def _draw_chart(self, chart: PlotextPlot, metric: str, first: int | None) -> None:
+        """Filter before smoothing so older reports cannot affect a zoomed view."""
+        history = self.curves[metric]
         if first is None:
             steps = list(history)
         else:
@@ -620,7 +628,11 @@ class TrainingApp(App):
                     break
                 steps.append(step)
             steps.reverse()
-        draw_series(chart, steps, [history[step] for step in steps], learning_rate=chart.id == "learning-rate")
+        draw_series(
+            chart, steps, [history[step] for step in steps],
+            learning_rate=metric == "learning rate",
+            average=self._average_loss and (metric == "loss" or metric.endswith(" loss")),
+        )
 
     def write_log(self, message: str) -> None:
         """Append a message to both the file and the scrollable dashboard log."""

@@ -99,9 +99,15 @@ completed updates for each finite `validation <dataset> loss` metric, where
 `<dataset>` is nonempty. It shows an empty state if none have been reported.
 The **Rates** tab appears when the worker reports `learning rate` or `tokens/s`.
 It plots the learning-rate schedule and training throughput against completed
-updates. Each curve gains points only when its metric is reported. Long series
-keep local highs and lows when condensed for display. Other metrics remain in
-the training log. Do not mutate published dictionaries or Pillow images.
+updates. Each curve gains points only when its metric is reported. Other metrics
+remain in the training log. Do not mutate published dictionaries or Pillow images.
+
+Both loss tabs show a centered moving average by default. Press **M** or
+click **Loss: moving average** to inspect raw reports. Each curve averages
+about 5% of its visible reports, with a minimum window of five. The window
+shortens at the edges. Curves with fewer than five reports stay raw.
+Long raw curves and rate charts preserve local highs and lows when condensed.
+The status line, logs and saved metrics always use the original values.
 
 Click **All history**, **Last 100K**, **Last 25K**, or **Last 5K** above
 the tabs, or press **R** to cycle. Both loss tabs and **Rates** follow the
