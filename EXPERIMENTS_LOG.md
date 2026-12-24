@@ -30,6 +30,7 @@ The last three rows use separately trained assistant copies, not the base weight
 The notebook is chronological. To follow one question across several days:
 
 - **How is the main 8K run doing?** [Checkpoint recovery and early reasoning](#23-december--the-main-8k-run), [RTX 2080 generation speed](#23-december--sampling-at-8k-on-the-rtx-2080) and [what changed over five billion tokens](#24-december--what-changed-over-five-billion-tokens).
+- **Did the 5B base learn tool calls?** [Fine-tuning and the v1 comparison](#24-december--tool-calling-after-5325b-tokens) and [why menu order matters](#why-can-a-shuffled-menu-still-change-the-call).
 
 - **What changed in the loop?** [Pass conditioning](#19-december-0329-utc--keep-the-existing-gates-drop-extra-conditioning), [working memory](#20-december-1226-utc--working-memory-at-1008m-targets), [two versus three passes](#20-december-1955-utc--neither-removing-convolution-nor-adding-a-third-reader-pass-pays-off), [attention residuals](#20-december-1504-utc--default-to-attention-residuals-in-new-experiments) and [MTP](#20-december-2122-utc--verified-mtp-speed-at-1008m).
 - **Where should the parameters go?** [Narrow centres](#19-december-0433-utc--more-small-layers-helped-context-not-yet-coherent-output), [wider edges](#20-december-0942-utc--wider-edges-at-1008m), [parallel branches](#19-december-2203-utc--close-the-parallel-comparison) and [convolution versus local attention](#21-december-1049-utc--the-original-and-all-three-local-attention-counts-at-76k).
@@ -2962,6 +2963,41 @@ The R2 download verified both checkpoint hashes, all 489 AdamW moment
 pairs and the combined and eight per-source histories. The best weights
 are from the last scheduled validation, 4,066 updates before the final
 optimizer save. Keep the same run ID and recipe for any continuation.
+
+## 24 December · Tool calling after 5.325B tokens
+
+**Question:** v1's lowest recorded validation loss came at 8,000 updates. Does that mean we should stop v1.1 there too?
+
+I exported the FP32 weights from `w11-8k-01` update 650,000 (5,324,800,000 tokens, checkpoint `ca51b9bb0aad…`). [Tool preparation](src/waltzer/docs/tool-calling.md) re-encoded the original v3 conversations in order. Both JSONL hashes matched: 8,516,598 training rows and 10,600 validation rows from 12 separate schemas. The 32K tokenizer reduced the mean training row from 367 to 277 tokens. The longest row was 677 including its final target. This is an 8K model, **not an 8K tool-use test**.
+
+On the RTX 2080 I kept the tool-only recipe: six draws per update, seed 42, scaled FP16 and a fresh fused AdamW warming to `3e-5` over 200 updates. Short backward passes share one denominator across all supervised tokens. An overflow retries the same rows. Only assistant targets need vocabulary scores, but the copy head still sees the whole prefix. The base and v1 run stayed separate.
+
+The dashboard checks five examples per schema. For a second view, exclude those 60, then take 50 evenly spaced presentations per schema in file order. All 600 have one call. Supply `<ASSISTANT>` and suppress it as a prediction. Give credit for a complete call only if every greedy token matches through `<EXECUTE>`. Checking along the reference path works because the first wrong token already rules out an exact match. Alternate tokenizations can fail this test. **Arguments** supplies the correct name first and requires separators, values in order and the stop marker.
+
+| Updates | Started a call /600 | Name /600 | Arguments given name /600 | Whole call /600 |
+|---:|---:|---:|---:|---:|
+| 1,000 | 566 | 208 | 61 | 18 |
+| 2,000 | 579 | 226 | 96 | 36 |
+| 4,000 | 588 | 252 | 131 | 56 |
+| 6,000 | 596 | 262 | 153 | 66 |
+| 8,000 | 594 | 268 | 172 | 74 |
+| 10,000 | 599 | 280 | 178 | 89 |
+| 12,000 | 598 | 300 | 203 | 110 |
+
+**Loss and usable calls came apart.** The dashboard's mean validation loss over updates 9,100–10,000 was 0.516. It rose to 0.526 over 11,100–12,000. Yet on the 600 prompts the 12k checkpoint fixed 33 calls and lost 12 compared with 10k. The 600 are development data, not an independent test set. Presentations can share tasks and values.
+
+At update 8k v1.1 got 27/60 greedy names versus v1's 26/60. v1 did not log whole calls then. I rescored the surviving v1 checkpoint at **116,630** updates: 2,854/10,600 exact calls (26.9%) versus 1,181/10,600 (11.1%) for v1.1 at **8,000**. That's an endpoint to beat, not an equal-training comparison. Per-token losses aren't directly comparable across vocabularies.
+
+### Why can a shuffled menu still change the call?
+
+I replayed all 48,000 draws at 8k and matched the saved sampler state. The shuffle worked. In 42,001 five-tool examples the first requested tool occupied slots 1–5 respectively 8,358, 8,403, 8,387, 8,355 and 8,498 times. The **size** of the menu differed: 87.5% of training draws had five tools versus 6.4% of held-out rows. Many training schemas deliberately offer every tool so the set doesn't reveal the required branch.
+
+Take 20 multi-tool cases per schema, excluding the dashboard rows. Sample distinct (task, ordered arguments) pairs and one presentation of each with seed 42. Greedily generate up to 160 tokens, compare ordinary bytes and control IDs separately, then reverse just the tool list. Never execute a prediction.
+
+- At 8k, v1.1 got 112/240 names in the original order, 113 reversed, but only 82 in both. It got 22, 26 and **14** complete calls respectively. All 22 original-order byte matches agreed with the token test. On one word-count request it chose `document_word_count` but sent only the first word of the marked text.
+- The saved v1 endpoint got 114, 115 and 111 names, and 49, 49 and **45** complete calls. It had considerably more practice.
+
+**Which part changes its mind?** On all 2,633 two-tool prompts I supplied the start of a call and any common name prefix. I compared just the two tokens at the first fork. At 8k the copy head supplied over 99.9% of their combined probability on average. Reversal flipped 605 choices. Holding the query and vocabulary scores fixed and swapping only the other order's copy keys and token IDs reproduced 985/1,210 directional flips (81%). At 12k, 626 choices still flipped, with 868/1,252 reproduced by the swap. This isolates a lookup effect, not which field caused it. See the [earlier description-order experiment](#21-december-1710-utc--the-first-description-can-pull-the-pointer-towards-the-second-name). Changing the layout alone didn't fix argument assembly.
 
 ## Research notes and hypotheses
 
