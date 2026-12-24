@@ -29,7 +29,7 @@ The last three rows use separately trained assistant copies, not the base weight
 
 The notebook is chronological. To follow one question across several days:
 
-- **How is the main 8K run doing?** [Checkpoint recovery and early reasoning](#23-december--the-main-8k-run) and [RTX 2080 generation speed](#23-december--sampling-at-8k-on-the-rtx-2080).
+- **How is the main 8K run doing?** [Checkpoint recovery and early reasoning](#23-december--the-main-8k-run), [RTX 2080 generation speed](#23-december--sampling-at-8k-on-the-rtx-2080) and [what changed over five billion tokens](#24-december--what-changed-over-five-billion-tokens).
 
 - **What changed in the loop?** [Pass conditioning](#19-december-0329-utc--keep-the-existing-gates-drop-extra-conditioning), [working memory](#20-december-1226-utc--working-memory-at-1008m-targets), [two versus three passes](#20-december-1955-utc--neither-removing-convolution-nor-adding-a-third-reader-pass-pays-off), [attention residuals](#20-december-1504-utc--default-to-attention-residuals-in-new-experiments) and [MTP](#20-december-2122-utc--verified-mtp-speed-at-1008m).
 - **Where should the parameters go?** [Narrow centres](#19-december-0433-utc--more-small-layers-helped-context-not-yet-coherent-output), [wider edges](#20-december-0942-utc--wider-edges-at-1008m), [parallel branches](#19-december-2203-utc--close-the-parallel-comparison) and [convolution versus local attention](#21-december-1049-utc--the-original-and-all-three-local-attention-counts-at-76k).
@@ -2907,6 +2907,61 @@ one more token cost almost the same. The first cold FP16 prompt took
 path for mixed input and weight types. This comparison changes both
 weight precision and projection layout, so it doesn't isolate either
 speedup. It says nothing about WebGPU or INT8.
+
+## 24 December · What changed over five billion tokens
+
+**Waltzer got better at predicting text and recognising categories. It
+still struggles to choose between two facts in the prompt.** We ran the
+same development prompts on frozen `w11-8k-01` weights on the RTX 2080.
+No assistant training or changes to the model, sampler or data mix between
+these measurements. Each column is the best validation checkpoint available
+at that check, not necessarily the latest update.
+
+| Base model probe | 1.024B | 1.966B | 3.072B | 4.096B | 5.325B |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Update | 125,000 | 240,000 | 375,000 | 500,000 | 650,000 |
+| Validation loss | 2.7927 | 2.7192 | 2.6844 | 2.6678 | 2.6579 |
+| Passage continuation loss | 2.614 | 2.533 | 2.507 | 2.486 | 2.478 |
+| Word most likely under the right heading / 48 | 44 | 45 | 46 | 47 | 48 |
+| Copied all four remaining list items / 384 | 134 | 161 | 199 | 170 | 187 |
+| Repeated four-token sequences in 24 samples | 3.85% | 0.96% | 3.77% | 2.37% | 1.63% |
+| Give or take, correct first number / 104 | 0 | 0 | 0 | 0 | 0 |
+| Both everyday outcomes preferred, Q&A / 16 | 1 | 0 | 0 | 1 | 1 |
+
+**Why the list still drifts.** At 650k, all four literal continuations of
+`Mammals:\n- Cow\n- Monkey\n- ` started with digits. When the final space
+is a separate token the next token has a 54.6% chance of starting with a
+digit before sampling. Only 0.45% of the probability comes from the copy
+head. Letting the space join the next token without changing the visible
+prompt gave “Terrier”, “Buffalo”, “Zebra” and “Red Cow”. The best run
+continued “Zebra, Giraffe, Cow”, then left the list. The boundary matters,
+but it doesn't keep the model on topic. One reptiles prompt accounted for
+77 of the 84 repeated four-token sequences at 3.072B.
+
+**Which fact gets copied?** When two lists started identically, the last
+model completed the earlier list only 4/64 times versus 44/64 for the
+later one. On the two-person count questions it gave the first person's
+count in all 104 cases. Giving Sally two apples or taking two away both
+produced “5 apples now”. The copy head assigned 71% of the probability
+to prompt positions on average at the first digit of these word problems.
+The vocabulary output alone also got 0/104 first digits right. This tests
+two outputs from the same frozen model, not a model trained without copying.
+
+**A good example need not stick.** At 4.096B, plain prose about a watered
+seed ended in “grow” and a dry seed in “not be able to grow”. At 5.325B,
+the watered version repeated “The seed will be a seed.” Before buying more
+pretraining, compare how readily the 3.072B and 5.325B weights learn the
+same short assistant lessons. Lower loss alone didn't settle that choice.
+
+**Resume from 654,066, evaluate 650,000.** The budgeted lease stopped at
+5,358,108,672 training targets, about 100 per unique parameter. Across
+all four attempts Vast billed $9.60 of the $10 allowance. No rental remains.
+The last ten validation readings had a median of 2.6589 versus 2.6628
+for the previous ten. We stopped for cost, not a demonstrated plateau.
+The R2 download verified both checkpoint hashes, all 489 AdamW moment
+pairs and the combined and eight per-source histories. The best weights
+are from the last scheduled validation, 4,066 updates before the final
+optimizer save. Keep the same run ID and recipe for any continuation.
 
 ## Research notes and hypotheses
 
