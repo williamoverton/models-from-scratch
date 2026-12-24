@@ -1,15 +1,19 @@
 """Prepare a complete offline tool-calling data bundle in a new directory."""
 
-from collections.abc import Iterator
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass, field
+from functools import lru_cache, partial
 from hashlib import file_digest
+from itertools import batched
 import json
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 
 from model_tokenizer import Tokenizer
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from shared.corpus import qa_input_files
@@ -25,7 +29,8 @@ ENCODED_SCHEMA = pa.schema([
     pa.field("loss_mask", pa.list_(pa.field("element", pa.bool_(), nullable=False)), nullable=False),
     pa.field("schema_id", pa.string(), nullable=False),
 ])
-_ROW_GROUP_SIZE = 2048
+# Training draws individual rows at random; each cache miss decodes a whole group.
+_ROW_GROUP_SIZE = 512
 
 
 def _sha256(path: Path) -> str:
@@ -33,10 +38,45 @@ def _sha256(path: Path) -> str:
         return file_digest(stream, "sha256").hexdigest()
 
 
-def _records(path: Path) -> Iterator[dict]:
-    with path.open(encoding="utf-8") as source:
-        for line in source:
-            yield json.loads(line)
+def _copy_interactions(source: Path, directory: Path) -> dict:
+    """Reuse only the inspectable tool conversations, never old token IDs or masks."""
+    manifest = json.loads((source / "manifest.json").read_bytes())
+    if (manifest.get("format") != MANIFEST_FORMAT or manifest.get("version") != MANIFEST_VERSION
+            or manifest.get("source") is not None or type(manifest.get("seed")) is not int):
+        raise ValueError(f"Expected a v{MANIFEST_VERSION} tool bundle at {source}.")
+    directory.mkdir()
+    for split in SPLITS:
+        filename = f"{split}.jsonl"
+        copyfile(source / "structured" / filename, directory / filename)
+    return manifest
+
+
+def _encode_record(tokenizer: Tokenizer, record: dict) -> dict:
+    """Frame one interaction and retain its schema for held-out scoring."""
+    formatted = format_record(tokenizer, record)
+    schema_id = record["execution"]["schema_id"]
+    if not isinstance(schema_id, str) or not schema_id:
+        raise ValueError("expected a nonempty schema ID")
+    formatted["schema_id"] = schema_id
+    return formatted
+
+
+@lru_cache(maxsize=1)
+def _worker_tokenizer(path: Path) -> Tokenizer:
+    """Load the staged vocabulary once per encoding process."""
+    return Tokenizer.load(path)
+
+
+def _encode_group(path: Path, lines: tuple[tuple[int, bytes], ...]) -> pa.Table:
+    """Return one compact Arrow group rather than transferring Python token lists."""
+    tokenizer = _worker_tokenizer(path.parent.parent / "tokenizer.json")
+    rows = []
+    for number, line in lines:
+        try:
+            rows.append(_encode_record(tokenizer, json.loads(line)))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"structured/{path.name}:{number}: {exc}") from exc
+    return pa.Table.from_pylist(rows, schema=ENCODED_SCHEMA)
 
 
 def _write_json(path: Path, data: dict) -> None:
@@ -54,34 +94,34 @@ class _EncodedSplit:
     max_tokens: int = 0
     rows: list[dict] = field(default_factory=list)
 
+    def write_group(self, table: pa.Table) -> None:
+        """Count only rows written to the encoded split."""
+        lengths = pc.list_value_length(table.column("tokens"))
+        bounds = pc.min_max(lengths).as_py()
+        self.records += table.num_rows
+        self.total_tokens += pc.sum(lengths).as_py()
+        self.min_tokens = bounds["min"] if self.min_tokens is None else min(self.min_tokens, bounds["min"])
+        self.max_tokens = max(self.max_tokens, bounds["max"])
+        self.destination.write_table(table)
+
     def append(self, formatted: dict) -> None:
-        length = len(formatted["tokens"])
-        self.records += 1
-        self.total_tokens += length
-        self.min_tokens = length if self.min_tokens is None else min(self.min_tokens, length)
-        self.max_tokens = max(self.max_tokens, length)
+        """Buffer individual interactions up to one row group."""
         self.rows.append(formatted)
         if len(self.rows) == _ROW_GROUP_SIZE:
             self.flush()
 
     def flush(self) -> None:
+        """Write the last partial group, if any."""
         if self.rows:
-            self.destination.write_table(pa.Table.from_pylist(self.rows, schema=ENCODED_SCHEMA))
+            self.write_group(pa.Table.from_pylist(self.rows, schema=ENCODED_SCHEMA))
             self.rows.clear()
 
 
 def _encode_splits(
     directory: Path, tokenizer: Tokenizer, *, qa_files: list[Path] | None, seed: int, context_length: int,
+    workers: int,
 ) -> dict:
     """Write typed Parquet in bounded batches; retain only fitting raw QA pairs."""
-    def encode_record(record: dict) -> dict:
-        formatted = format_record(tokenizer, record)
-        schema_id = record["execution"]["schema_id"]
-        if not isinstance(schema_id, str) or not schema_id:
-            raise ValueError("expected a nonempty schema ID")
-        formatted["schema_id"] = schema_id
-        return formatted
-
     structured = directory / "structured"
     structured_paths = {split: structured / f"{split}.jsonl" for split in SPLITS}
     encoded_paths = {split: directory / f"{split}.parquet" for split in SPLITS}
@@ -92,13 +132,14 @@ def _encode_splits(
             for split, path in encoded_paths.items()
         }
         if qa_files is None:
+            pool = stack.enter_context(ProcessPoolExecutor(max_workers=workers))
             for split, path in structured_paths.items():
-                for line_number, record in enumerate(_records(path), 1):
-                    try:
-                        formatted = encode_record(record)
-                    except (KeyError, TypeError, ValueError) as exc:
-                        raise ValueError(f"structured/{path.name}:{line_number}: {exc}") from exc
-                    writers[split].append(formatted)
+                with path.open("rb") as source:
+                    groups = batched(enumerate(source, 1), _ROW_GROUP_SIZE)
+                    # Bound in-flight input and preserve the original row order.
+                    for window in batched(groups, 2 * workers):
+                        for table in pool.map(partial(_encode_group, path), window):
+                            writers[split].write_group(table)
                 if not writers[split].records:
                     raise ValueError(f"No records were generated for {split}.")
         else:
@@ -109,7 +150,7 @@ def _encode_splits(
             }
 
             def emit(split: str, record: dict) -> bool:
-                formatted = encode_record(record)
+                formatted = _encode_record(tokenizer, record)
                 if len(formatted["tokens"]) > context_length:
                     return False
                 outputs[split].write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
@@ -136,8 +177,8 @@ def _encode_splits(
 
 def prepare_data(
     output_dir: str | Path, *, base_dir: Path = DEFAULT_BASE_DIR,
-    context_length: int | None = None, seed: int = DEFAULT_SEED,
-    qa: Path | None = None,
+    context_length: int | None = None, seed: int | None = None,
+    qa: Path | None = None, from_bundle: Path | None = None, workers: int = 1,
 ) -> dict:
     """Publish either simulated tool interactions or a standalone direct-answer supplement."""
     base = ToolBase.load(base_dir)
@@ -149,6 +190,10 @@ def prepare_data(
         raise ValueError("context_length must be a positive integer.")
     if context_length > max_row_length:
         raise ValueError(f"--context-length must not exceed {max_row_length} tokens for {base_dir}.")
+    if from_bundle is not None and (qa is not None or seed is not None):
+        raise ValueError("Re-encoding uses the source tool bundle's conversations and seed.")
+    if seed is None:
+        seed = DEFAULT_SEED
     if type(seed) is not int:
         raise ValueError("seed must be an integer.")
     output_dir = Path(output_dir)
@@ -167,9 +212,19 @@ def prepare_data(
                 or tokenizer.control_token_ids.get("<END_OF_DOCUMENT>") != base.eod_token_id
                 or set(tokenizer.control_token_ids) != set(CONTROL_TOKENS)):
             raise ValueError(f"Tokenizer in {base_dir} does not match the Waltzer tool protocol.")
-        if qa_files is None:
+        original = None
+        if from_bundle is not None:
+            original = _copy_interactions(from_bundle, staging / "structured")
+            seed = original["seed"]
+        elif qa_files is None:
             write_structured_splits(staging / "structured", seed=seed)
-        splits = _encode_splits(staging, tokenizer, qa_files=qa_files, seed=seed, context_length=context_length)
+        splits = _encode_splits(staging, tokenizer, qa_files=qa_files, seed=seed, context_length=context_length,
+                                workers=workers)
+        if original is not None:
+            for split, stats in splits.items():
+                prior = original.get("splits", {}).get(split, {})
+                if any(stats[key] != prior.get(key) for key in ("structured_sha256", "records")):
+                    raise ValueError(f"{split} conversations do not match the source manifest at {from_bundle}.")
         measured_max = max(stats["max_tokens"] for stats in splits.values())
         if measured_max > context_length:
             guidance = (f"Retry with --context-length {measured_max}."

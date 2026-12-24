@@ -4,7 +4,6 @@ from math import sqrt
 
 import torch
 from torch import nn
-from torch.nn import functional as F
 
 
 class CopyHead(nn.Module):
@@ -40,7 +39,7 @@ class CopyHead(nn.Module):
         mixed = base.scatter_add_(-1, ids, mass).clamp_min_(1e-30).log_()
         return mixed + logits.logsumexp(-1, keepdim=True)
 
-    def loss(self, inputs, states, logits, targets, reduction):
+    def loss(self, inputs, states, nll, targets, reduction):
         """Score the mixture without materializing position-by-position copy scores or masks."""
         from .copy_attention import copy_probabilities
 
@@ -52,7 +51,6 @@ class CopyHead(nn.Module):
         copied = gate * matched
 
         # The vocabulary gets the closed part of the gate and any mass assigned to the sink.
-        nll = F.cross_entropy(logits.flatten(0, 1), targets.flatten(), reduction="none").view_as(targets)
         base = ((1 - gate) + gate * sink).clamp_min(1e-30).log() - nll
         valid = targets != -100  # PyTorch cross-entropy ignore_index.
         log_prob = torch.logaddexp(base, copied.clamp_min(1e-30).log()).masked_fill(~valid, 0)

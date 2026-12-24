@@ -31,8 +31,12 @@ def main() -> None:
                          help=f"FP32 Waltzer Base release directory (default: {DEFAULT_BASE_DIR}).")
     prepare.add_argument("--context-length", type=_positive_int,
                          help="Maximum encoded row length (default: Base context + final target).")
-    prepare.add_argument("--seed", type=int, default=DEFAULT_SEED,
-                         help=f"Corpus generation seed (default: {DEFAULT_SEED}).")
+    origin = prepare.add_mutually_exclusive_group()
+    origin.add_argument("--seed", type=int, help=f"Corpus generation seed (default: {DEFAULT_SEED}).")
+    origin.add_argument("--from-bundle", type=Path,
+                        help="Re-encode an existing tool bundle's structured conversations in the same order.")
+    prepare.add_argument("--workers", type=_positive_int, default=min(8, os.cpu_count() or 1),
+                         help="CPU processes for encoding tool conversations (default: up to eight).")
     prepare_qa = commands.add_parser("prepare-qa", help="Build a direct-answer supplement from Stack Exchange.")
     prepare_qa.add_argument("--qa", type=Path, required=True, help="Stack Exchange JSONL, gzip file, or shard directory.")
     prepare_qa.add_argument("--output-dir", type=Path, required=True, help="New directory for the supplement.")
@@ -62,6 +66,8 @@ def main() -> None:
         try:
             manifest = prepare_data(args.output_dir, base_dir=args.base_dir, seed=args.seed,
                                     qa=args.qa if is_qa else None,
+                                    from_bundle=None if is_qa else args.from_bundle,
+                                    workers=1 if is_qa else args.workers,
                                     context_length=None if is_qa else args.context_length)
         except (OSError, ValueError) as error:
             (prepare_qa if is_qa else prepare).error(str(error))

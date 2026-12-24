@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 
 ADAMW_OPTIONS = {"betas": (0.9, 0.999), "eps": 1e-8, "weight_decay": 0.01, "fused": True}
+# Split long, padded updates on the 2080 without changing the six sampled conversations.
+MICROBATCH_TOKENS = 2_304
 
 
 @dataclass(frozen=True)

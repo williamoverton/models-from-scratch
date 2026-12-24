@@ -10,11 +10,11 @@ from shared.config import ModelConfig
 from shared.precision import use_bf16
 
 from .batching import TokenBatcher
-from .settings import ADAMW_OPTIONS, ToolSettings
+from .settings import ADAMW_OPTIONS, MICROBATCH_TOKENS, ToolSettings
 
 CHECKPOINT_NAME = "checkpoint.pt"
 _FORMAT = "llm-from-scratch/tool-calling-checkpoint"
-_VERSION = 3
+_VERSION = 4
 
 
 def _resume_settings(config: ModelConfig, settings: ToolSettings) -> dict:
@@ -25,6 +25,7 @@ def _resume_settings(config: ModelConfig, settings: ToolSettings) -> dict:
         "precision": "cuda-bf16" if use_bf16() else "cuda-fp16",
         "schedule": "linear-warmup-then-constant",
         "batch_size": settings.batch_size,
+        "microbatch_tokens": MICROBATCH_TOKENS,
         "seed": settings.seed,
         "learning_rate": settings.learning_rate,
         "warmup_steps": settings.warmup_steps,
@@ -54,7 +55,7 @@ def _check_finite(state: dict) -> None:
 
 
 def read_checkpoint(path: Path, config: ModelConfig, settings: ToolSettings,
-                    manifest_digest: str) -> dict | None:
+                    identity: dict) -> dict | None:
     """Treat a missing file as fresh, never a present but unusable one."""
     try:
         try:
@@ -67,8 +68,8 @@ def read_checkpoint(path: Path, config: ModelConfig, settings: ToolSettings,
         if (not isinstance(state, dict) or state.get("format") != _FORMAT
                 or type(state.get("version")) is not int or state["version"] != _VERSION):
             raise ValueError("Unsupported checkpoint format; expected a CUDA/fused AdamW checkpoint.")
-        if state["manifest_sha256"] != manifest_digest:
-            raise ValueError("Prepared bundle differs from the one used by this checkpoint.")
+        if state["inputs"] != identity:
+            raise ValueError("Base weights, prepared bundles or source mix differ from this checkpoint.")
         expected = _resume_settings(config, settings)
         saved = state["settings"]
         if saved != expected:
@@ -105,14 +106,14 @@ def restore_checkpoint(path: Path, state: dict, model: torch.nn.Module, optimize
 
 def save_checkpoint(path: Path, model: torch.nn.Module, optimizer: torch.optim.AdamW,
                     scaler: torch.amp.GradScaler, batcher: TokenBatcher, config: ModelConfig,
-                    settings: ToolSettings, step: int, manifest_digest: str, device: torch.device) -> None:
+                    settings: ToolSettings, step: int, identity: dict, device: torch.device) -> None:
     """Publish the latest completed state only after validation and a full write."""
     state = {
         "format": _FORMAT,
         "version": _VERSION,
         "step": step,
         "settings": _resume_settings(config, settings),
-        "manifest_sha256": manifest_digest,
+        "inputs": identity,
         "model": model.state_dict(),
         "optimizer": optimizer.state_dict(),
         "scaler": scaler.state_dict(),

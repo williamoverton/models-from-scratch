@@ -42,7 +42,7 @@ During training and validation, `model.loss(inputs, targets)` only needs the pro
 
 For a 32,768-token sequence, a single full FP32 score matrix would take 4 GiB. The tiled calculation saves state proportional to sequence length instead. It still compares every causal pair. Longer contexts also cost more in global attention, hidden states and vocabulary logits. A 32K pack does not mean a 32K training batch fits on every GPU.
 
-For selected predictions, `model.scores(inputs, model.hidden(inputs), selection)` retains the prefix and computes the full copy distribution. Use the cached decoder for generation.
+For selected predictions, `model.scores(inputs, model.hidden(inputs), selection)` retains the prefix and computes the full vocabulary distribution. Given pairs of row and position indices, it evaluates only those queries and masks keys beyond each position. Tool training also skips the vocabulary projection for ignored targets, without removing those inputs from the copy head. Use the cached decoder for generation.
 
 ## Cached generation
 

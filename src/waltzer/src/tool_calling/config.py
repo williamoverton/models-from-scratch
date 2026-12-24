@@ -12,8 +12,8 @@ class ToolConfig:
     """Launch settings for fine-tuning from the workspace root."""
 
     data_dir: Path = Path("datasets/tool-calling-bundle-v3-32k")
-    qa_dir: Path | None = Path("/mnt/StorageBox/datasets/waltzer-stack-exchange-full-32k")
-    run_dir: Path = Path("trained-models/waltzer-v1.1-54m-with-full-qa")
+    qa_dir: Path | None = None
+    run_dir: Path = Path("trained-models/waltzer/runs/w11-8k-01-tools")
     base_dir: Path = DEFAULT_BASE_DIR
     headless: bool = False
     step_delay_seconds: float = 0.0

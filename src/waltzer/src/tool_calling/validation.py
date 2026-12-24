@@ -1,4 +1,4 @@
-"""Measure held-out assistant loss and free-running greedy tool-name accuracy."""
+"""Measure held-out assistant loss, greedy tool names and exact first calls."""
 
 from collections import defaultdict
 from collections.abc import Callable, Sequence
@@ -78,8 +78,15 @@ def _reference(record: Record, tool: int, call: int, terminators: set[int], toke
         if end > start + 1 and end < len(tokens) and mask[end] and tokens[end] in terminators:
             expected = b"".join(tokenizer.vocabulary[token] for token in tokens[start + 1:end])
             prefix = tokens[:start]
-            return prefix, expected, prefix.count(tool) > 1
+            execute = tokens.index(tokenizer.control_token_ids["<EXECUTE>"], end)
+            return prefix, expected, prefix.count(tool) > 1, record.tokens[:execute + 1]
     return None
+
+
+def _score_chunks(inputs, rows, columns):
+    """Bound vocabulary logits and selected copy keys even at 8K context."""
+    chunk = min(512, 1_048_576 // inputs.size(1))
+    return zip(rows.split(chunk), columns.split(chunk))
 
 
 class Validation:
@@ -111,10 +118,10 @@ class Validation:
 
     def _tool_name_accuracy(self, model, device, stop_event, step_delay):
         correct = multi_correct = 0
-        multi_evaluated = sum(multiple for _, _, multiple in self.references)
+        multi_evaluated = sum(multiple for _, _, multiple, _ in self.references)
         for offset in range(0, len(self.references), self.batch_size):
             active = [(prefix.copy(), expected, b"", False, multiple)
-                      for prefix, expected, multiple in self.references[offset:offset + self.batch_size]]
+                      for prefix, expected, multiple, _ in self.references[offset:offset + self.batch_size]]
             while active:
                 if stop_event.is_set():
                     return None
@@ -150,6 +157,41 @@ class Validation:
                 pace(stop_event, step_delay, scale=VALIDATION_DELAY_SCALE)
         return (correct, len(self.references)), (multi_correct, multi_evaluated)
 
+    def _exact_call_accuracy(self, model, device, stop_event, step_delay):
+        """A greedy rollout matches iff every next token matches along the reference path."""
+        correct = multi_correct = multi_evaluated = 0
+        for offset in range(0, len(self.references), self.batch_size):
+            if stop_event.is_set():
+                return None
+            batch = self.references[offset:offset + self.batch_size]
+            paths = pad_sequence([path for _, _, _, path in batch], batch_first=True).to(device)
+            inputs = paths[:, :-1]
+            # Predict from the supplied assistant marker through the token before execute.
+            positions = [torch.arange(len(prefix) - 1, len(path) - 1) for prefix, _, _, path in batch]
+            rows = torch.cat([torch.full_like(pos, row) for row, pos in enumerate(positions)]).to(device)
+            columns = torch.cat(positions).to(device)
+            errors = torch.zeros(len(batch), dtype=torch.long, device=device)
+            with autocast():
+                hidden = model.hidden(inputs)
+                for r, c in _score_chunks(inputs, rows, columns):
+                    if stop_event.is_set():
+                        return None
+                    logits = model.scores(inputs, hidden, (r, c))
+                    if not torch.isfinite(logits).all().item():
+                        raise FloatingPointError("Non-finite logits during exact tool-call validation.")
+                    logits[:, self.assistant_id] = -torch.inf
+                    wrong = logits.argmax(-1) != paths[r, c + 1]
+                    errors.index_add_(0, r, wrong.long())
+                    del logits
+            del hidden
+            for (_, _, multiple, _), count in zip(batch, errors.tolist()):
+                multi_evaluated += multiple
+                if count == 0:
+                    correct += 1
+                    multi_correct += multiple
+            pace(stop_event, step_delay, scale=VALIDATION_DELAY_SCALE)
+        return (correct, len(self.references)), (multi_correct, multi_evaluated)
+
     def _direct_answer_metrics(self, model, device, stop_event, step_delay):
         """Report answer loss and first-token false calls, separately by tool availability."""
         groups = defaultdict(lambda: [0.0, 0, 0, 0])
@@ -160,17 +202,25 @@ class Validation:
             inputs, targets = pack_batch(records, device)
             supervised = targets != IGNORE_TARGET
             counts = supervised.sum(1)
+            rows, columns = supervised.nonzero(as_tuple=True)
+            losses = torch.zeros(targets.shape, device=device)
+            first_columns = columns[counts.cumsum(0) - counts]
+            false_calls = torch.zeros_like(supervised)
             with autocast():
-                logits = model.scores(inputs, model.hidden(inputs), supervised)
-                nll = token_losses(logits.unsqueeze(0), targets[supervised].unsqueeze(0), "none")
-                losses = nll.new_zeros(targets.shape).masked_scatter_(supervised, nll).sum(1)
+                hidden = model.hidden(inputs)
+                for r, c in _score_chunks(inputs, rows, columns):
+                    if stop_event.is_set():
+                        return None
+                    logits = model.scores(inputs, hidden, (r, c))
+                    losses[r, c] = token_losses(logits.unsqueeze(0), targets[r, c].unsqueeze(0), "none")
+                    logits[:, self.assistant_id] = -torch.inf
+                    false_calls[r, c] = logits.argmax(1) == self.call_id
+                    del logits
+            del hidden
+            losses = losses.sum(1)
             if not torch.isfinite(losses).all().item():
                 raise FloatingPointError("Non-finite Stack Exchange validation loss.")
-            # Boolean selection packs each row's supervised targets in sequence order.
-            first = logits[counts.cumsum(0) - counts]
-            del logits
-            first[:, self.assistant_id] = -torch.inf
-            false_calls = first.argmax(1) == self.call_id
+            false_calls = false_calls[torch.arange(len(records), device=device), first_columns]
             for record, total, count, called in zip(
                 records, losses.tolist(), counts.tolist(), false_calls.tolist(),
             ):
@@ -196,7 +246,7 @@ class Validation:
                 records = self.records[offset:offset + self.batch_size]
                 inputs, targets = pack_batch(records, device)
                 with autocast():
-                    losses = model.loss(inputs, targets, reduction="none")
+                    losses = model.loss(inputs, targets, reduction="none", sparse_targets=True)
                 finite_rows = torch.isfinite(losses).all(dim=1)
                 if not finite_rows.all().item():
                     invalid = sorted({record.schema_id for record, finite
@@ -218,6 +268,9 @@ class Validation:
             direct_answers = self._direct_answer_metrics(model, device, stop_event, step_delay)
             if direct_answers is None or stop_event.is_set():
                 return None
-            return stages, schemas, accuracy, direct_answers
+            exact = self._exact_call_accuracy(model, device, stop_event, step_delay)
+            if exact is None or stop_event.is_set():
+                return None
+            return stages, schemas, accuracy, direct_answers, exact
         finally:
             model.train(was_training)

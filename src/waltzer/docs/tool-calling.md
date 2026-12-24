@@ -16,6 +16,15 @@ Use a new output directory. Inspect the conversations in `structured/train.jsonl
 
 The default seed is 42. Each training task defaults to 175 cases with six presentations each. Validation uses separate schemas and defaults to 100 cases with two presentations each. Tasks can override these budgets and invalid combinations can be skipped. Use the manifest for actual row counts.
 
+To compare two Base versions on the **same conversations**, use this instead of generating a new corpus:
+
+```sh
+uv run --locked waltzer prepare-data --from-bundle datasets/tool-calling-bundle-v3 \
+  --output-dir datasets/tool-calling-bundle-v3-32k --workers 12
+```
+
+This copies the v3 structured splits and re-encodes them with the selected Base tokenizer. It preserves the source seed and row order, checks both JSONL hashes and row counts before publishing, and leaves the old bundle untouched. Do not reuse the old Parquet files: identical IDs can mean different things after a tokenizer change.
+
 ### Add a task
 
 Keep [training and validation schemas](../src/tool_calling/schemas/) separate. Define up to ten tasks per schema. Put alternative conversations in `Task.traces`. For example, a parcel task can reuse the same case fields for two requests:
@@ -39,7 +48,7 @@ Each presentation selects a trace and wording. The shuffled catalog includes all
 
 ## Choose whether to include direct answers
 
-The default launch expects a separate Stack Exchange bundle. **For tools only**, set `qa_dir` to `None` in `ToolConfig`, choose a fresh `run_dir` and skip this command. Otherwise, use the raw question and answer shards from [data preparation](data.md):
+Training defaults to **tools only** (`qa_dir = None`). To mix in direct answers, prepare a separate supplement from the raw Stack Exchange shards in [data preparation](data.md), set `qa_dir` in `ToolConfig` to the output directory and choose a fresh `run_dir`:
 
 ```sh
 uv run --locked waltzer prepare-qa \
@@ -57,13 +66,13 @@ uv run --locked waltzer train
 
 Press **S** to start or resume, **D** to adjust the delay, **X** to save and stop, or **Q** to save and quit. Training has no step limit. Set `headless = True` in `ToolConfig` to start immediately and stop with SIGINT or SIGTERM. The delay starts at zero by default. Validation uses one third of the live delay, and delay edits last only for the session.
 
-A fresh run evaluates Base at step 0 and updates all model weights with a new fused AdamW optimizer. The [training recipe](../src/tool_calling/settings.py) uses six rows per batch, native BF16 where supported and scaled FP16 otherwise. The learning rate reaches `3e-5` at completed update 200 and stays there. Overflow skips do not advance the schedule.
+A fresh run evaluates Base at step 0 and updates all model weights with a new fused AdamW optimizer. The [training recipe](../src/tool_calling/settings.py) uses six rows per update, native BF16 where supported and scaled FP16 otherwise. The learning rate reaches `3e-5` at completed update 200 and stays there. An FP16 overflow retries the same conversations at a lower scale without advancing the schedule.
 
 The model sees the entire causal prefix, including tools, user requests and results. The runtime supplies `<ASSISTANT>`. Only assistant targets contribute to loss: the choice of `<TOOL_CALL>` or text, the call through `<EXECUTE>`, answer text and `<END_OF_DOCUMENT>`. The copy head can still draw from earlier unsupervised inputs.
 
-Training rows are fetched from disk through a bounded cache. Each batch pads to its longest row. If your data includes full 8K interactions, start a fresh run with `ToolSettings.batch_size = 1` rather than padding six rows to 8K. The launcher enables expandable CUDA segments unless you set `PYTORCH_ALLOC_CONF` or `PYTORCH_CUDA_ALLOC_CONF`.
+Each update draws rows from a bounded disk cache and pads to the longest row. To limit GPU memory, the trainer projects vocabulary logits only at supervised positions and splits the backward pass into groups of at most 2,304 padded inputs. Each token has the same weight across the whole update. A longer single conversation still runs intact and must fit on the GPU. If you mix in full 8K interactions, start with a batch size of one on a GPU that can fit the full row. The launcher enables expandable CUDA segments unless you set `PYTORCH_ALLOC_CONF` or `PYTORCH_CUDA_ALLOC_CONF`.
 
-The default run directory is `trained-models/waltzer-v1.1-54m-with-full-qa`. It holds `training.log`, `metrics.sqlite3` and `checkpoint.pt`. The trainer saves every 200 updates and on a cooperative stop. Resume with the same Base, bundles, recipe and run directory. Changing the supplement or its sampling rate requires a new run directory.
+The default run directory is `trained-models/waltzer/runs/w11-8k-01-tools`. It holds `training.log`, `metrics.sqlite3` and `checkpoint.pt`. The trainer saves every 200 updates and on a cooperative stop. Resume with the same Base, bundles, recipe and run directory. Checkpoints bind the FP32 weight hash as well as the data manifests, architecture and training settings. Use a fresh directory for a different Base checkpoint or data mix, and keep v1 runs separate.
 
 ## Interpret validation and previews
 
@@ -71,6 +80,7 @@ After the first successful update of each session and every 100 steps, compare a
 
 - **Assistant loss** averages over supervised tokens. Compare call and answer loss separately. Validation also breaks calls down by name and arguments. Held-out schemas can share operation patterns with training.
 - **Greedy tool-name accuracy** checks the framing and name of the first reference call on a fixed sample. The multi-tool score restricts this to prompts offering at least two tools. Neither score checks argument correctness or task completion.
+- **Exact tool-call accuracy** requires every greedy token from `<TOOL_CALL>` through `<EXECUTE>` to match the first reference call, including ordered arguments and separators. The trainer checks all positions along the reference path in parallel. A different tokenization of the same text fails this strict test. Both metrics exclude the supplied `<ASSISTANT>` marker from predictions. Neither tests later calls or whether the model completed the task.
 - **Direct answers** use up to 128 fixed held-out Stack Exchange rows. Compare answer loss and the fraction of first tokens that incorrectly start a call, separately with and without tools.
 
 The ticket-booth preview appears after the first update of each session and every 500 steps. Read the proposed call and the answer as separate attempts. The answer always receives a reference call and result, even when the model proposed the wrong call.

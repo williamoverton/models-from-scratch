@@ -2,7 +2,6 @@
 
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack, contextmanager
-from hashlib import sha256
 from logging import Logger
 from math import isfinite
 from pathlib import Path
@@ -25,7 +24,8 @@ from .batching import (
 from .checkpoint import CHECKPOINT_NAME, read_checkpoint, restore_checkpoint, save_checkpoint
 from .data_generation import STACK_EXCHANGE_SOURCE
 from .generation import create_preview
-from .settings import ADAMW_OPTIONS, ToolSettings
+from .prepare_data import _sha256
+from .settings import ADAMW_OPTIONS, MICROBATCH_TOKENS, ToolSettings
 from .tool_base import ToolBase
 from .validation import Validation, stage_masks
 
@@ -40,21 +40,23 @@ def _stage_metrics(losses, masks, split: str) -> dict[str, float]:
 
 
 def _add_validation_metrics(result, metrics: dict[str, float], log: Logger, step: int) -> None:
-    stages, schemas, ((correct, evaluated), (multi_correct, multi_evaluated)), direct_answers = result
+    stages, schemas, names, direct_answers, calls = result
     for stage, (total, count) in stages.items():
         name = "validation loss" if stage == "overall" else f"validation {stage} loss"
         if count:
             metrics[name] = total / count
         log.info("Step %s validation %s: %s (%s targets)", step, stage,
                  f"{total / count:.4f}" if count else "absent", count)
-    metrics["greedy tool names correct"] = correct
-    metrics["greedy tool names evaluated"] = evaluated
-    if evaluated:
-        metrics["greedy tool-name accuracy"] = correct / evaluated
-    metrics["greedy multi-tool names correct"] = multi_correct
-    metrics["greedy multi-tool names evaluated"] = multi_evaluated
-    if multi_evaluated:
-        metrics["greedy multi-tool name accuracy"] = multi_correct / multi_evaluated
+    for label, (correct, evaluated), (exact, total) in zip(("tool", "multi-tool"), names, calls, strict=True):
+        metrics[f"greedy {label} names correct"] = correct
+        metrics[f"greedy {label} names evaluated"] = evaluated
+        if evaluated:
+            key = "tool-name" if label == "tool" else "multi-tool name"
+            metrics[f"greedy {key} accuracy"] = correct / evaluated
+        metrics[f"exact {label} calls correct"] = exact
+        metrics[f"exact {label} calls evaluated"] = total
+        if total:
+            metrics[f"exact {label} call accuracy"] = exact / total
     for schema, (total, count, samples) in sorted(schemas.items()):
         log.info("Step %s validation schema %s: %.4f (%s targets, %s samples)",
                  step, schema, total / count, count, samples)
@@ -77,10 +79,10 @@ def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path, qa_dir: P
     qa_manifest = read_bundle_manifest(qa_dir, base) if qa_dir is not None else None
     if qa_manifest is not None and qa_manifest.source != STACK_EXCHANGE_SOURCE:
         raise ValueError(f"ToolConfig.qa_dir requires a Stack Exchange bundle from prepare-qa, not {qa_dir}.")
-    # Bind resume to both corpora and the sampling rate, without changing tool-only runs.
-    digest = manifest.digest
+    # Two releases can share a tokenizer and architecture but start from different weights.
+    identity = {"base_sha256": _sha256(base.directory / "model.safetensors"), "manifest_sha256": manifest.digest}
     if qa_manifest is not None:
-        digest = sha256(f"{digest}:{qa_manifest.digest}:{DIRECT_ANSWER_PERCENT}".encode("ascii")).hexdigest()
+        identity.update(qa_manifest_sha256=qa_manifest.digest, direct_answer_percent=DIRECT_ANSWER_PERCENT)
     bundles = [(data_dir, manifest)]
     if qa_dir is not None and qa_manifest is not None:
         bundles.append((qa_dir, qa_manifest))
@@ -94,7 +96,7 @@ def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path, qa_dir: P
     run_dir.mkdir(parents=True, exist_ok=True)
     with lock_run(run_dir):
         path = run_dir / CHECKPOINT_NAME
-        state = read_checkpoint(path, base.config, settings, digest)
+        state = read_checkpoint(path, base.config, settings, identity)
         for entry in run_dir.iterdir():
             name = entry.name
             rotation = name.removeprefix("training.log.")
@@ -119,11 +121,11 @@ def training_session(*, data_dir: Path, run_dir: Path, base_dir: Path, qa_dir: P
                 checkpoint, state = state, None
                 first_start = False
                 return checkpoint
-            return read_checkpoint(path, base.config, settings, digest)
+            return read_checkpoint(path, base.config, settings, identity)
 
         def train(report: ProgressCallback, stop_event: Event, *, log: Logger,
                   step_delay: Callable[[], float]) -> None:
-            _run_training(report, stop_event, path, base, bundles, digest, settings,
+            _run_training(report, stop_event, path, base, bundles, identity, settings,
                           take_checkpoint, log, step_delay)
 
         yield train
@@ -150,7 +152,7 @@ def _base_model(base: ToolBase, device: torch.device) -> LanguageModel:
 
 
 def _run_training(report: ProgressCallback, stop_event: Event, path: Path, base: ToolBase,
-                  bundles: list[tuple[Path, BundleManifest]], digest: str, settings: ToolSettings,
+                  bundles: list[tuple[Path, BundleManifest]], identity: dict, settings: ToolSettings,
                   take_checkpoint: Callable[[], dict | None], log: Logger,
                   step_delay: Callable[[], float]) -> None:
     if stop_event.is_set():
@@ -166,12 +168,12 @@ def _run_training(report: ProgressCallback, stop_event: Event, path: Path, base:
             if splits is None or stop_event.is_set():
                 return
             datasets.append(splits)
-        _train_bundle(report, stop_event, path, base, bundles[0][1].tokenizer, digest, settings,
+        _train_bundle(report, stop_event, path, base, bundles[0][1].tokenizer, identity, settings,
                       take_checkpoint, log, step_delay, device, datasets)
 
 
 def _train_bundle(report: ProgressCallback, stop_event: Event, path: Path, base: ToolBase,
-                  tokenizer: Tokenizer, digest: str, settings: ToolSettings,
+                  tokenizer: Tokenizer, identity: dict, settings: ToolSettings,
                   take_checkpoint: Callable[[], dict | None], log: Logger, step_delay: Callable[[], float],
                   device: torch.device, datasets: list[tuple[Sequence[Record], list[Record]]]) -> None:
     train_records, validation_records = datasets[0]
@@ -210,11 +212,26 @@ def _train_bundle(report: ProgressCallback, stop_event: Event, path: Path, base:
             metrics = {}
             _add_validation_metrics(result, metrics, log, step)
             report(TrainingProgress(step, None, metrics))
-    _train(report, stop_event, log, path, digest, config, settings, device,
+    _train(report, stop_event, log, path, identity, config, settings, device,
            model, batcher, tokenizer, optimizer, scaler, validation, step, step_delay)
 
 
-def _train(report, stop_event, log, path, manifest_digest, config, settings, device, model,
+def _backward(model, scaler, inputs, targets):
+    """Accumulate one token-weighted update, never splitting a conversation across chunks."""
+    rows = max(1, MICROBATCH_TOKENS // inputs.size(1))
+    count = (targets != IGNORE_TARGET).sum()
+    losses = torch.empty_like(targets, dtype=torch.float32)
+    for start in range(0, len(inputs), rows):
+        chunk = slice(start, start + rows)
+        with autocast():
+            part = model.loss(inputs[chunk], targets[chunk], reduction="none", sparse_targets=True)
+            loss = part.sum() / count
+        losses[chunk] = part.detach()
+        scaler.scale(loss).backward()
+    return losses, (losses.sum() / count).item()
+
+
+def _train(report, stop_event, log, path, identity, config, settings, device, model,
            batcher, tokenizer, optimizer, scaler, validation, start_step, step_delay):
     model.train()
     step = saved_step = reported_step = start_step
@@ -227,7 +244,7 @@ def _train(report, stop_event, log, path, manifest_digest, config, settings, dev
     def save_latest() -> None:
         nonlocal saved_step
         save_checkpoint(path, model, optimizer, scaler, batcher, config, settings, step,
-                        manifest_digest, device)
+                        identity, device)
         saved_step = step
         log.info("Saved checkpoint at step %s: %s", step, path)
 
@@ -236,34 +253,24 @@ def _train(report, stop_event, log, path, manifest_digest, config, settings, dev
         inputs, targets = batcher.next_batch(device)
         first = step == start_step
         diagnostics_due = first or (step + 1) % settings.eval_interval == 0
-        with autocast():
-            if diagnostics_due:
-                losses = model.loss(inputs, targets, reduction="none")
-                loss = losses.sum() / (targets != IGNORE_TARGET).sum()
-                losses = losses.detach()
-            else:
-                loss = model.loss(inputs, targets)
-        loss_value = loss.item()
-        if not isfinite(loss_value):
-            raise FloatingPointError(f"Non-finite training loss before update {step + 1}.")
-        scaler.scale(loss).backward()
-        scaler.step(optimizer)
-        scaler.update()
-        optimizer.zero_grad(set_to_none=True)
-        # GradScaler lowers its scale when it skips the AdamW update.
-        scale = scaler.get_scale()
-        if scale <= 0:
-            raise FloatingPointError(f"FP16 loss scale underflow before update {step + 1}.")
-        skipped = scale < previous_scale
-        previous_scale = scale
-        del loss, inputs
-        if skipped:
+        # Retry the same draw at the lower scale. Advance the sampler only once per update.
+        while True:
+            losses, loss_value = _backward(model, scaler, inputs, targets)
+            if not isfinite(loss_value):
+                raise FloatingPointError(f"Non-finite training loss before update {step + 1}.")
+            scaler.step(optimizer)
+            scaler.update()
+            optimizer.zero_grad(set_to_none=True)
+            scale = scaler.get_scale()
+            if scale <= 0:
+                raise FloatingPointError(f"FP16 loss scale underflow before update {step + 1}.")
+            skipped = scale < previous_scale
+            previous_scale = scale
+            if not skipped:
+                break
             overflow_skips += 1
-            log.info("FP16 overflow before update %s; skipped the AdamW update.", step + 1)
-            if diagnostics_due:
-                del losses
-            del targets
-            continue
+            log.info("FP16 overflow before update %s; retrying the same rows at scale %s.", step + 1, scale)
+        del inputs
 
         step += 1
         # Keep the next update's rate in the optimizer, including in checkpoints.
@@ -288,9 +295,7 @@ def _train(report, stop_event, log, path, manifest_digest, config, settings, dev
                 metrics.update(_stage_metrics(losses, {name: masks[name] for name in ("call", "answer")},
                                               "training"))
                 del masks
-        if diagnostics_due:
-            del losses
-        del targets
+        del losses, targets
 
         if diagnostics_due and not stop_event.is_set():
             result = validation.evaluate(model, device, stop_event, step_delay)

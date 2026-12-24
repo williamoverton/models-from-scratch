@@ -512,16 +512,39 @@ class LanguageModel(nn.Module):
     def scores(self, token_ids: torch.Tensor, vectors: torch.Tensor, selection=...) -> torch.Tensor:
         """Score selected positions without excluding earlier input tokens from the copy head."""
         states = self.final_norm(vectors)
-        mass = self.pointer(states, self.pointer.key(states))
+        keys = self.pointer.key(states)
+        selected = states[selection]
+        logits = self.prediction(selected, self.embeddings.token_embedding.weight)
+        if (isinstance(selection, tuple) and len(selection) == 2
+                and all(isinstance(index, torch.Tensor) and index.ndim == 1 for index in selection)):
+            # A selected query may sit inside the sequence: hide later keys, including padding.
+            rows, positions = torch.broadcast_tensors(*selection)
+            columns = torch.arange(token_ids.size(1), device=token_ids.device)
+            future = columns > positions.remainder(token_ids.size(1))[:, None]
+            mask = torch.where(future, -torch.inf, 0.0)
+            mass = self.pointer(selected[:, None], keys[rows], mask[:, None])
+            return self.pointer.mix(logits, token_ids[rows], mass[:, 0])
+        mass = self.pointer(states, keys)
         ids = token_ids[:, None, :].expand_as(mass)
-        logits = self.prediction(states[selection], self.embeddings.token_embedding.weight)
         return self.pointer.mix(logits, ids[selection], mass[selection])
 
-    def loss(self, inputs: torch.Tensor, targets: torch.Tensor, reduction: str = "mean") -> torch.Tensor:
-        """Score shifted targets directly, without building the full mixed distribution."""
+    def loss(self, inputs: torch.Tensor, targets: torch.Tensor, reduction: str = "mean",
+             *, sparse_targets: bool = False) -> torch.Tensor:
+        """Score shifted targets, optionally skipping the vocabulary projection at ignored positions."""
         states = self.final_norm(self.hidden(inputs))
-        logits = self.prediction(states, self.embeddings.token_embedding.weight)
-        return self.pointer.loss(inputs, states, logits, targets, reduction)
+        weight = self.embeddings.token_embedding.weight
+        if sparse_targets:
+            # The prefix still supplies keys and gradients, but needs no vocabulary logits.
+            indices = (targets != -100).nonzero(as_tuple=True)
+            logits = self.prediction(states[indices], weight)
+            selected = F.cross_entropy(logits, targets[indices], reduction="none")
+            nll = selected.new_zeros(targets.shape)
+            nll[indices] = selected
+        else:
+            # Keep the all-token pretraining path static for CUDA Graph capture.
+            logits = self.prediction(states, weight)
+            nll = F.cross_entropy(logits.flatten(0, 1), targets.flatten(), reduction="none").view_as(targets)
+        return self.pointer.loss(inputs, states, nll, targets, reduction)
 
     def forward(self, token_ids: torch.Tensor, *, last_token_only: bool = False) -> torch.Tensor:
         """Return [batch, time, vocab] logits, or [batch, vocab] for the last position."""
