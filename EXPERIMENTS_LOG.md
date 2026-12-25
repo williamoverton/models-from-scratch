@@ -3681,6 +3681,16 @@ The last 6K fixed 50 renamed answers and broke 95. Named-vs-changed animal rules
 
 **Response:** consider the 6K midpoint before accepting the longer path. Replace the planned repeated bAbI rows in the final mix with 4,320 distinct **unused** training contexts (next 432 per task) and a fresh assignment of people, places, possessions and classes per story. Transform context, question and answer together, maintaining pronoun agreement, animal plurals and multiword objects. No substitutions shared with the renamed test dictionary. No full prompt overlaps with the story/proof panel. This is a generalization intervention in a mix, not a clean ablation of name variation.
 
+### 25 December 19:27 UTC · No lasting advantage from first removing the distractors
+
+Same 10,800 bAbI targets in the first half. With only supporting events during those updates, the model solved **465/1,000** complete original-and-renamed stories vs **760** with all facts. When the last plausible answer was wrong, 93 vs 224 of 373. This measures transfer to *unfiltered* inputs, not success given the hints. After the identical full second half, scores converge: 727 vs 730 (661 shared correct, 66 gains, 69 losses), and 203 vs 200 on the last-candidate traps. ProofWriter all three: 7 vs 6 out of 300. Hint-first took 1,061 vs 1,071 optimizer seconds. Not enough evidence to keep the staging complexity.
+
+There is direct evidence of a shortcut. In 100 renamed animal rules, **none** of the stories or correct answers mention a cat. The full 12K checkpoint nevertheless answers `cat` 94 times. Hint-first 12K does it 76 times. It isn't just an inability to produce singulars from plurals: when the exact singular is in the text, full 12K gets only 1/67 right. The training label `cat` occurred 565 times in 2,160 examples, not an overwhelming majority.
+
+Compared to full 12K, the supported arm (`33372703f2e6`) lost 3 public stable actions but reduced unnecessary calls by 227, for 1,346 vs 1,210 joint successes. Still below the parent (1,495). SVAMP unaided 119/700 vs 140, named calculator 152/544 vs 147, masked calculator 136 vs 127. Changed-city public dialogues 52 vs 43 of 215. Two different kinds of transfer, not one consistent winner.
+
+[Kim and Schuster](https://aclanthology.org/2023.acl-long.213/) found some tracking transfer to new entities and longer sequences after fine-tuning, with harder splits still reducing performance. [Goodarzi et al.](https://aclanthology.org/2023.findings-emnlp.728/) found sensitivity to entity choice in prompting. [GSM-DC](https://aclanthology.org/2025.emnlp-main.674/) found benefits to training with strong distractors in maths. None of these establish our mechanism; all are reasons to evaluate the ordinary, distracting and changed-vocabulary versions separately.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
