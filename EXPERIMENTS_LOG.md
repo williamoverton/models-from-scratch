@@ -3488,6 +3488,13 @@ At 6K uniform updates, correct missing-field questions reached 52/52, but held p
 - 19% directly from the training pools: 7% real SQuAD-v2 contrasts, 3% balanced BoolQ, 2% basic replies, 4% concise chat, 2% dialogue and 1% constraints. Keep complete conversations. Available 3,724 short chats, 2,322 dialogues and 910 format prompts. Some may have been used before.
 - The SQuAD-v2 pairs use a **shared paragraph and identical instructions**; change the actual question to switch between an extractive answer and UNKNOWN. Found 2,979 such pairs, checked every pair has a different question and opposite answerability. Plan uses 2,520 of them. No change to inference; the point is to discourage guessing by passage or instruction alone.
 
+### 25 December 16:27 UTC · Tool missing and tool unnecessary are not the same
+
+Normal 12K control took 1,428 optimizer seconds; 100,000 total updates along that trajectory. The first 6K of both arms got 312/720 calls exactly. But with a matching operation and the result already stated the priority mask called **44/44** times, ordinary loss **21/44**, parent **3/44**. Both still got 32/32 simple context answers with an irrelevant menu. That's a specific regression, not wholesale loss of reading.
+
+- [When2Call](https://aclanthology.org/2025.naacl-long.174/) separates asking and abstaining from calling. [Paturi et al.](https://neurips.cc/virtual/2026/loc/paris/179958) report that even offering a tool can change answers. [When2Tool](https://arxiv.org/abs/2605.09252) investigates whether a signal is present even when default generation doesn't use it. Different scales, and contextual sufficiency here is not general knowledge. Don't assert a prompt or classifier fixes this.
+- Inspected actual training streams. The new loss arms do replay removals, but have **no** `availability` or `decline` batches specifically contrasting supplied information. These were in the earlier phases. Allocate 5 of the existing 48 tool percentage points at consolidation to those contrasts instead of more positive calls. The 480 availability batches have four conversations with an observation, one answer directly from the right entity's information and one question each. The 120 decline batches have no observation. No new development-derived examples.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

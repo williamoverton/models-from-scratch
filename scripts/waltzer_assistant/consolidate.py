@@ -82,11 +82,14 @@ def prepare(lab, negatives, dialogue):
     rng = Random(31891)
     # Use full stories at consolidation even when the earlier scaffold helped.
     replay = {
-        'binding': (14, 'ordinary-words', {'v3', 'bind'}),
+        'binding': (12, 'ordinary-words', {'v3', 'bind'}),
         'catalog': (6, 'varied-words', {'menu', 'fields'}),
-        'available': (6, 'dispatch-words', {'public', 'removal'}),
+        'removal': (6, 'dispatch-words', {'public', 'removal'}),
         'absent': (7, negatives, {'contrast'}),
-        'schema': (6, 'worked-words', {'fields'}),
+        'schema': (3, 'worked-words', {'fields'}),
+        # A matching tool can be unnecessary even when its name and arguments are obvious.
+        'evidence': (4, 'dispatch-words', {'availability'}),
+        'decline': (1, 'transfer-words', {'decline'}),
         'history': (9, dialogue, {'episode', 'history'}),
         'school': (8, 'school-words', {'focus', 'school_plain', 'school_call'}),
         'symbolic': (4, 'assisted-words', {'digits', 'calculator', 'equation'}),
