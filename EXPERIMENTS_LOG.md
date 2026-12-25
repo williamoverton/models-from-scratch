@@ -3774,6 +3774,61 @@ No normalized question match for the 64 independent service prompts, 96 independ
 
 Public API caveat: one label appeared in an earlier menu, never as a supervised target, and six digit-masked prompt patterns overlapped. Removing **all nine** affected cases leaves 3,503. The model picks the right name 3,339 times (95.3%), generates an exact proposal 2,209 times (63.1%), succeeds in both menu orders 2,010 times (57.4%) and both succeeds and avoids a wrong call after removal 1,639 times (46.8%). This is a repeatedly used development set. This audit cannot rule out pretraining exposure, paraphrases, familiar task structure or closely related tool families. The independent paired probes are a separate check on actual behavior.
 
+### 25 December 20:44 UTC · One-time results on the frozen model
+
+All nine confirmation files identify the same checkpoint as the 12-stage audit and the selection commit `6be61ba6782f`. No further fitting. **The model can learn the call format and transfer some routing, but it is not a dependable general assistant.** It often copies a plausible value, chooses a related operation or keeps the same YES/NO response when the decisive fact changes.
+
+**Calls and exchanges.** Different denominators measure different things. A correct proposal needs both the right function and all argument strings in order. Only offline stored responses were used.
+
+| Held-out task | Outcome | What counts |
+|---|---:|---|
+| Remaining v3 prompts | 3,970/5,003 name, **1,882/5,003 exact** | New distinct questions, not 5,003 unseen tool definitions |
+| Multi-tool subset | 1,380/4,673 | Exact in both menu orders |
+| Single-number responses | 735/2,229 | Right call then the correct number and a stopped reply. 764 calls were right; given the recorded call and observation, the number alone was right on 2,096 |
+| Independent opaque services | 89/128 names, 85/128 exact; **6/32 complete** | Both requests correct under both mappings. Of 25 pairs with a tie or misleading word overlap at least once, only two passed |
+| Independent applications | 39/48 names, 21/48 exact calls, **0/48 strict final answers** | The right value occurred inside all 21 replies, but none returned only that value. An unnecessary proposal on 16/16 supplied-answer cases. No complete pair out of 32 |
+| Independent field tasks | 26/80 individual; 4/40 pairs | Correct on both variants: literal 4/10, changed referent 0/10, rule 0/10, follow-up 0/10 |
+
+The drop from 348/720 exact on development to 1,882/5,003 (37.6%) is a reason not to report the former alone. This is a different question mix, not a matched before/after comparison. Of the 5,003, exact by argument count was 256/1,742 with one, 1,568/2,996 with two, 58/265 with three. Arity is confounded with tool family and what needs to be copied. The v3 test did not score execution against a live server.
+
+**Understanding the text.**
+
+- 1,520-case confirmation panel: simple contextual answers 32/32, 21/32 with unrelated tools visible. First dialogue answer 27/32, second 21/32. The new fact-already-supplied wording triggered 48/48 needless calls. Explicit lookup and ordered fields did better: 41/48 and 35/48 complete changed-result pairs. Appropriate questions for missing information 44/48. Confirmation tracking, arithmetic and logic were 47, 16 and 3 out of 64 paired contrasts. BoolQ 130/192, grounded spans 23/96, missing-answer abstention 68/96.
+- **Amazon review classification transfers:** 814/1,000 correct literal YES/NO under both requested label orders, 473/500 positive and 341/500 negative. On independently written minimal facts with balanced opposite labels, **47/96 individual, only 2/48 pairs**. It kept the same label on 43 pairs. The review score is not evidence of general rule following.
+- Actual short CoQA: first then second exact, feeding its own previous response, 15 and 8 out of 189 with the full story; only **3/189** correct at both turns. Same cases with evidence spans only 1/189 pairs, no passage 0/189. Normalized exact matching can reject valid paraphrases; these are not 567 independent conversations.
+- SVAMP test: 46/300 solving the story, 134/300 when given the expression. On 217 one-operation problems, a supplied simulated calculator result after a correct call got 73/217 solved with readable names and 46/217 with arbitrary names. Named calls succeeded on 55/105 two-number questions vs 18/112 with extra numbers. The hardest step is often constructing the call, not repeating its result.
+- COPA test: letter 258/500, but it chose the same *position* 417 times after swapping options. Right in both orders 51/500. Asking for the phrase instead yielded 172/500 in both orders vs 155/500 with unrelated premises. Paired difference +3.4 points, approximate 95% interval −0.6 to +7.4. No convincing causal-reasoning signal.
+
+### 25 December 20:45 UTC · Is it selecting a result or repeating the whole thing?
+
+Post hoc, not a replacement for the independent score. `result_shape.py` kept the same 21 successful proposals and submitted the same simulated observation in four formats. No repaired calls. We changed the value again for every request, using another value of the same type, without changing the question. No answer key was added to the prompt. Require a clean reply containing **only** the requested text after trimming whitespace.
+
+| Observation | Exact original /21 | Exact changed /21 | Both exact /21 |
+|---|---:|---:|---:|
+| Record with identifier and label | 0 | 0 | 0 |
+| Just label and value | 0 | 0 | 0 |
+| Single-key JSON | 0 | 0 | 0 |
+| Just the value | 13 | 15 | **13** |
+
+Giving just the value helps. But it removes the need to select a field. With `--two-fields`, keep a competing value from the same type of service constant and vary both the requested value and the order of the fields. A competing field can be borrowed from another record when the same one isn't available. For example, first departure changed from 06:40 to 07:25 and last stayed at 20:15. In 66/84 replies the model included **both values**. Only **1/21** requests returned the requested value without its competitor in all four variants, even allowing extra prose. No strict exact replies. The apparently good ability to use an observation is largely copying here.
+
+On the 16 applications with the answer in the question, the model tried a call on all 16, **even after switching to an unrelated service**. With no tools it gave three exact answers. For example, after “W62 meets in Juniper. What's the room? Name only.” it used `Juniper` as the argument to a room lookup, then as both arguments to a ferry operation in the irrelevant-menu condition. That is not a tool-specific knowledge failure.
+
+**Next experiment I would prioritize:** for one fresh scenario create matched examples where the service is needed, the user already gave the answer, the only available service is wrong, or a required argument is missing. Keep menus present in all four. Cross each lookup with records containing multiple values in both orders. Randomize identifiers, descriptions and what the user asks for. Include both bare-value and short-sentence instructions on the same records. Split by service family and wording before generation. Score the action, arguments, changed result and formatting separately and jointly. Keep the current checkpoint as the fixed comparator and write new blind questions before training. These panels are now spent.
+
+### Local handoff
+
+The selected checkpoint and reports stay local. Preserve `base/` next to the run directories for the matching tokenizer and configuration. From the repository root on the CUDA machine:
+
+```bash
+lab=trained-models/waltzer/assistant-rd-20261225
+ckpt="$lab/combined-words/step-12000.pt"
+uv run --locked python scripts/waltzer_assistant/reply.py "$ckpt" --spaced \
+    --ask 'If Sally had 5 apples and John took 2 of them, how many does Sally have remaining?'
+```
+
+Without `--ask`, send one JSON request per line on stdin. A `tool_call` is a proposal, not execution or permission to execute it. Use only offline examples. For the complete evidence, see `*-step-12000.json` in `combined-words/`: `confirmation`, `remaining`, `independent`, `applications`, `switch-final`, `external-final`, `calculator-final`, `choice-final`, `cause-text-final`, `lineage-final`, `presentation` and `fields`. Reports are write-once. No publication or hosted inference. Ruff passed the 64 Python files touched in this session. The wider directory has 50 existing findings in 19 other scripts; not changed here.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
