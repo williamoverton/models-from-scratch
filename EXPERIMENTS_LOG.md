@@ -3434,6 +3434,22 @@ Prepared `restated-words` and `followup-words` (`conversation_plan.py`). In one,
 - QuaRTz improved from zero to 65/189 paired answers, but **64 without the background**. ROPES 80/418 pairs with the background versus **118** keeping only the situation and question. In 25 cases the paragraph helped, in 63 it hurt. A lot of the apparent reading progress is answer-format learning. Edited-review pairs 161/191; inference triples 18/200. COPA still zero correct both ways.
 - Started `assisted-words` from the **same** dispatch checkpoint, not the worked branch. Both branches see the same field, digit, passage, chat and ordinary function-call lessons. Don't attribute these shared improvements to equation explanations.
 
+### 25 December 15:29 UTC · Set a harder calculator baseline before looking at the second arm
+
+The 544 calculator questions aren't balanced. Simply choosing subtraction gives 287 right operation names. Take the first two numbers in reading order and send the larger first to subtraction, without understanding a word: **150/544 correct calls** (155 numerical answers by coincidence or correct call). 103/220 on the clean problems; 47/324 with extra quantities. This requires knowing the correct subtraction function and parameter meanings. As a perfect-operation comparison, just the first two numbers in descending order would supply the correct arguments on 309 problems, including 89/324 with extra quantities. These are baselines, not changes to the assistant. Don't claim robust quantitative reasoning from beating bare answer generation.
+
+For generalist comparisons, use unweighted means within these development groups rather than pooling thousands of unrelated examples:
+
+- **Operation stability**: both v3 menus, all four v3 field/menu layouts, both APIGen menus.
+- **Completed assistance**: both returned values after a valid call, clarification chain plus sufficient control, both API calls plus no call after removal, and the private-record positive and refusal combination.
+- **Grounding**: supplied number, answering a span, recognizing an unanswered question.
+- **Dialogue**: both public conversation menu orders, exact action requiring earlier evidence, both earlier-location substitutions.
+- **Instructions**: both members of the two strict YES/NO panels, BoolQ, both human review edits.
+- **Reasoning**: tracking pairs, logical pairs, inference triples, full transfer pairs including replies.
+- **Numbers**: unassisted word problems, correctly routed and answered single steps with named and opaque functions.
+
+These are comparison aids, not scores on a public benchmark. Keep checking important regressions and direct examples. In particular, a specialist arm doesn't earn adoption just by improving one easy format. Use the novel reserved panels only after choosing the checkpoint.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
