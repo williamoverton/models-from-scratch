@@ -3495,6 +3495,36 @@ Normal 12K control took 1,428 optimizer seconds; 100,000 total updates along tha
 - [When2Call](https://aclanthology.org/2025.naacl-long.174/) separates asking and abstaining from calling. [Paturi et al.](https://neurips.cc/virtual/2026/loc/paris/179958) report that even offering a tool can change answers. [When2Tool](https://arxiv.org/abs/2605.09252) investigates whether a signal is present even when default generation doesn't use it. Different scales, and contextual sufficiency here is not general knowledge. Don't assert a prompt or classifier fixes this.
 - Inspected actual training streams. The new loss arms do replay removals, but have **no** `availability` or `decline` batches specifically contrasting supplied information. These were in the earlier phases. Allocate 5 of the existing 48 tool percentage points at consolidation to those contrasts instead of more positive calls. The 480 availability batches have four conversations with an observation, one answer directly from the right entity's information and one question each. The 120 decline batches have no observation. No new development-derived examples.
 
+### 25 December 16:41 UTC · Masking easy outputs helps some choices and damages abstention
+
+Same 12K batches, 3e-5, 1,428 vs 1,424 optimizer seconds. Model SHA prefixes `7b7ab69ccc41` (ordinary) and `56986110111d` (prioritized). Only the targets on action batches changed, not inputs, decoding or architecture. Do not compare scalar training losses: their denominators are different.
+
+| Development outcome | Ordinary | Prioritized |
+|---|---:|---:|
+| Exact v3 action /720 | 316 | 336 |
+| Both menu orders /681 | 241 | 258 |
+| All four menu/parameter orders /431 | 106 | 100 |
+| Both changed results end to end /100 | 47 | 50 |
+| Asked for correct missing field /52 | 52 | 48 |
+| Finished clarification and result /52 | 33 | 29 |
+| Used fact instead of calling /44 | 21 | 2 |
+| Exact public APIGen action /3,512 | 2,238 | 2,215 |
+| Wrong call after removing action /3,512 (lower better) | 824 | 1,136 |
+| Both orders and no wrong call /3,512 | 1,579 | 1,405 |
+| Public SGD exact /1,413 | 657 | 698 |
+| SGD needs earlier information /450 | 163 | 184 |
+| SGD correct for both earlier locations /215 | 54 | 63 |
+| One-step stories solved with named tools /544 | 74 | 66 |
+| SVAMP text / supplied equation, each /700 | 48 / 308 | 55 / 335 |
+| Both edited reviews /191 | 161 | 160 |
+| All three natural inference examples /200 | 20 | 24 |
+
+The intended effect is real **in some places**. V3 gained 50 exact and lost 30. First errors at the initial operation or argument content fell from 270 to 242. But outside that corpus, initial misses only fell from 902 to 882 while space and execute errors rose from 156 to 229. The absent-tool error penalty was 360 introduced, 48 fixed, +8.9 points (rough paired interval +7.8 to +10.0). Both called on **all 200** confusing replacements. Supplying evidence changed net correct ROPES pairs by +18 with ordinary loss, zero with prioritized loss.
+
+The best case for the mask was public dialogue: 10 earlier-location pair gains for one loss, and 31 rather than 19 correct three-field actions out of 264. Not worth a blanket change. The seven-family development comparison was 37.3 parent, 37.0 ordinary, 35.5 mask. Keep `worked-words` as a candidate. Continue experiments from ordinary to retain modest calculator and conversation gains, with no mask changes. Its 3,048 calculator lessons matched or slightly beat the separate branch's 13,440 on total solved, **not** evidence of an optimal dose. Both branches still get the open-ended apple story wrong and repeat themselves when asked about planting a seed.
+
+At 16:41 started `ordinary-words` (separate experiment on everyday cause and effect; not the name of the loss control). Hold out COPA and OpenBookQA, check whether A/B predictions change with options and remain semantically correct.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
