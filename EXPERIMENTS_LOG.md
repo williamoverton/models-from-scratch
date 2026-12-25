@@ -3209,6 +3209,34 @@ On simple two-argument tools the aligned representation improved the arguments g
 
 The preparation audit found 4,800 catalog pairs and 7,200 parameter pairs. All 12,000 had changed layouts, unchanged named assignments, distinct operations per menu and the correct causal loss masks. For three-tool menus the target appeared 2,151 / 2,182 / 2,115 times by position. Raw shared replay hash `48eab1c674a9de`. Aligned plans `2820d3329a6769` and `f60ad72a9853e7` have 48,000 presentations and 1,141,548 vs 1,140,261 supervised tokens. `binding_score.py` evaluates 431 multi-tool requests with multiple distinct values in **all four configurations**, reversing the whole menu and independently reversing every declaration's parameters. Checked that all four represent the same named assignments on every request (aligned identity `85c3424574aaad`). This tests whether the model follows the declaration rather than just copying numbers in reading order.
 
+### 25 December 12:47 UTC · The same boundary trick hurts text inside quotes
+
+Keep `words/step-16000.pt` (`5686ccc46547`, 1,689.7 seconds excluding scores) as the starting point for the mixed evidence curriculum. It got **32/32** on both locations and short follow-ups, 28/64 tracking pairs vs 1 for `reason`, and 108/720 exact v3 calls vs 88. Both menu orders: 52/681 vs 51. It got 82/96 one-field and 53/96 two-field calls right. Tradeoffs: arithmetic pairs fell 32 to 24, no recovery on the **96/96** unnecessary calls when a fact or missing field should prevent acting. Use `--spaced` to score or run this branch. It is a wire format for this experiment, not a change to the model's vocabulary. `transfer-words` started at 12:39.
+
+| External diagnostic, after the same 4K + 16K updates | Direct | Reason | Words |
+|---|---:|---:|---:|
+| APIGen correct name /3,512 | 2,315 | 2,244 | 2,182 |
+| Exact proposal /3,512 | 1,426 | 1,330 | 1,071 |
+| Exact proposal both orders /3,512 | 1,065 | 970 | 738 |
+| Wrongly starts a call after removal /3,512 | 3,454 | 3,448 | 3,486 |
+| Exact both orders **and** refrains after removal /3,512 | 4 | 3 | 0 |
+| Human review pairs /191 | 0 | 3 | 0 |
+| Human inference triples /200 | 0 | 0 | 1 |
+| SVAMP word problems /700 | 9 | 21 | 29 |
+| SVAMP equation, number only /700 | 1 | 0 | 0 |
+
+`words` said YES on every one of 382 edited movie reviews despite 30/32 correct short reviews. Its response to “Calculate ( 30 - 11 ). Give just the number.” began “To calculate ( 30 - 11 ) we need”. The equation test counts failure to return the requested number and stop within 16 tokens. This is **not** a measure of arithmetic in isolation.
+
+**Inspecting raw replies helped.** In both `reason` and `words`, Sally gave 3 and 7 for the opposing digit-only examples. With no format request the unaligned model added the apples instead of subtracting, while `words` described a fraction and did not stop. On planting a seed, `words` confidently invented a height of 100 feet. It called `weather_now(Manchester)` in both orders, then with only the clock available it called `local_time(Manchester)` for a weather question. These are unconstrained cached decodes on the GPU, not multiple choice. No tool was executed.
+
+**Where are the lost API calls?** For single arguments preceded by a space in the request, `reason` vs `words` scored 536 vs 527 of 1,134. Immediately after a quote it was **631 vs 392 of 1,463**. A word after a quote does not have the leading space the training convention expects. `quoted_arguments.py` will test a prefix-only treatment: serialize each quote at a word boundary with an extra space, never change the reference output. Separate measurement for bare generated fields that violate the contract. Reversing this input transform recovered the original text for every request. It changes 1,926 API prompts, no v3 prompts or manual desk questions, and raises API cases with all arguments copyable from 1,534 to 3,125. Not yet a measured score.
+
+**Prepared next intervention: don't just choose the least bad tool.** `dispatch_plan.py` mixes 18% fresh complete v3 conversations, 15% v3 availability contrasts, 6% public availability contrasts, 12% choosing a tool input from short facts, 10% exact passage transfer, 5% clarification and 34% earlier reading, reasoning and dialogue. A paired lookup with the right operation removed differs in one definition, not in wording, menu size or style. Limitations: negatives use deliberately different topics and a small set of abstention phrases. Lack of a tool isn't the same as being unable to answer, so the natural questions and irrelevant menus remain important controls.
+
+- 17,954 eligible v3 requests, 642 Glaive and 39 ToolACE consumer questions (145 public function names, cap 24/name). Filter for read-only requests with all fields, remove matches to held-out operations, descriptions and requests. Read JSON and inspect literal AST nodes only. Never run an upstream expression or procedure. Public questions recur with different distractors, sometimes an explicit instruction to use a tool. No public tool outputs used.
+- Rejected the first preparation **before training** because three new text operations shared target spellings with the external diagnostic. Gave all literal tools a consistent namespace or alias. The replacement has zero intersection with API **target** operations, descriptions or exact questions; `get_job_status` again appears only as a distractor. The catalog ablation plans have no API name overlaps at all.
+- Accepted `dispatch-words` `17263ad8c0cf94`: 120,000 examples, 2,803,785 assistant targets. Verified actual positive/negative decisions on 12,600 pairs, including presence vs absence and proposal arity. All 12,000 literal results reproduce their supplied value; 7,199 include a newline in an argument and 4,920 a double space. 12,000 composed calls and 2,400 direct responses, with the needed entity present in the request. These are preparation counts, not accuracy.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
