@@ -1,7 +1,7 @@
 """Mix the selected assistant lessons without changing the decoder or the general base model.
 
 Pass the chosen replay sources, e.g.:
-uv run --locked python scripts/waltzer_assistant/consolidate.py "$lab" neighbour-words followup-words
+uv run --locked python scripts/waltzer_assistant/consolidate.py "$lab" neighbour-words rebound-words
 """
 
 import argparse
@@ -82,7 +82,8 @@ def prepare(lab, negatives, dialogue):
     rng = Random(31891)
     # Use full stories at consolidation even when the earlier scaffold helped.
     replay = {
-        'binding': (12, 'ordinary-words', {'v3', 'bind'}),
+        'binding': (6, 'ordinary-words', {'v3', 'bind'}),
+        'routing': (6, dialogue, {'routing'}),
         'catalog': (6, 'varied-words', {'menu', 'fields'}),
         'removal': (6, 'dispatch-words', {'public', 'removal'}),
         'absent': (7, negatives, {'contrast'}),
@@ -122,6 +123,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('lab', type=Path)
     parser.add_argument('negatives', choices=('neighbour-words', 'distant-words'))
-    parser.add_argument('dialogue', choices=('restated-words', 'followup-words'))
+    parser.add_argument('dialogue', choices=('named-words', 'rebound-words'))
     args = parser.parse_args()
     prepare(args.lab, args.negatives, args.dialogue)

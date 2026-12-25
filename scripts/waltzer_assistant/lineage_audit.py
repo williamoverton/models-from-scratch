@@ -38,7 +38,7 @@ def _question(text):
                   r'please use a tool|use a math tool|call a tool to work this out)$', '', _text(text))
 
 
-def _evaluation(lab):
+def _evaluation(lab, independent):
     """Measure positive tools on real and synthetic panels; never train from these inputs."""
     for group, _, case in v3_cases():
         if group == 'v3':
@@ -52,6 +52,14 @@ def _evaluation(lab):
     for task, _, variant, case in stories(lab):
         group = 'babi_' + variant if task.startswith('babi') else 'proofwriter'
         yield group, case
+    if independent:
+        from switch_score import _requests, _sealed
+
+        tasks, problems = _sealed()
+        for case, _ in _requests(tasks, True):
+            yield 'independent_tools', case
+        for problem, _ in problems:
+            yield 'independent_facts', problem
     for part in ('train', 'test'):
         path = lab / f'external/svamp/data/{part}-00000-of-00001.parquet'
         for row in pq.read_table(path, columns=['Body', 'Question']).to_pylist():
@@ -126,7 +134,7 @@ def _consumed(stream, state):
         raise ValueError('Replay cursor does not agree with the checkpoint')
 
 
-def audit(checkpoints):
+def audit(checkpoints, independent):
     """Bind every report to the exact chain, tokenizer, plans, offsets and final weights."""
     lab = checkpoints[-1].parents[1]
     tokenizer = Tokenizer.load(lab / 'base/tokenizer.json')
@@ -134,8 +142,11 @@ def audit(checkpoints):
     base_hash = _sha256(lab / 'base/model.safetensors')
     groups = defaultdict(lambda: defaultdict(set))
     fields = defaultdict(set)
-    for group, case in _evaluation(lab):
-        for key, value in _keys(case):
+    examples = defaultdict(list)
+    for group, case in _evaluation(lab, independent):
+        keys = dict(_keys(case))
+        examples[group].append(keys)
+        for key, value in keys.items():
             groups[group][key].add(value)
             fields[key].add(value)
     total = 0
@@ -160,13 +171,20 @@ def audit(checkpoints):
         print('AUDITED', path.parent.name, total, 'updates', flush=True)
     counts = {group: {k: [len(values & found[k]), len(values)] for k, values in subset.items()}
               for group, subset in groups.items()}
-    dest = checkpoints[-1].with_name('lineage-' + checkpoints[-1].stem + '.json')
+    # Report row numbers, not question texts. Remove even digit-pattern and distractor
+    # matches for a conservative sensitivity analysis on the original panel order.
+    exclude = {g: [i for i, row in enumerate(rows) if any(v in found[k] for k, v in row.items())]
+               for g, rows in examples.items()}
+    prefix = 'lineage-final-' if independent else 'lineage-'
+    dest = checkpoints[-1].with_name(prefix + checkpoints[-1].stem + '.json')
     with dest.open('x') as out:
-        json.dump({'chain': chain, 'distinct_matches': counts}, out, indent=2)
+        json.dump({'chain': chain, 'distinct_matches': counts, 'exclude': exclude}, out, indent=2)
     print('OVERLAP', dest, counts, flush=True)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('checkpoints', type=Path, nargs='+')
-    audit(parser.parse_args().checkpoints)
+    parser.add_argument('--independent', action='store_true', help='Include sealed inputs only after model selection')
+    args = parser.parse_args()
+    audit(args.checkpoints, args.independent)
