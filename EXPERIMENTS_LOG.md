@@ -3525,6 +3525,12 @@ The best case for the mask was public dialogue: 10 earlier-location pair gains f
 
 At 16:41 started `ordinary-words` (separate experiment on everyday cause and effect; not the name of the loss control). Hold out COPA and OpenBookQA, check whether A/B predictions change with options and remain semantically correct.
 
+### 25 December 16:43 UTC · A second way to ask the same causal questions
+
+Before everyday lessons, the free response was one letter and stop for only 17/500 COPA dev cases. Restricted to A and B, the model picked B on 489/500 first layouts, and stayed with the same letter across 489/500 reversals. That makes it hard to tell whether it doesn't know the answer or doesn't know how to output it.
+
+`cause_text.py` uses the same 500 development items and asks for the **text** of the best choice, not a letter. Require a stopped response matching the whole option, ignoring only outer whitespace. Repeat with both orders. Then exchange premises among the 250 cause questions and separately among the 250 effect questions, keeping options fixed. All 500 premises changed; each appears once in each condition. Compare against agreement with the **old** key, not a new truth label. A correct copy alone isn't causal reasoning. A 24-token allowance exceeds the longest correct option (15 tokens plus stop). Run after the current block to keep the 2080 exclusive; no blind data involved.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
