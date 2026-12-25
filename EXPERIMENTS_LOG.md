@@ -3372,6 +3372,31 @@ Prepared two 12K plans using the actual [bAbI v1.2](https://huggingface.co/datas
 - `support_score.py` always tests full stories. Use 100 withheld examples per task, with a second presentation changing names, nouns and locations throughout. No full evaluation paragraph occurred in either training view. Individual facts recur. All 1,000 prompts and all 600 open-answer targets change. Require both presentations for paired credit. Compare to the existing independent tracking and application tasks.
 - [ProofWriter](https://arxiv.org/abs/2012.13048) gives an additional transfer check: 300 distinct [open-world development theories](https://allenai.org/data/proofwriter) and 900 claims. Equal true/false/unknown **within** each theory; one needs all three. The 100 theories at each depth require 0, 1 or 2 steps for their decided claims; unknown means no proof either way. No ProofWriter training: the archive doesn't state redistribution/training terms. These are development subsets, not official scores. Combined 2,900-item identity `7b49fa60123b2d`. Both plans remain untrained.
 
+### 25 December 14:44 UTC · Removing a tool works. Substituting a similar tool doesn't.
+
+| Measure | Before | 6K | 12K | 20K |
+|---|---:|---:|---:|---:|
+| APIGen correct name and arguments /3,512 | 1,828 | 2,072 | 2,258 | 2,191 |
+| Correct both menu orders /3,512 | 1,571 | 1,836 | 2,075 | 1,999 |
+| Tried a call after removal /3,512 (lower better) | 3,476 | 1,036 | 700 | 329 |
+| Correct both ways and no call after removal /3,512 | 2 | 1,365 | 1,680 | 1,820 |
+| v3 correct /720 | 286 | 309 | 295 | 294 |
+| Both calls and changed results /100 | 40 | 47 | 40 | 44 |
+| Near / far replacement errors, each /200 | 200 / 200 | 200 / 86 | 200 / 72 | 200 / 1 |
+| Different task structures completed /72 | 8 | 13 | 17 | 11 |
+| Requests asking for the needed field /52 | 7 | 1 | 3 | 0 |
+| Both short arithmetic changes /64 | 41 | 32 | 33 | 42 |
+| Both edited review labels /191 | 155 | 163 | 151 | 151 |
+| SVAMP bare question /700 | 24 | 17 | 18 | 24 |
+
+Continue from `dispatch-words/step-20000.pt` (`e7712b0c7847…`, 72K from the base). The 12K snapshot leads on positive external calls; the next 8K loses 67 there but prevents 371 more false calls and gives 140 more paired successes. Responses to unrelated tools are real stopped refusals in 199/200 private lookups. On APIGen that's only a first-token check. Nine retries, 3,103 MiB allocated peak, ~101 ms/update late in the run.
+
+**Not just the call bias.** For each request compare log odds of the first call token against all other tokens with and without its function. On APIGen the correct menu wins 1,902 → **3,505/3,512** pairs; area under the ROC curve goes from .512 to .993. Median log odds for the offered tool barely move (+7.33 to +7.34) while the missing tool falls from +7.30 to −3.46. No threshold used to produce the table.
+
+On close substitutions the correct menu now wins 162/200 (up from 46), including 82/100 with a fixed opaque name and changed description. But the median separation is only +0.17 log odds, both menus score over +7 and the unpaired AUC is .648. No reliable global cutoff. On the live clarification check, 51/52 valid one-field calls but **52/52 guessed calls** with two required fields and one supplied. Weather still asks for a day even though the city is sufficient. Prioritize schema and state, not merely withholding more often.
+
+**Before the next fork.** When the answer must be digits, always returning `2` gets 55/700 SVAMP development stories on this distribution, more than the current 24. Giving the model the actual equation yields 77, but it also fails to obey the answer format. On 544 one-step problems with both operands available, 21 exact unassisted answers vs 10 with a named calculator and five with aliases, counting only valid calls followed by the answer. For matched reading, 0/189 QuaRTz and 21/418 ROPES pairs, vs 0 and 16 without background. Zero strict correct COPA reversals. Started the worked-solution branch at 14:44.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
