@@ -33,6 +33,7 @@ The notebook is chronological. To follow one question across several days:
 - **Was it worth continuing to 10B?** [Validation by dataset, cost and recovery](#25-december--continuing-the-8k-run-to-10b-tokens) and [the matched tool-calling repeat](#25-december--tool-calling-after-10b-tokens).
 - **Did the 5B base learn tool calls?** [Fine-tuning and the v1 comparison](#24-december--tool-calling-after-5325b-tokens) and [why menu order matters](#why-can-a-shuffled-menu-still-change-the-call).
 - **Would reasoning practice help an assistant?** [Why compare it with lookup?](#proposed-pilot-reasoning-practice-or-more-direct-qa) · [10B post-training runs and results](#25-december--teaching-the-10b-base-to-answer-or-call).
+- **Does a thinking step change the answer?** [Control tokens, counterfactuals and outcome rewards](#25-december--does-a-thinking-step-change-the-answer).
 
 - **What changed in the loop?** [Pass conditioning](#19-december-0329-utc--keep-the-existing-gates-drop-extra-conditioning), [working memory](#20-december-1226-utc--working-memory-at-1008m-targets), [two versus three passes](#20-december-1955-utc--neither-removing-convolution-nor-adding-a-third-reader-pass-pays-off), [attention residuals](#20-december-1504-utc--default-to-attention-residuals-in-new-experiments) and [MTP](#20-december-2122-utc--verified-mtp-speed-at-1008m).
 - **Where should the parameters go?** [Narrow centres](#19-december-0433-utc--more-small-layers-helped-context-not-yet-coherent-output), [wider edges](#20-december-0942-utc--wider-edges-at-1008m), [parallel branches](#19-december-2203-utc--close-the-parallel-comparison) and [convolution versus local attention](#21-december-1049-utc--the-original-and-all-three-local-attention-counts-at-76k).
@@ -3828,6 +3829,21 @@ uv run --locked python scripts/waltzer_assistant/reply.py "$ckpt" --spaced \
 ```
 
 Without `--ask`, send one JSON request per line on stdin. A `tool_call` is a proposal, not execution or permission to execute it. Use only offline examples. For the complete evidence, see `*-step-12000.json` in `combined-words/`: `confirmation`, `remaining`, `independent`, `applications`, `switch-final`, `external-final`, `calculator-final`, `choice-final`, `cause-text-final`, `lineage-final`, `presentation` and `fields`. Reports are write-once. No publication or hosted inference. Ruff passed the 64 Python files touched in this session. The wider directory has 50 existing findings in 19 other scripts; not changed here.
+
+## 25 December · Does a thinking step change the answer?
+
+### 22:05 UTC · A new assistant fork, not a new base
+
+Start with `assistant-rd-20261225/combined-words/step-12000.pt`, the selected assistant after 10,000,793,600 pretraining positions and 164,000 assistant updates. It could propose exact calls, but it called even on all 16 supplied facts in the previous application check. It got both sides of only 2/48 changed-fact YES/NO pairs. Those are now diagnostics, not unseen tests.
+
+`think_base.py` created `trained-models/waltzer/assistant-think-20261225` locally on the RTX 2080. It reloaded and compared the FP32 export tensor by tensor. Old IDs 0–32,767, including EOD at 32,767, are unchanged. `<THINK>` and `<END_THINK>` take 32,768 and 32,769. The next 62 IDs are inactive. Each new row adds 512 tied input/output weights and one bias: 53,744,638 → 53,777,470 parameters. The two active rows blend the embeddings of a boundary and related words, with a low prior. No new BPE merges or re-packing. Start AdamW afresh in both arms. The checkpoint SHA starts `8a1567948b9d`, the new FP32 weights `3195b7635916` and the tokenizer `29e3eb30983a`. `origin.json` holds the complete identities.
+
+**Design before seeing any scores:**
+
+- [Scratchpads](https://arxiv.org/abs/2112.00114) helped on algorithmic tasks, not evidence by itself for general reasoning here. Direct and planning copies get the same visible prompts, targets, order and replay. Only the latter has short, generated operation labels between two controls during training. No gold operations at inference. Compare whole answers, not losses over different target streams.
+- [When2Call](https://aclanthology.org/2025.naacl-long.174/) separates calling, asking and declining. Test a fourth case: enough evidence to answer directly. Change capability assignments without moving the handles. Change a fact, reverse field order, change the question, or flip a rule. [Counterfactual evaluation](https://aclanthology.org/2024.naacl-long.102/) motivates requiring the **entire** contrast, not just one answer.
+- For [leave-one-out REINFORCE](https://arxiv.org/abs/2402.14740), sample several completions per request. Only a correct, terminated answer or a complete correct proposal can earn credit. No reward for length, mentioning a tool or emitting THINK. Measure mixed-success groups first: uniform rewards carry no relative signal. [Yue et al.](https://arxiv.org/abs/2504.13837) motivate checking whether training is just concentrating on answers the model could already sample.
+- Separate generated development domains from training. Use public transfer and previous diagnostics to catch regressions. Hold back an independently authored set of 84 contrast groups, 240 records by construction, until after selection (`cf_blind.py`, SHA-256 `6302fec4aff5b3ee6dbf448cd7851366e80acf7434e912e9c490d19a9ce406e9`). No access to predictions or prompts from that set during iteration. No external services, paid compute or execution of calls.
 
 ## Research notes and hypotheses
 
