@@ -6,6 +6,7 @@ uv run --locked python scripts/waltzer_assistant/reply.py "$checkpoint" --spaced
 One independent JSON object per line: tools (name, description, ordered parameters)
 and messages (user/assistant/tool). To provide a result, include the assistant call
 and your own tool message. A well-formed proposal is not a guarantee of correctness.
+THINK checkpoints use word boundaries automatically and return only the final turn.
 """
 
 import argparse
@@ -43,9 +44,69 @@ def _proposal(tokenizer, tools, ids, spaced):
     return {'role': 'assistant', 'tool_call': {'name': name, 'arguments': args}}
 
 
+MAX_PLAN = 24
+
+
+def mask_runtime_tokens(logits, controls):
+    """The host opens the turn. Spare vocabulary rows are never actions."""
+    logits[:, controls['<ASSISTANT>']] = -torch.inf
+    if '<RESERVED_00>' in controls:
+        logits[:, controls['<RESERVED_00>']:] = -torch.inf
+
+
+class Turn:
+    """Read one optional bounded operation followed by one answer or tool proposal."""
+
+    def __init__(self, tokenizer, tools, *, spaced):
+        self.tokenizer = tokenizer
+        self.controls = tokenizer.control_token_ids
+        self.tools = tools
+        self.spaced = spaced
+        self.tokens = []
+        self.planning = False
+        self.visible_start = 0
+        self.response = None
+
+    @property
+    def called(self):
+        """Count a call attempt even if the proposed name or arguments are invalid."""
+        return (len(self.tokens) > self.visible_start and
+                self.tokens[self.visible_start] == self.controls['<TOOL_CALL>'])
+
+    def fail(self, message):
+        """Do not return an unfinished operation as answer text, even on errors."""
+        self.response = {'error': message}
+        if '<THINK>' not in self.controls:
+            self.response['raw'] = self.tokenizer.decode(self.tokens)
+
+    def accept(self, token):
+        """Include the sampled stop or first invalid marker in the trajectory."""
+        ids = self.controls
+        self.tokens.append(token)
+        if len(self.tokens) == 1 and token == ids.get('<THINK>'):
+            self.planning = True
+        elif self.planning:
+            if token == ids['<END_THINK>'] and len(self.tokens) > 2:
+                self.visible_start = len(self.tokens)
+                self.planning = False
+            elif token not in self.tokenizer.vocabulary or len(self.tokens) > MAX_PLAN + 1:
+                self.fail('invalid or overlong operation')
+        elif token == ids['<EXECUTE>'] and self.called:
+            fields = self.tokens[self.visible_start + 1:-1]
+            self.response = _proposal(self.tokenizer, self.tools, fields, self.spaced)
+        elif token == ids['<END_OF_DOCUMENT>'] and not self.called:
+            self.response = {'role': 'assistant', 'content': self.tokenizer.decode(self.tokens[self.visible_start:-1])}
+        elif token not in self.tokenizer.vocabulary and not (
+            (token == ids['<TOOL_CALL>'] and len(self.tokens) == self.visible_start + 1)
+            or (token == ids['<DELIMETER>'] and self.called)
+        ):
+            self.fail('unexpected control')
+
+
 @torch.inference_mode()
 def reply(model, tokenizer, request, *, spaced, limit=128):
     """Generate one complete turn, using only the submitted prefix and previous predictions."""
+    spaced = spaced or '<THINK>' in tokenizer.control_token_ids
     request = spaced_case(request) if spaced else request
     prefix = format_prefix(tokenizer, request)
     budget = min(limit, model.embeddings.context_length + 1 - len(prefix))
@@ -53,35 +114,25 @@ def reply(model, tokenizer, request, *, spaced, limit=128):
         raise ValueError('No room to generate in this context')
     ids = torch.tensor([prefix], dtype=torch.long, device='cuda')
     position = ids.new_full((1,), len(prefix))
-    controls = tokenizer.control_token_ids
-    call = controls['<TOOL_CALL>']
-    end = controls['<END_OF_DOCUMENT>']
-    execute = controls['<EXECUTE>']
+    turn = Turn(tokenizer, request['tools'], spaced=spaced)
     cache = DecodeCache()
-    output = []
     with autocast():
         logits = model.prefill(ids, cache)
         for i in range(budget):
-            # The host already opened this assistant turn. Do not constrain tool or answer content.
             finite = torch.isfinite(logits).all()
-            logits[:, controls['<ASSISTANT>']] = -torch.inf
+            mask_runtime_tokens(logits, turn.controls)
             winner = logits.argmax(-1, keepdim=True).masked_fill(~finite, -1)
             token = winner.item()
             if token == -1:
                 raise FloatingPointError('Non-finite reply logits')
-            if token == execute and output[:1] == [call]:
-                return _proposal(tokenizer, request['tools'], output[1:], spaced)
-            if token == end and all(t in tokenizer.vocabulary for t in output):
-                return {'role': 'assistant', 'content': tokenizer.decode(output)}
-            if token not in tokenizer.vocabulary and not (
-                (token == call and not output) or (token == controls['<DELIMETER>'] and output[:1] == [call])
-            ):
-                return {'error': 'unexpected control', 'raw': tokenizer.decode([*output, token])}
-            output.append(token)
+            turn.accept(token)
+            if turn.response is not None:
+                return turn.response
             if i + 1 < budget:
                 logits = model.forward_graph_token(winner, cache, position)
                 position.add_(1)
-    return {'error': 'incomplete turn at token limit', 'raw': tokenizer.decode(output)}
+    turn.fail('incomplete turn at token limit')
+    return turn.response
 
 
 def main():
