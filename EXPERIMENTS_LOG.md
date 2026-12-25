@@ -3591,6 +3591,32 @@ For the first two rows, count **only** a change in the initial call token's pref
 - Validated each pair's requested property, qualifier, argument, positive result and negative substitution. No overlap with the evaluation operation names or exact APIGen descriptions and requests. `properties-words` `38f40bb25cf4d5` has precisely the previous 6,400 non-intervention batches (`63f807152eed5e`); overall 826,187 vs 828,681 target positions. Unlike the original comparison this **does** change target names, result space, domains and phrasing. It tests a recipe, not the isolated causal effect of the number of properties.
 - Require increased successful **both-order calls + answer + both refusals** on unseen services. Also inspect public APIs and the earlier 24 services; reducing positive calls indiscriminately does not count. Do not change the runtime call threshold.
 
+### 25 December 18:21 UTC · A real change in operation selection, not reliable argument selection
+
+`school-words/step-16000.pt`, SHA `c654f1066cb9…`, 1,504 seconds of optimization, 142K cumulative updates in this branch. Held development questions, not accuracy on the TinyGSM lessons:
+
+| Outcome | Before | After |
+|---|---:|---:|
+| SVAMP answer from story /700 | 61 | 137 |
+| Answer given equation /700 | 350 | 387 |
+| Correct named operation /544 one-step | 162 | 429 |
+| Correct arguments given the name /544 | 200 | 240 |
+| Correct named call and final number /544 | 66 | 179 |
+| Same with arbitrary operation names /544 | 72 | 107 |
+| Named call exact in both menu orders /544 | 34 | 150 |
+| Named solved, only two numbers /220 | 44 | 130 |
+| Named solved, extra numbers /324 | 22 | 49 |
+| Both edited review labels /191 | 156 | 161 |
+| Natural inference triples /200 | 12 | 24 |
+| SGD both orders /1,413 | 573 | 504 |
+| APIGen both orders and no false call /3,512 | 1,602 | 1,495 |
+
+**What improved?** 104 unaided gains vs 28 losses, +10.9 points (rough paired interval +7.7 to +14.0). All 700 returned a number. Named calculator solved +20.8 points, opaque +6.4. For 99 stories with only two numbers and both operands ≤20, supplied equations went from 97 to 99 correct, story-only from 31 to 63. On 26 natural story patterns with different numbers and final questions requiring different operations (normalize body digits, take the first lexicographic differing pair per pattern), the correct operation on **both** improved 4 → 21. Correct arguments on both stayed 3. Complete solutions on both 1 → 0. This small diagnostic changes numbers too, not a clean question-only intervention.
+
+**Limits.** Solved 25/100 addition, 84/287 subtraction, 24/53 multiplication, 46/104 division. Always subtracting the smaller of the first two numbers from the larger would already produce 150 exact named actions and 155 answers by value. With distractors, 217/275 failures named the right operation but couldn't deliver the right call. Only 38/544 exact across both menu orders AND both naming schemes. Controlled arithmetic pairs regressed 29 → 9/64: 75 → 30 strict individual responses /128, or 79 → 54 if a stopped reply ending in the right number counts. This isn't just formatting.
+
+The familiar free-form apple prompt now gets `5 - 2 = 3.`; both digit-only directions correct. Watered seed: `The seed will grow and grow.` Correct Manchester action both orders, but one missing-city prompt called weather with `today` as the city. Supplied numbers 35 → 20/44. Seven-group mean 38.2 → 38.7. Keep as the next **reasoning** parent because of the new behavior; retain the earlier tool candidates. Started the independent property fork from `ordinary-words` at 18:20. It does not inherit maths training.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
