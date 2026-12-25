@@ -1,7 +1,7 @@
 """Does Waltzer copy a plausible choice, and does that choice depend on the premise?
 
 uv run --locked python scripts/waltzer_assistant/cause_text.py "$checkpoint"
-Uses only COPA development. A mismatched stem measures agreement with the old key, not accuracy.
+Reserve --final for the frozen model. A mismatched stem measures agreement with the old key, not accuracy.
 """
 
 import argparse
@@ -19,9 +19,9 @@ from tool_calling.prepare_data import _sha256
 from word_boundaries import spaced_case
 
 
-def _cases(root):
+def _cases(root, final):
     """Rotate stems within each direction; keep alternatives, phrasing and answer positions fixed."""
-    items = list(causal(root, False))
+    items = list(causal(root, final))
     rng = Random(4731)
     for kind in ('cause', 'effect'):
         source = [item for item in items if item[4] == kind]
@@ -36,14 +36,15 @@ def _cases(root):
 
 
 @torch.inference_mode()
-def evaluate(checkpoint):
+def evaluate(checkpoint, final):
     """Count only stopped, unforced responses matching the entire sentence, including punctuation."""
-    path = checkpoint.with_name(f'cause-text-{checkpoint.stem}.json')
+    name = 'cause-text-final' if final else 'cause-text'
+    path = checkpoint.with_name(f'{name}-{checkpoint.stem}.json')
     if path.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct immutable checkpoint')
     lab = checkpoint.parent.parent
     model, tokenizer = load(lab, checkpoint)
-    cases = list(_cases(lab / 'external'))
+    cases = list(_cases(lab / 'external', final))
     with autocast():
         outputs = answers(model, tokenizer, [c[-1] for c in cases], budget=24)
     rows = []
@@ -67,4 +68,6 @@ def evaluate(checkpoint):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('checkpoint', type=Path)
-    evaluate(parser.parse_args().checkpoint)
+    parser.add_argument('--final', action='store_true')
+    args = parser.parse_args()
+    evaluate(args.checkpoint, args.final)

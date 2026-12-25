@@ -3531,6 +3531,25 @@ Before everyday lessons, the free response was one letter and stop for only 17/5
 
 `cause_text.py` uses the same 500 development items and asks for the **text** of the best choice, not a letter. Require a stopped response matching the whole option, ignoring only outer whitespace. Repeat with both orders. Then exchange premises among the 250 cause questions and separately among the 250 effect questions, keeping options fixed. All 500 premises changed; each appears once in each condition. Compare against agreement with the **old** key, not a new truth label. A correct copy alone isn't causal reasoning. A 24-token allowance exceeds the longest correct option (15 tokens plus stop). Run after the current block to keep the 2080 exclusive; no blind data involved.
 
+### 25 December 17:17 UTC · Can follow both formats, weak evidence of causal discrimination
+
+`ordinary-words/step-18000.pt` (`d3193087d551…`), 118K total updates, 1,733 optimizer seconds for this phase. The actual packed two-choice letter answers were 3,354 A and 3,394 B. On the exact wording used for scoring they were 1,140 A and 1,130 B. Answer imbalance doesn't explain the scale of the bias.
+
+| COPA development /500 | Parent | +6K | +12K | +18K |
+|---|---:|---:|---:|---:|
+| Valid letter and stop | 17 | 500 | 500 | 500 |
+| Correct, original layout | 10 | 250 | 246 | 250 |
+| Correct in both orders | 0 | 0 | 5 | 9 |
+| Same ranked letter on reversal | 489 | 500 | 485 | 485 |
+
+At +6K, B every time. At +12K, A on 490 original layouts. At +18K, A on 482, including **all 250** consequence questions. Mean top-letter correctness over both layouts 50.3%. OpenBookQA 25.8%, with the supporting fact 26.3% (four options). That's not a demonstration of reasoning.
+
+**Asking it to copy the sentence instead:** exact complete choices went from 0 to 498/500. Now 266/500 correct in the first order, 265 in reverse; 190 right in both orders and **156 consistently wrong**. Replacing each premise with a different premise of the same type gave 255 and 252 matches to the original key, and 170 both orders. Original-layout difference +11 (48 gains, 37 losses, approximate paired interval −1.4 to +5.8 points); both-layout +20 (56 gains, 36 losses). Large improvement in binding a phrase rather than a letter, small possible contribution from the actual situation. Reserve the same two response formats and premise control for COPA test, after freezing. `"The seed will grow."` on the familiar prompt, still `"She has 5 + 2 = 7"` on the open apple question, 3 when asked for the digit. Single examples are not the result.
+
+**Keep as a fork, not an overall winner yet.** V3 339/720; both menu orders 241 → 277/681, all layouts 106 → 130/431 (39 gains, 15 losses). Both changed results 47 → 53/100. SGD both orders 534 → 561/1,413. Costs: complete clarifications 33 → 24/52, APIGen wrong actions when unavailable 824 → 1,292/3,512, joint 1,579 → 1,280. Mean development groups 37.0 → 37.7. No attribution to ordinary questions alone: the mix also included 16,200 field-binding presentations.
+
+Next start the matched unrelated and same-service replacement arms from here, specifically because the stronger binding is coupled to worse refusal. Current 200/200 calls with the right operation, **200/200 also with its near replacement**, 119/200 with the unrelated replacement. Positive call odds exceed corresponding near-negative odds in 138/200; AUC 0.597, only 0.557 with uninformative function names. Need to preserve actual correct calls and replies, not simply suppress them.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
