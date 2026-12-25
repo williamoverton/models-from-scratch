@@ -3894,6 +3894,30 @@ Early transfer (old / direct 2K / THINK 2K): 185 / 381 / 225 exact on 1,152 stru
 
 **What is the extra step doing?** [Pause tokens](https://arxiv.org/abs/2310.02226) motivate controlling for extra computation, although those models also saw delays in pretraining. [Intervening on reasoning](https://arxiv.org/abs/2307.13702) motivates testing actual dependence. On development pairs where both requests produced complete operations, `cf_intervene.py` keeps the model's generated operation, replaces its content with the same number of period tokens, or swaps in its counterpart's operation. The unchanged condition checks replay drift. The others are diagnostic, possibly out of distribution, not candidate models. No inserted human answer or reference operation.
 
+### 22:38 UTC · Reinforcement learning changed decisions, not consistently for the better
+
+From `think/step-2000.pt`, both arms received 6,000 more prompts with identical labels, no earlier replay and the same 1,000 optimizer steps. `labels` took 79.2 s, `rloo` 834.7 s (**10.5×**), 1,904 vs 3,437 MiB peak. Neither retried a step. RLOO sampled 273,127 tokens: 9,026/24,000 exact replies, 4,466 invalid, 3,969/6,000 prompts solved at least once, 3,355 had both a success and failure. Sample accuracy by quarter 36.0%, 35.6%, 38.3%, 40.6%. These are changing training questions, not held-out performance.
+
+| Greedy outcome | Parent | Labels | Labels + RLOO |
+|---|---:|---:|---:|
+| Original exercises /1,728 | 672 | 770 | 770 |
+| Exact call token sequences /288 | 87 | 115 | 122 |
+| Called when unnecessary /1,440 ↓ | 101 | 97 | 115 |
+| Correct with and without supplied fact /96 | 25 | 31 | 40 |
+| Clarify **and** call on supplied follow-up /96 | 0 | 2 | 2 |
+| Arithmetic both directions /96 | 8 | 13 | 17 |
+| Broader service + language /1,152 | 225 | 390 | 448 |
+| Actual service request /96 | 65 | 11 | 28 |
+| Same request, fact provided /96 | 5 | 42 | 47 |
+| Unsupported /96 | 3 | 55 | 56 |
+| Service call plus all result variants /96 | 3 | 2 | 6 |
+| Public APIGen both orders /96 | 60 | 53 | 53 |
+| v3 both orders /96 | 36 | 25 | 29 |
+| Wrong calls when removed /96 ↓ | 19 | 13 | 15 |
+| BoolQ /64, SVAMP /96 | 41, 25 | 38, 20 | 37, 20 |
+
+The tie hides **36 rescues and 36 regressions**. On broader development, 112 rescues vs 54 regressions (+5.0 percentage points, descriptive paired 95% interval +2.9 to +7.1, 3,000 resamples of whole scenario IDs). SFT-only replaced needed calls with `UNAVAILABLE` 28 times and copied the literal formatting hint `Found: <value>` 18 times. RL recovered 17 exact calls with zero losses on those 96 requests, but also took unnecessary actions 104 vs 62 times across 1,056 non-call rows. It couldn't recover the parent’s tool coverage. Don't promote either pilot or equate a training reward curve with general reasoning. The next comparison restores replay and varies **where** the operation is supervised.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
