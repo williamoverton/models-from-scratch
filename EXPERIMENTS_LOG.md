@@ -3266,6 +3266,34 @@ Between `transfer-words` 8K and 16K, correct v3 proposals rose from 161 to 176. 
 
 **Preparation correction, before training.** `word_boundaries.py` didn't yet treat the two new public extractive families like other copied spans. Only 78/2,628 QuaRTz training choices and 652/5,030 ROPES spans occurred as the required token sequence. With aligned starts: **2,628 and 4,857**. Quarantined the two 13:01 preparations. Only the 4,800 QuaRTz and 5,760 ROPES answer presentations changed per plan, verified by decoding every difference. Use `worked-words` `29889dd3688b79` and `assisted-words` `b5f8ba4d1c8acf` (1,810,025 and 1,851,578 targets). Identical shared batches `992d08e63dcb4153`, 13,440 matched results still agree. No earlier plan contained either family.
 
+### 25 December 13:30 UTC · A real gain on reviews, and why the calls still fail
+
+Finish `transfer-words` at 44K total (`1d3d2c4c7039…`, 2,688 s for this 24K segment, 10 overflow retries, no dropped updates). Use that **unaveraged** checkpoint and its optimizer for both 8K catalog forks. The new peak isn't the best checkpoint for everything.
+
+| Development outcome | Before this 24K | After |
+|---|---:|---:|
+| v3 exact call /720 | 108 | 188 |
+| Exact both menu orders /681 | 52 | 122 |
+| Handles all four menu and field orders /431 | 0 | 33 |
+| Both changed results correct, including initial call /100 | 5 | 21 |
+| External exact first action /3,512 | 1,071 | 1,505 |
+| External exact both orders and refrains if removed /3,512 | 0 | 2 |
+| Both human-edited review polarities /191 | 0 | 163 |
+| Human entailment triples /200 | 1 | 8 |
+| BoolQ /192 | 104 | 128 |
+| SVAMP story / equation, each /700 | 29 / 0 | 17 / 28 |
+
+**353/382** natural film review labels correct, with 196 YES and 186 NO, after starting at 382 YES. There was real transfer from the human-edited training pairs; no individual development review allowed in that training source. Don't generalize to Amazon reviews before confirmation. The harder natural inference task got 331/600 answers individually but only 11/200 triples received three different answers.
+
+**Results vs tools.** Given the right action and observation it included the right number on **200/200** changed responses, vs 42/200 if it also had to propose the action. Only 8/52 correct clarification questions, 28/44 correct supplied numbers without a call. Manual weather checks over-applied the learned date question even to a one-city schema, and both directions of the digit-only apple question got 7. Both short dialogue and location stayed 32/32. A subset improved; this isn't a reliable assistant.
+
+**Diagnostic runs on the same GPU:**
+
+- `quoted_arguments.py` improved aligned API calls 1,071 → 1,212 at the older endpoint and **1,505 → 1,653** after transfer. Both orders 1,198 → 1,297. Only 61 one-field matches with bare argument output against the unmodified prompt. Not a case of the answer merely missing its wire separator. Padding the input can change literal text, so do **not** silently alter the interface. These scores are separate.
+- `decision_loss.py`: the first payload token of a tool name or argument accounts for **375/531** first v3 mistakes and **1,575/2,005** external mistakes. The remaining name tokens account for 19.2% of all v3 targets but 0.3% of loss. Replies after their initial token account for 48.7% of v3 loss. These FP16 diagnostic passes use batches of eight, with the full trace on v3, vs ten truncated at the first action: 189 vs 188 and 1,507 vs 1,505 exact. Keep the established headline protocol. [TL-Training](https://aclanthology.org/2025.findings-emnlp.15/) and [BalanceSFT](https://aclanthology.org/2026.findings-acl.900/) motivate a controlled comparison emphasizing decision points, not copying the other tokens of a name or writing boilerplate. Neither result is from a nano model.
+- `average.py` over five transfer snapshots gives **204/720** and **130/681** v3, 35/64 arithmetic pairs (vs 25) and both digit-only apple questions right. But supplied facts fall from 28 to **6/44**, BoolQ from 128 to 113, and both weather and seed prompts still fail. Save `smooth-transfer` as an inference comparison only (`3053a9401c44…`), not a winner.
+- [Question format at 58M–3B](https://pcudrano.github.io/assets/pdf/cudrano2026towards.pdf) motivates checking both *free letter plus stop* and *best logit among the available letters*. On [COPA](https://asgordon.github.io/copa.html) dev the latter selects B 499/500 times and the same letter after every reversal; only 17 valid free answers and nine correct. On [OpenBookQA](https://huggingface.co/datasets/allenai/openbookqa/tree/388097ea7776314e93a529163e0fea805b8a6454) validation, best-letter 124/500 without and 121/500 with the fact. No causal evidence here. No OpenBookQA training (license unspecified); keep COPA test untouched until the final single evaluation.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
