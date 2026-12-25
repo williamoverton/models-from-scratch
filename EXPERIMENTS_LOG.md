@@ -3124,6 +3124,27 @@ The data stays under `trained-models/waltzer/assistant-rd-20261225/`. `sources/`
 
 Both prepared plans have **96,000 rows and exactly the same 2,978,123 target tokens in the same order** (target digest `823537f80730…`, shared sequence `2ef323272edc…`). Inputs differ by 0.58%: 13,808,277 vs 13,889,043. Preserve progress every 500 successful updates, including the exact next record offset. `scripts/waltzer_assistant/{foundation_data,lesson_plan,posttrain}.py` contain the commands. Select on changed-fact pairs, unseen calls in both orders, unnecessary calls, grounded replies and dialogue, not average training loss. Keep confirmation, UCI Amazon reviews and CoQA out of model selection.
 
+### 11:07 UTC · Valid output isn't the same as a correct decision
+
+The shared start completed in **390.4 seconds** of training (97.6 ms/update, 3,119 MiB peak allocated, three FP16 retries). Mean loss over complete 100-update logs fell from 1.991 in the first 500 steps to 1.300 in the last 500. `warm/step-4000.pt` (`ace5fd0a012f…`) is the frozen fork point.
+
+The [scorer](scripts/waltzer_assistant/score_assistant.py) generates short replies greedily without option masks or repairs, up to 64 tokens. A clean stop is mandatory. `YES`/`NO` must match literally. Ordinary short answers may differ in case, whitespace or trailing `.?!`. A dialogue must answer both turns correctly after feeding back the model's actual first answer. A call must match the greedy prefix from `<TOOL_CALL>` through `<EXECUTE>`; agreeing after an earlier wrong token gets no credit. We check against the reference in one forward pass. The separate argument score supplies the name. No tool is run.
+
+| Shared start | Result | What failed |
+|---|---:|---|
+| BoolQ, 96 of each label, unique passages outside the training pool | 97/192 | 192 legal outputs, **191 `YES`** |
+| Strict binary everyday questions and reviews | 36/48 | Same questions with the options reversed: 25/48. Both facts right in 12/24 vs 1/24 pairs. |
+| Short customer reviews | 25/32 | Said yes to a refund request. |
+| Dialogue | 9/32 | First answer 32/32. On the second, changed `noodles` into `pasta`. |
+| Two people's locations | 6/32 | Both versions right in 0/16 pairs. |
+| SQuAD answer present / absent | 7/96 · 87/96 | Abstained on 82 of the 96 answerable passages. |
+| Transfers and locations / maths / deductions | 10/128 · 0/128 · 23/128 | Only 2/192 changed-fact pairs fully correct. |
+| Exact v3 calls / changed-value pairs after a supplied call | 0/720 · 34/100 | No positive tool training yet. |
+
+The 1,520-row development panel (`34d2ca0fadbe…`) separates new wording within each lesson family from 144 independently authored transfer questions. V3 uses 720 requests across twelve schemas, including 681 scored again in reverse order. The 100 changed-result pairs reproduce the earlier fixed lookup sample. Count just the supplied numeric value, amount or time, with no extra numbers. This does not certify the units or surrounding text.
+
+**A measurable obstruction.** Consider `noodles`. In the prompt the leading space and word are a single token, `23752`. At the start of an answer the same word is `[110, 743, 752]`. On the 32 dialogue and 32 location cases, **none** of the bare desired words occur as complete token sequences in the question, versus all 64 with a leading space. For v3, every argument is available as a literal span in 265/720 requests, rising to 599/720 if serialized with a space. For SQuAD, 25/96 → 94/96 if the start of the user field gets a space too. That's an opportunity to copy, not an accuracy gain. Test a reversible boundary treatment against the same examples; do not relax exact binary answers or force a tool choice.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
