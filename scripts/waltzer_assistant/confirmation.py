@@ -83,7 +83,7 @@ def _dialogue(model, tokenizer):
 @torch.inference_mode()
 def run(checkpoint):
     """Persist each outcome without republishing external stories or review texts."""
-    path = checkpoint.with_name(f'confirmation-{checkpoint.stem}.json')
+    path = checkpoint.with_name(f'independent-{checkpoint.stem}.json')
     if path.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct frozen checkpoint')
     model, tokenizer = load(checkpoint.parent.parent, checkpoint)
