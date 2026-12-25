@@ -48,6 +48,14 @@ These are fresh copies with identical draws, not continuations of the first two 
 
 To investigate a planning checkpoint, run `uv run --locked python "$scripts/cf_intervene.py" "$fork/broad-think/step-8000.pt"`. It compares the original operation, an equal number of periods and the operation generated on the opposite prompt. Only pairs where both operations completed are eligible. Check the unchanged-prefix control first. This measures sensitivity to interventions, not ordinary task accuracy.
 
+### Check whether arithmetic transfers
+
+```sh
+uv run --locked python "$scripts/cf_score.py" "$fork" arithmetic "$parent" "$fork/broad-focus/step-8000.pt"
+```
+
+For each of 48 starting-count/change combinations, the assistant must get **both** gaining and losing apples right. The first four versions use the same operands and results: a calculation, a story, a change described from the other person's perspective, or a story where the starting count must first be worked out. The fifth shifts starting counts beyond the generated lessons' range. This isn't a test of unseen numbers in pretraining.
+
 ## Measure the reward signal
 
 ```sh

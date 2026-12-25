@@ -3918,6 +3918,14 @@ From `think/step-2000.pt`, both arms received 6,000 more prompts with identical 
 
 The tie hides **36 rescues and 36 regressions**. On broader development, 112 rescues vs 54 regressions (+5.0 percentage points, descriptive paired 95% interval +2.9 to +7.1, 3,000 resamples of whole scenario IDs). SFT-only replaced needed calls with `UNAVAILABLE` 28 times and copied the literal formatting hint `Found: <value>` 18 times. RL recovered 17 exact calls with zero losses on those 96 requests, but also took unnecessary actions 104 vs 62 times across 1,056 non-call rows. It couldn't recover the parent’s tool coverage. Don't promote either pilot or equate a training reward curve with general reasoning. The next comparison restores replay and varies **where** the operation is supervised.
 
+### 22:41 UTC · Separate arithmetic transfer from memorising a table
+
+**Problem:** the first generator changes names, vocabulary and phrasing between training and evaluation, but all **48** possible count/change combinations appear in the first 400 arithmetic groups (2–21 presentations per direction). At 800 groups, the range is 6–35. Even perfect dev accuracy would not establish a general addition or subtraction procedure.
+
+Added `cf_score.py … arithmetic` (`a6cb6c7d970d…`, 480 distinct requests). For each operand pair, require **both** adding and subtracting to be correct. Compare an expression, Sally gaining/losing apples, John giving/taking them, a preceding transaction that leaves Sally with the original count, and shifting the starting count by eight. The first four have identical target numbers; the fifth goes outside this generator's initial 5–12 range. No result implies the numbers were absent from pretraining or other replay.
+
+This distinction mirrors [Valle & Reid’s structural holdouts](https://arxiv.org/abs/2608.04980), on formal bracket tasks, not conversation. [EffectWorld](https://arxiv.org/abs/2610.35981) reports a refusal-template failure even on much larger assistants. [Tools Inside-Out](https://arxiv.org/abs/2612.35696) pairs replay of useful calls with plausible but incapable tools. Both strengthen the case for looking at needed calls **alongside** abstentions. Neither establishes how much planning or RL to use here.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

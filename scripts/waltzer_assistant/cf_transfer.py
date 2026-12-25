@@ -1,4 +1,4 @@
-"""Public and previously scored regression probes, not training or confirmation data."""
+"""Public regressions and controlled transfer probes, never training data."""
 
 from collections import defaultdict
 from itertools import batched, islice
@@ -15,6 +15,36 @@ from switch_score import _requests, _sealed
 def _answer(text):
     """Use a strict literal for these short responses."""
     return {'role': 'assistant', 'content': text}
+
+
+def arithmetic():
+    """Hold the result fixed across notation, story, perspective and two successive updates."""
+    for count in range(5, 13):
+        for change in range(2, count):
+            if count == 2 * change:
+                # Exactly the operand support of cf_logic._math, independently of sampling.
+                continue
+            # Reach the same count by doing one more in-range transaction.
+            opening = (f'Sally has {count + 2} apples. Sally gives away 2 apples.'
+                       if count < 9 else f'Sally has {count - 2} apples. Sally gets 2 apples.')
+            for direction, verb, sign, other in (
+                (1, 'gets', '+', f'John gives Sally {change} apples.'),
+                (-1, 'gives away', '-', f'John takes {change} apples from Sally.'),
+            ):
+                result = count + direction * change
+                action = f'Sally {verb} {change} apples.'
+                for task, question, answer in (
+                    ('expression', f'What is {count} {sign} {change}?', result),
+                    ('story', f'Sally has {count} apples. {action}', result),
+                    ('perspective', f'Sally has {count} apples. {other}', result),
+                    ('two_steps', f'{opening} {action}', result),
+                    ('larger', f'Sally has {count + 8} apples. {action}', result + 8),
+                ):
+                    if task != 'expression':
+                        question += ' How many apples does Sally have now?'
+                    yield {'task': task, 'pair': f'{task}:{count}:{change}', 'tools': [],
+                           'messages': [{'role': 'user', 'content': question + ' Just the number.'}],
+                           'target': _answer(str(answer))}
 
 
 def _first(task, case):

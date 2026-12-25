@@ -45,6 +45,9 @@ def panel(lab, suite):
     """Keep confirmation separate from generated development and spent public panels."""
     if suite == 'dev':
         return list(_groups(FAMILIES, DEV_GROUPS))
+    if suite == 'arithmetic':
+        from cf_transfer import arithmetic
+        return list(arithmetic())
     if suite == 'transfer':
         from cf_transfer import cases
         origin = json.loads((lab / 'origin.json').read_bytes())
@@ -124,7 +127,7 @@ def evaluate(lab, checkpoint, suite, cases):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('lab', type=Path)
-    parser.add_argument('suite', choices=('dev', 'extended', 'transfer', 'blind'))
+    parser.add_argument('suite', choices=('dev', 'extended', 'transfer', 'arithmetic', 'blind'))
     parser.add_argument('checkpoints', type=Path, nargs='+')
     args = parser.parse_args()
     dataset = panel(args.lab, args.suite)
