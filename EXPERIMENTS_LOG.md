@@ -3477,6 +3477,17 @@ Both 16K runs started identically and differed on only the 2,240 batches describ
 
 Began the matched decision-mask experiment at 15:44. On the parent 713/1,273 first failures on APIGen are the first substantive token of an argument (7.5% of targets but 54.4% of loss). On v3, first argument token 148/405, first function token 122/405. This diagnostic batches eight and includes later v3 turns; its exact counts of 315 and 2,239 differ slightly from the action-only batches of ten (314 and 2,236). Treat changes that small as noise. Use the original action scorer for comparisons.
 
+### 25 December 16:01 UTC · Plan a generalist consolidation pass, not a final specialist
+
+At 6K uniform updates, correct missing-field questions reached 52/52, but held passage answers and correct abstentions had moved from 38 and 51 (each /96) to 20 and 85. Different domains can reward the same shortcut: ask more, decline more, copy more. On the natural tool comparison the calculator branch gained 116 APIGen calls and lost 110 relative to worked, but introduced 285 false calls and fixed only 26. Keep the control checkpoints, don't automatically promote a longer-trained model.
+
+`consolidate.py` prepares a subsequent lower-rate mixture. The plan is 12K steps at 0.000015 if time and behavior support it. The near/far and dialogue source choices depend on their measured usefulness. It has **not** started.
+
+- 48% mixed tool batches, including crossed field orders, missing functions, clarification, natural histories and result delivery.
+- 12% school, arithmetic and calculator, 6% full bAbI stories, 5% ordinary causal questions, 10% tracking, logic, inference and sentiment replay.
+- 19% directly from the training pools: 7% real SQuAD-v2 contrasts, 3% balanced BoolQ, 2% basic replies, 4% concise chat, 2% dialogue and 1% constraints. Keep complete conversations. Available 3,724 short chats, 2,322 dialogues and 910 format prompts. Some may have been used before.
+- The SQuAD-v2 pairs use a **shared paragraph and identical instructions**; change the actual question to switch between an extractive answer and UNKNOWN. Found 2,979 such pairs, checked every pair has a different question and opposite answerability. Plan uses 2,520 of them. No change to inference; the point is to discourage guessing by passage or instruction alone.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
