@@ -44,4 +44,6 @@ Waltzer can repeat itself, lose the topic or reuse the wrong detail. In [shorter
 
 This is a base model, not a chat assistant. Use it for text completion, [controlled evaluation](docs/evaluation.md) and [fine-tuning experiments](docs/tool-calling.md). The tool examples use simulated results. They never execute generated calls.
 
+[Assistant experiments](docs/assistant-experiments.md#compare-direct-answers-and-planning) compare direct replies with a short planning step on a separate copy. The 32K base does not contain the extra planning tokens.
+
 [All Waltzer guides](docs/README.md) · [Experiment log](../../EXPERIMENTS_LOG.md) · [Release card and license](release/README.md#license)

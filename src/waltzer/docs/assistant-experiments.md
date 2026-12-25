@@ -2,7 +2,50 @@
 
 [Waltzer guides](README.md) · [Base evaluation](evaluation.md) · [Schema tool training](tool-calling.md)
 
-These are bounded CUDA experiments on separate copies of frozen Waltzer weights. They never execute predicted calls. Start from the workspace root with the matching 32K tokenizer. The examples use preserved research checkpoints, not a release or a live training directory.
+These are bounded CUDA experiments on separate copies of frozen Waltzer weights. They never execute predicted calls. Run commands from the workspace root. The examples use local research checkpoints, not a release or a live training directory. Keep the matching tokenizer with each copy.
+
+## Compare direct answers and planning
+
+This comparison starts from the selected 10B assistant, not the raw pretrained model. You need the preserved `assistant-rd-20261225` lab, including `base/`, the `combined-words` checkpoint, its original JSONL plan, `pool/` and `external/` for public transfer. Choose a new, unused directory for the fork. Don't re-run preparation to resume training.
+
+```sh
+scripts=scripts/waltzer_assistant
+old=trained-models/waltzer/assistant-rd-20261225
+parent="$old/combined-words/step-12000.pt"
+fork=trained-models/waltzer/assistant-think-20261225
+uv run --locked python "$scripts/think_base.py" "$parent" "$fork"
+uv run --locked python "$scripts/cf_plan.py" "$fork" "$old/combined-words.jsonl"
+for arm in direct think; do
+    uv run --locked python "$scripts/posttrain.py" "$fork" "$arm" --steps 2000 --rate 2e-5
+done
+```
+
+The fork writes `origin.json` and a new `base/`. It preserves all 32,768 original token IDs and adds two planning boundaries and 62 unused rows. Neither the old optimizer nor the old training cursor crosses this boundary. Both arms start from the same weights. Increase `--steps` to resume a run, up to the prepared 20,000 updates. The plans share every prompt, final target and replay batch. `think` also predicts a short operation on new examples, so training losses are not directly comparable.
+
+```sh
+for panel in dev extended transfer; do
+    uv run --locked python "$scripts/cf_score.py" "$fork" "$panel" \
+        "$parent" "$fork/direct/step-2000.pt" "$fork/think/step-2000.pt"
+done
+uv run --locked python "$scripts/reply.py" "$fork/think/step-2000.pt" \
+    --ask 'Mia has five pencils and gives two away. How many remain? Digits only.'
+```
+
+Read the write-once files in `reports/`. Compare `tasks` for single actions, `groups` for complete contrasts and `unnecessary` for calls when a direct answer is expected. `dev` changes the words and domains. `extended` includes full service interactions and factual changes. Tool results there are supplied history: `service_joint` requires the right proposed call as well as correct replies with changed and reordered observations. `transfer` reuses older checks and public data, not untouched confirmation. Don't run `blind` until after selection.
+
+`reply.py` also takes independent JSON objects on stdin, one per line with `tools` and `messages`. A turn may contain one `<THINK>` span of 1–24 ordinary tokens ending with `<END_THINK>`. No operation is supplied to the model at inference. The script returns the final answer or proposed tool name and ordered arguments. It does not return planning text, repair guesses or execute tools. A malformed proposal or incomplete turn returns an error.
+
+## Measure the reward signal
+
+```sh
+uv run --locked python "$scripts/cf_rewards.py" "$fork" "$fork/think/step-2000.pt"
+```
+
+This samples four turns per prompt on separate training draws. It compares correctly framed targets against wrong answers from the same scene and unfinished actions. The `reward-*.json` report counts prompts with both a correct and an incorrect sample (`mixed`). Only those prompts produce a relative reward signal. `solved` means at least one of four samples succeeded, not single-answer accuracy.
+
+## Earlier assistant probes
+
+The following examples use the original 32K tokenizer.
 
 ```sh
 lab=trained-models/waltzer-rd-20261218
