@@ -30,7 +30,7 @@ The last three rows use separately trained assistant copies, not the base weight
 The notebook is chronological. To follow one question across several days:
 
 - **How is the main 8K run doing?** [Checkpoint recovery and early reasoning](#23-december--the-main-8k-run), [RTX 2080 generation speed](#23-december--sampling-at-8k-on-the-rtx-2080) and [what changed over five billion tokens](#24-december--what-changed-over-five-billion-tokens).
-- **Was it worth continuing to 10B?** [Validation by dataset, cost and recovery](#25-december--continuing-the-8k-run-to-10b-tokens).
+- **Was it worth continuing to 10B?** [Validation by dataset, cost and recovery](#25-december--continuing-the-8k-run-to-10b-tokens) and [the matched tool-calling repeat](#25-december--tool-calling-after-10b-tokens).
 - **Did the 5B base learn tool calls?** [Fine-tuning and the v1 comparison](#24-december--tool-calling-after-5325b-tokens) and [why menu order matters](#why-can-a-shuffled-menu-still-change-the-call).
 - **Would reasoning practice help an assistant?** [Proposed matched comparison on the 10B base](#proposed-pilot-reasoning-practice-or-more-direct-qa).
 
@@ -3058,6 +3058,44 @@ That's about **3% lower perplexity** on the fixed validation sample. The improve
 **Cost and recovery.** Two consecutive on-demand RTX 5090 rentals cost $8.54 including disk and transfers, about $1.84 per billion additional saved tokens. We averaged 102k saved tokens/s over 12h 38m from the first resumed report to the last, including recovery. R2 returned HTTP 500 while uploading update 900,000. The worker had reached 900,120, but only 887,500 was committed. We verified that checkpoint before resuming on a fresh lease. The 103,383,040 uncommitted tokens don't count towards the total. Neither rental was outbid.
 
 **Which checkpoint to use.** For a comparison with the 5B base, use `pretrain-best.pt` at update 1,215,000 (9,953,280,000 tokens, loss **2.624223**, down from **2.657867**). For more training, resume `pretrain-latest.pt` at update 1,220,800 (**10,000,793,600 tokens**). This was the first 100-update stopping boundary above 10B. The last validation was at 1,220,000, not at the stop. Both files passed SHA-256 checks, and the saved optimizer step and all nine R2 validation histories matched the local run.
+
+## 25 December · Tool calling after 10B tokens
+
+**The 10B base learned calls faster. At the end, the advantage depended on which requests we counted.** We repeated the [5B experiment](#24-december--tool-calling-after-5325b-tokens) on the RTX 2080 from the best 9,953,280,000-token checkpoint. Only the starting weights changed. No direct-answer supplement. Both runs used fresh AdamW, seed 42, six conversations per update and the same validation prompts. The 10B repeat took 1h 43m with 11 FP16 retries. We paused at 28,100 updates. The optimizer steps, sampler state after 168,600 draws, settings and data digest matched the control. The old checkpoint was unchanged.
+
+### Does more pretraining help with unfamiliar tools?
+
+Each cell is **5B / 10B** on the same 10,600 held-out conversations. Check the greedy tokens against the reference path. The arguments column supplies the correct name. A complete call earns credit only for the right name, ordered arguments, separators and execute marker together. No generated call was executed.
+
+| Fine-tuning updates | Correct name | Arguments given name | Complete call |
+|---:|---:|---:|---:|
+| 8,000 | 44.9% / 48.9% | 25.3% / 28.8% | 11.1% / 15.4% |
+| 16,000 | 52.1% / 54.3% | 32.9% / 33.0% | 18.9% / 21.2% |
+| 24,000 | 53.8% / 54.6% | 36.8% / 34.9% | 21.6% / 23.1% |
+| 28,100 | 55.5% / 54.0% | 37.5% / 36.1% | 22.7% / 24.0% |
+
+On the fixed 600 development prompts, 10B led at all 15 measured points, from 39 vs 18 calls at 1,000 updates to 169 vs 137 at the end. On the full split it improved from 2,407 to 2,542 calls: 1,074 newly correct and 939 lost. It got **both parts right together** more often despite getting each part right less often in isolation. With multiple tools offered, complete calls rose from 2,117 to 2,279 of 9,915.
+
+**Repeated prompts matter.** Five of 12 held-out schemas improved, one tied and six regressed. The document revision lookup alone went from 47 to 196 correct out of 200 presentations of just ten user messages. Both models copied the ID correctly every time given the right tool. Excluding this one task as a sensitivity check leaves 2,360 vs 2,346 correct out of 10,400. Giving each distinct user message within a task equal weight across its menus (5,754 groups) gives **17.47% vs 16.93%**. All 366 failures to start a call on 10B were in the word-count family, which includes exact whitespace and multiline arguments. Every validation case requires a tool, so this says nothing about unnecessary calls.
+
+### What if the menu order or returned value changes?
+
+Generate freely on the [same 240 multi-tool requests](#why-can-a-shuffled-menu-still-change-the-call) in both orders. Count a choice change only when both names were offered. A correct call in both orders requires the right argument bytes too. **5B / 10B**:
+
+| Updates | Name right twice / 240 | Call right twice / 240 | Choice changed / both choices listed |
+|---:|---:|---:|---:|
+| 8,000 | 82 / 92 | 14 / 18 | 81/234 vs 79/230 |
+| 16,000 | 96 / 92 | 24 / 23 | 64/238 vs 69/228 |
+| 24,000 | 101 / 103 | 35 / 33 | 57/238 vs 61/229 |
+| 28,100 | 108 / 106 | 33 / 34 | 42/237 vs 52/229 |
+
+**The reply is easier than the call.** Before scoring, freeze ten distinct non-dashboard questions from each of ten lookup tasks, seed 42. Supply the reference call. Generate once with the original result and once with a different value from the same task, changing nothing else. Require a clean stop within 64 tokens and the supplied number, dollar amount or time as the only numeric value in the answer. This checks copying, not units, fluent wording or broader reasoning.
+
+At 8k, 16k, 24k and 28.1k, the 10B model passed **98, 100, 100 and 99** of the 100 pairs. The 5B model passed 99, 94, 100 and 100. For instance, the same depot question produced “The depot cutoff is 14:25.” and “The depot cutoff is 17:00.” Neither endpoint matched the original reference wording verbatim on any of these 100 questions. Requiring an exact call **as well as** both right values reduced the final scores to **9/100 for 5B and 11/100 for 10B**.
+
+**Next experiment.** Keep 10B as the general starting point. Test selecting between similar operations, copying several ordered values and deciding when no tool is needed in the [assistant pilot](#proposed-pilot-reasoning-practice-or-more-direct-qa). Don't select a checkpoint on aggregate loss alone: dashboard loss was lowest at 8,500 (0.4976) and ended at 0.5616 even as complete calls improved. This is one seed on a development set, not an independent release benchmark.
+
+Local artifacts: `trained-models/waltzer/runs/w11-8k-01-10b-tools/checkpoint.pt` (SHA-256 `c64b6e1998f4…`), with snapshots and per-request scores under `trained-models/waltzer/evaluations/w11-8k-01-10b-tools/`. FP32 base `waltzer-v1.1-54M-base-10b` (`813d9b7db4b5…`).
 
 ## Research notes and hypotheses
 
