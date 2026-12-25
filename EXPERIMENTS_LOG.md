@@ -3413,6 +3413,18 @@ Added a development control from [Rastogi et al., AAAI 2020](https://arxiv.org/a
 
 The call scorer now treats earlier assistant **text** as supplied input rather than trying to match it too; applies only to histories preceding the first proposed action. The original one-turn scores are unaffected. Never contact a service. This control measures using provided history, not the ability to ask the right question oneself.
 
+### 25 December 15:07 UTC · Does having to use an earlier message matter?
+
+After 8K updates of the worked-solution fork the model asks for the right missing field in **44/52** development cases (previously zero). However it now uses 23/44 supplied facts rather than 44/44 and repeats or loses other information. Getting the question right doesn't establish that it can combine the answer with an earlier user request. [AskBench](https://arxiv.org/abs/2602.11199) motivates evaluating the whole interaction; use exact known slots rather than a judge. The [When2Call](https://arxiv.org/abs/2504.18851) training result also distinguishes this from single-call accuracy.
+
+Checked the public training conversations first. Of 112,960 Glaive rows, 16,241 have two user turns leading to one function. Applying the existing everyday-task, read-only, literal-value, held-name and question filters left 424 candidates with just 118 distinct first utterances. Only 44 needed arguments from **both** turns. Didn't train a branch on that narrow slice.
+
+Prepared `restated-words` and `followup-words` (`conversation_plan.py`). In one, after a question or earlier confirmation the user restates the entire request. In the other, they give only the missing value, or refer back to the identifier. The assistant targets are the same. Both plans have 60K examples at 10K steps:
+
+- 3,600 distinct v3 **training** requests over 589 functions (3,164 two-field, 436 three-field), using a removable literal identifier. Give two histories per request. Supervise exactly the call through EXECUTE; no training on the earlier acknowledgement and no fictitious result.
+- 2,000 everyday six-way sets across seven domains, with and without a required date, and with and without a relevant supplied observation. One history in each set changes. Weather and local time are now familiar **topics**; the desk prompts are development illustrations, never a blind test.
+- Audited every encoded difference. 6,800 identical replay batches plus 10K common episode rows. All 9,200 changes affect **only the last user turn**; all 1,329,735 targets match (`96f100588c8d…`). The short-follow-up arm has 94,129 fewer input positions. None of the 641 function names on changed rows occur in v3 validation, APIGen, the near-miss test, or SGD. Plan hashes `d7c00d4e1e4ca4` and `9cdbdce579e79c`. Compare on actual clarifications and SGD earlier-slot/relocation pairs, not training loss.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
