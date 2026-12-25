@@ -116,6 +116,34 @@ def _sealed():
 
 
 @torch.inference_mode()
+def _clause_order(checkpoint):
+    """Keep the words and label assignment fixed; test both orders of included and excluded properties."""
+    dest = checkpoint.with_name(f'clauses-{checkpoint.stem}.json')
+    if dest.exists() or checkpoint.name == 'latest.pt':
+        raise ValueError('Use a distinct immutable checkpoint')
+    tasks = [task for group, task in _related() if group == 'related']
+    requests = []
+    for case, _ in _requests(tasks, False):
+        for included_first in (True, False):
+            template = 'Included: {0} Excluded: {1}' if included_first else 'Excluded: {1} Included: {0}'
+            tools = case['tools']
+            menu = [{**tool, 'description': template.format(tool['description'], tools[1-i]['description'])}
+                    for i, tool in enumerate(tools)]
+            requests.append({**case, 'tools': menu})
+    digest = sha256(json.dumps(requests, sort_keys=True).encode()).hexdigest()
+    model, tokenizer = load(checkpoint.parents[1], checkpoint)
+    with autocast():
+        scores = call_scores(model, tokenizer, requests)
+    groups = [scores[i:i+8] for i in range(0, len(scores), 8)]
+    counts = {k: [sum(all(row[k] for row in group[s]) for group in groups)
+                  for s in (slice(None, None, 2), slice(1, None, 2), slice(None))]
+              for k in ('name_exact', 'call_exact')}
+    with dest.open('x') as stream:
+        json.dump({'sha256': _sha256(checkpoint), 'panel': digest, 'scores': groups, 'counts': counts}, stream)
+    print('CLAUSES', dest, digest[:12], len(groups), counts, flush=True)
+
+
+@torch.inference_mode()
 def evaluate(checkpoint, final):
     """Score both descriptions for both requests. A constant name or position cannot pass."""
     lab = checkpoint.parents[1]
@@ -159,6 +187,11 @@ def evaluate(checkpoint, final):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('checkpoint', type=Path)
-    parser.add_argument('--final', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--final', action='store_true')
+    mode.add_argument('--clause-order', action='store_true', help='Paired development stress test, not the sealed panel')
     args = parser.parse_args()
-    evaluate(args.checkpoint, args.final)
+    if args.clause_order:
+        _clause_order(args.checkpoint)
+    else:
+        evaluate(args.checkpoint, args.final)

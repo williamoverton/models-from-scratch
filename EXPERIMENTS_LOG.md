@@ -3703,6 +3703,15 @@ Use `school-words` at 142K total, **not** the later story forks. The full-story 
 
 The last test has the same names and questions as the preceding test but gives explicit included and excluded counts. School selects only 212/400 individual names there. At this point, nothing justifies a claim that it reliably interprets exclusions.
 
+### 25 December 19:51 UTC · A strong control with ordinary function names
+
+`named-words/step-10000.pt` (`aac9867e50af`, 835 optimizer seconds, 152K cumulative). Do not attribute gains to anonymization yet. This arm **never** reassigns names in the new examples. It still sees both positive permutations, a missing-operation contrast, and follow-up practice.
+
+- v3 345/720, 277/681 stable, 56/100 complete changed-result exchanges. Public APIs 2,133/3,512 exact, 1,942 stable, 459 wrong after removal vs 786. Joint 1,495 → 1,719 (371 fixed, 147 lost). Public service dialogue 504 → 566/1,413 stable, changing an earlier city 57 → 65/215.
+- Four exact calls with unfamiliar reassigned names 256 → **393/839**, related properties 31 → **48/100**, descriptions mentioning both terms 9 → 12. Of the 393 public successes, 389 have a strict word-intersection advantage on both prompts. On the 18 pairs with an overlap tie or misleading term at least once, results stay at **4/18**. A real improvement in matching descriptions and extracting arguments, not proof of understanding.
+- Still 200/200 calls when the correct field is missing but a related one exists. Strict bare value on the new services falls from 195 to 91/200. That metric rejects extra words, even if the number is present. Only 61/200 complete original exchanges there. 52/52 appropriate clarification questions, but 29/52 fully completed. SVAMP 132/700, named and opaque calculator 143 and 111/544. The free-form apple prompt loops; the digit-only answers still work. Seven-group development mean 41.3, up from 38.7.
+- Diagnostic: all 12 exact four-way successes mentioning both terms were in the 40 cases where the included property came first. None in the other 60. Since that split also changes question wording, `switch_score.py --clause-order` will vary just the clause order on **every** prompt, using the same labels, questions and subjects. This is extra development analysis, not the sealed test.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
