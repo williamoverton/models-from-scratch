@@ -50,6 +50,10 @@ def call_scores(model, tokenizer, requests):
     for case in requests:
         first = next(i for i, m in enumerate(case['messages']) if 'tool_call' in m)
         encoded = format_record(tokenizer, {**case, 'messages': case['messages'][:first + 1]})
+        if first > 1:
+            # Previous assistant questions are provided history, not part of the predicted call.
+            start = encoded['tokens'].index(control['<TOOL_CALL>'])
+            encoded['loss_mask'][:start] = [False] * start
         # Stop at EXECUTE, without a synthetic end-of-document after the call.
         records.append(Record(torch.tensor(encoded['tokens'][:-1]), torch.tensor(encoded['loss_mask'][:-1]), 'call'))
     results = [None] * len(records)

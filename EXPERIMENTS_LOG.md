@@ -3397,6 +3397,22 @@ On close substitutions the correct menu now wins 162/200 (up from 46), including
 
 **Before the next fork.** When the answer must be digits, always returning `2` gets 55/700 SVAMP development stories on this distribution, more than the current 24. Giving the model the actual equation yields 77, but it also fails to obey the answer format. On 544 one-step problems with both operands available, 21 exact unassisted answers vs 10 with a named calculator and five with aliases, counting only valid calls followed by the answer. For matched reading, 0/189 QuaRTz and 21/418 ROPES pairs, vs 0 and 16 without background. Zero strict correct COPA reversals. Started the worked-solution branch at 14:44.
 
+### 25 December 14:53 UTC · Check the question, not just the numbers
+
+[Patel et al.](https://aclanthology.org/2021.naacl-main.168/) found that removing the question entirely still left many arithmetic problems solvable by shortcuts. [GSM-IC](https://proceedings.mlr.press/v202/shi23a.html) shows the cost of including an irrelevant fact. [Pre-Calc](https://aclanthology.org/2024.semeval-1.211/) found some transfer from calculator learning with different architectures; they train on SVAMP, which we keep out of training.
+
+`school_plan.py` selects 17,608 different filtered TinyGSM problems: 14,400 calculator prompts and 9,600 unaided prompts with smaller operands, some shared across the two tasks. Even before adding irrelevant facts, 1,614 tool problems and 885 plain ones put the two subtraction/division operands in the opposite order from the calculation. Contrast to our toy data: mostly two obvious numbers; **324 of 544** eligible SVAMP development questions contain more than two. Randomly insert unrelated facts into half the school presentations, with the extra number distinct from either input and the answer.
+
+Another 3,840 paired stories share their context and tool menu, but the last question changes total to difference or grouped count to individual share. Use both explicit and implicit requests for a calculation, keep output-only instructions separate from free equation answers. Proposed 16K plan: 33% new arithmetic, 3% symbolic replay, 26% dynamic tool binding, 16% availability/field contrasts, 22% language and reading. Defer encoding until the near/far replacement comparison picks the replay. The source selection is done; this is not a measured improvement.
+
+### 25 December 14:53 UTC · Do previous turns help actual calls?
+
+Added a development control from [Rastogi et al., AAAI 2020](https://arxiv.org/abs/1909.05855), [Google Schema-Guided Dialogue](https://github.com/google-research-datasets/dstc8-schema-guided-dialogue/tree/e852981ae34990f4358979625854259302feaa78), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), archive `19da4aa3159d…`. **Evaluation only.** These are simulated conversations rewritten by people, not live customer logs. Of 2,482 dev dialogues, 2,204 start with a read-only operation. Keep only 1–3 arguments with unique span values in user turns linked by annotations to the recorded call. No attempt to normalize tomorrow's date or infer defaults. Render the spoken values and specialize optional parameters to the used signature, so this isn't the official SGD task.
+
+`dialogue_calls.py`: 1,413 conversations, 14 services, 418 one-turn, 995 with supplied dialogue history; on 450 at least one field was last provided in an earlier turn. Each menu has three different functions with the same number of parameters. Positions 497/465/451. No name in the existing v3, APIGen or near/far dev name sets. Score intact and reversed. On 215 examples changed exactly one earlier location and corresponding argument, with last assistant question, user reply, and tool declarations fixed. Check both originals and replacements. All 1,413 sequences fit within 207 positions, no prior results. Identity `81685ebadbe6…`.
+
+The call scorer now treats earlier assistant **text** as supplied input rather than trying to match it too; applies only to histories preceding the first proposed action. The original one-turn scores are unaffected. Never contact a service. This control measures using provided history, not the ability to ask the right question oneself.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
