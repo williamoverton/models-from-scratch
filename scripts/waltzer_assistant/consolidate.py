@@ -6,6 +6,7 @@ uv run --locked python scripts/waltzer_assistant/consolidate.py "$lab" neighbour
 
 import argparse
 import json
+import re
 from collections import Counter, defaultdict
 from contextlib import ExitStack
 from itertools import islice
@@ -17,8 +18,51 @@ from foundation_data import turns
 from lesson_plan import BATCH, Plan, _conversations, _pool, encode
 from model_tokenizer import Tokenizer
 from priority_plan import _replay
-from support_lessons import _TASKS
+from support_lessons import _TASKS, exercise, pools
 from word_boundaries import spaced_row
+
+# These are training-only replacements. Preserve pronoun agreement, and match
+# "box of chocolates" before either shorter object when changing size problems.
+_ROLES = (
+    ('mary sandra julie emily winona jessica gertrude', 'lisa chloe anna kate ellie jenny claire ella mia ruth lucy zoe'),
+    ('bill jeff fred john daniel', 'mike ben paul tom owen james adam peter jack theo'),
+    ('kitchen hallway garden bedroom office bathroom park cinema school',
+     'cellar lounge gym yard basement porch library attic hall shop shed station workshop barn'),
+    ('football milk apple', 'book scarf key ball jacket pencil coin mug'),
+    ('cat mouse wolf', 'tiger cow pig panda dog goat frog rat lion'),
+    ('sheep', 'moose bison fish'),
+    ('box chest chocolate suitcase container box_of_chocolates', 'bowl jar drawer basket sock drum bucket can case pen'),
+)
+_GROUPS = [([s.replace('_', ' ') for s in names.split()], pool.split()) for names, pool in _ROLES]
+_NAMES = {word for group, _ in _GROUPS for word in group} | {'cats', 'mice', 'wolves'}
+_MENTIONS = re.compile(r'\b(?:' + '|'.join(sorted(_NAMES, reverse=True)) + r')\b', re.IGNORECASE)
+
+
+def _rename(row, rng):
+    """Assign roles afresh, replacing every mention in the facts, question and answer together."""
+    mapping = {}
+    for names, replacements in _GROUPS:
+        mapping.update(zip(names, rng.sample(replacements, len(names)), strict=True))
+    for singular, plural in (('cat', 'cats'), ('mouse', 'mice'), ('wolf', 'wolves')):
+        mapping[plural] = mapping[singular] + 's'
+
+    def replace(match):
+        """Preserve sentence and proper-name capitalization."""
+        value = mapping[match[0].lower()]
+        return value.capitalize() if match[0][0].isupper() else value
+
+    return tuple(_MENTIONS.sub(replace, text) for text in row)
+
+
+def _events(lab):
+    """Use fresh full contexts after the 360 batches per task taken by the story comparison."""
+    train, _ = pools(lab)
+    rng = Random(37881)
+    streams = {task: islice(rows, 360 * BATCH, None) for task, rows in train.items()}
+    for _ in range(432):
+        for task in rng.sample(_TASKS, len(_TASKS)):
+            row = _rename(next(streams[task]), rng)
+            yield exercise(task, row, short=False)
 
 
 def _once(lab, name):
@@ -94,12 +138,12 @@ def prepare(lab, negatives, dialogue):
         'history': (9, dialogue, {'episode', 'history'}),
         'school': (8, 'school-words', {'focus', 'school_plain', 'school_call'}),
         'symbolic': (4, 'assisted-words', {'digits', 'calculator', 'equation'}),
-        'events': (6, 'fullstory-words', {f'babi{k}' for k in _TASKS}),
         'choices': (5, 'ordinary-words', {'common', 'story'}),
         'inference': (6, 'transfer-words', {'tracking', 'logic', 'quantity', 'entailment'}),
         'context': (4, 'dispatch-words', {'sentiment', 'state'}),
     }
-    general = {'ground': (7, _read(lab, rng)), 'bool': (3, _binary(lab, rng)), 'short': (2, _conversations()),
+    general = {'events': (6, _events(lab)), 'ground': (7, _read(lab, rng)), 'bool': (3, _binary(lab, rng)),
+               'short': (2, _conversations()),
                'chat': (4, _brief(lab, 'chat', rng)), 'dialogue': (2, _brief(lab, 'dialogue', rng)),
                'format': (1, _brief(lab, 'format', rng))}
     streams = {k: _replay(lab, source, kinds) for k, (_, source, kinds) in replay.items()}

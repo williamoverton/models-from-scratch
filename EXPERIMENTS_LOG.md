@@ -3664,6 +3664,23 @@ No normalized matches on 1,000 SVAMP stories (including the sealed IDs, by autom
 - Independently authored `sealed_transfer.py` (`a02b1428d081…` over its records) is not an input to any lesson. Holds 32 two-service pairs, 48 opposite-answer fact pairs balanced in direction. Checked counts, key presence and distinctness without viewing prompts or predictions. Score once **after selection**. Recheck exact training ancestry and report the effect of excluding possible overlaps.
 - Choose on usable unfamiliar services, wrong-action control, description switches and transfer to new reasoning problems. Do not sacrifice general actions and maths to get perfect renamed training-domain labels. Rehearsal moves six percentage points of v3 replay to the chosen routing exercise. `consolidate.py` still trains for at most the remaining study allocation.
 
+### 25 December 19:06 UTC · More correct stories, worse transfer to changed names
+
+The full-story arm finished its 12K updates in 1,071 optimizer seconds (`81446580de38`). Use the same 1,000 held-out full contexts in both vocabularies. For an additional check, take the six answer-span tasks. Find the last whole word or phrase from that task's set of possible development answers in the **story only**, ignoring case. In 373 of the 600 stories it would give a wrong answer. Report success on both vocabularies, not just the easier one.
+
+| Test | School parent | Full stories 6K | Full stories 12K |
+|---|---:|---:|---:|
+| Original vocabulary /1,000 | 447 | 882 | 897 |
+| Changed vocabulary /1,000 | 418 | 794 | 749 |
+| Both /1,000 | 342 | 760 | 730 |
+| Both when last candidate is wrong /373 | 44 | 224 | 200 |
+| Both on renamed animal rules /100 | 0 | 15 | 3 |
+| ProofWriter: all three labels /300 | 4 | 6 | 6 |
+
+The last 6K fixed 50 renamed answers and broke 95. Named-vs-changed animal rules at the end: 52 vs 3. Some real tracking within familiar task structures, **not** reliable new deduction. ProofWriter unknowns correct: 25 → 28 → 19 of 300. Even a better 12K development average (39.1 vs 38.7) hides a regression: APIGen correct both orders **and** no call on removal 1,495 → 1,210, with 786 → 1,407 false calls. SVAMP unaided 137 → 140, named calculator 179 → 147, opaque calculator 107 → 127. Public dialogues with changed city 56 → 43/215. Clarifications improved 30 → 35/52; 52/100 changed-result transactions.
+
+**Response:** consider the 6K midpoint before accepting the longer path. Replace the planned repeated bAbI rows in the final mix with 4,320 distinct **unused** training contexts (next 432 per task) and a fresh assignment of people, places, possessions and classes per story. Transform context, question and answer together, maintaining pronoun agreement, animal plurals and multiword objects. No substitutions shared with the renamed test dictionary. No full prompt overlaps with the story/proof panel. This is a generalization intervention in a mix, not a clean ablation of name variation.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
