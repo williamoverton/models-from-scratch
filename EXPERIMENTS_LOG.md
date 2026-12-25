@@ -3342,6 +3342,15 @@ Choose `varied-words/step-8000.pt` (`e50e320f241c…`, 52K updates from base). A
 
 **Scoring detail.** Earlier “different structure” totals credited the proposal on call rows and the final answer on ordinary rows. Requiring the actual proposal **and** a correct reply on *each* member changes `words` 5 → 2/72, transfer 8K 13 → 10, transfer 24K 12 → 9, both of these branches 11 → 8. Use this stricter total going forward. No recorded rows changed. Fresh requests score 118/200 on the new one-field panel, 56/200 including exact digits after the call, zero cases that also avoid both wrong calls. Started `dispatch-words` from that checkpoint.
 
+### 25 December 14:13 UTC · Relevant words are enough to fool the model
+
+After 6K dispatch updates, **2,072/3,512** exact APIGen calls, up from 1,828. Calls with the right tool available hardly changed (3,483 → 3,481); wrong calls with it removed fell from **3,476 to 1,036**. Requiring an exact proposal in both orders *and* no call on removal improved from 2 to **1,365**. The absent condition checks the first decision, not what it says afterwards.
+
+Here's the catch. Compare the words in a request to the name, description and parameters of its best-matching remaining tool (lowercase alphabetic strings ≥4 characters, `availability_lessons._terms` stop list). With no shared terms it still calls 24.4% of the time (3,123 requests). With one shared term that's 68.6% (360), with at least two 89.7% (29). These are different questions. In the controlled 200-request probe, **same question**, it refused 114 completely unrelated replacements (all clean refusals) and **zero** near misses. It also started a call on 51/52 requests with a required field missing.
+
+- On the 45 separately phrased calls, 25 correct proposals and numerical answers, but only nine exact requested replies, e.g. “The sailing time for Ash is 09:45.” when asked for just `09:45`. Still an improvement from zero literal completions. Two different tasks here: retrieving the fact and following the response contract.
+- [EffectWorld](https://arxiv.org/abs/2610.35981) reports that refusal templates can wipe out valid calls on other benchmarks. Keep measuring both. Added `call_confidence.py` to compare how the call-vs-text score moves **on the same request** even when the winner barely changes. Measure only; no decoding heuristic.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
