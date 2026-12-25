@@ -3751,6 +3751,29 @@ I choose **`trained-models/waltzer/assistant-rd-20261225/combined-words/step-120
 - The compromise: **named** remains the cautious alternative. Combined makes 705 vs 459 wrong public calls after removal and achieves 1,644 vs 1,719 on the joint criterion. But the broader improvements in tracking, delivering observations, binding fields and calculator use are worth keeping in an offline model that cannot execute proposals. Reassigned leads the internal mean by 0.1 point (41.6 vs 41.5), not enough to prefer a model that makes 903 wrong calls and tracks fewer than half as many stories.
 - On the familiar qualitative prompts, the mixed model now stops at “5 - 2 = 3.” and “The seed will grow and grow.” It asks “Which city do you mean?”, proposes `weather_now("Manchester")` when given the city, and says “The weather is Rain.” when supplied `Rain. Temperature: 9 C.` Those are separate recorded probes, not a live weather request or blind evidence.
 
+### 25 December 20:37 UTC · Can examples of negation fix the shortcut?
+
+**No reliable transfer in this trial.** `scope_plan.py` produced `plain-scope` and `contrast-scope` (2K each at 0.00003 from named; 159 seconds each). Both had 1,600 identical training questions seen by the parent, 3,200 proposed calls, 1,600 no-tool replies and 1,200 shared replay updates. Same supervised tokens including names and values (196,888 targets each, digest `fc83b95edc39`); the scoped version has longer inputs. No new test terms used as training templates.
+
+| Measure | Plain | Positive and negative wording |
+|---|---:|---:|
+| Name right for the same question in both clause orders /400 | 94 | 166 |
+| Exact in both clause orders /400 | 90 | 161 |
+| Four exact with positive first /100 | 42 | 41 |
+| Four exact with negative first /100 | 0 | 0 |
+| Four exact on changed public mappings /839 | 426 | 347 |
+| Stable public action plus no call when missing /3,512 | 1,620 | 1,403 |
+
+It became less sensitive to order on individual trials, but it still did not reliably pick **both** properties under **both** assignments. A constant name can look stable over clause order; it cannot pass the four-way check. New correct public switches: 33; lost: 112. Wrong calls after removal went from 549 to 734. Don't adopt. The next useful comparison would train on matched, similar functions with the same arguments and a genuine third outcome (neither applies), not more long descriptions of unrelated operations.
+
+### 25 December 20:37 UTC · What did the selected model actually see?
+
+`lineage_audit.py --independent` followed all 12 optimizer segments and verified checkpoint and plan identities, including each consumed prefix. **984,000 row presentations**, not that many unique examples. The selected lineage is `warm:4k → words:16k → transfer:24k → varied:8k → dispatch:20k → worked:16k → uniform:12k → ordinary:18k → neighbour:8k → school:16k → named:10k → combined:12k`. All names except warm end in `-words` unless already `words`.
+
+No normalized question match for the 64 independent service prompts, 96 independent fact prompts, 1,000 original and 1,000 renamed story prompts, 900 proof prompts, or 1,000 train/test SVAMP prompts. Still zero after masking digits. None of the independent panel's 64 identifiers or descriptions occurred in the offered menus or as called identifiers, as applicable. Likewise no identifier match for the 143 v3, 12 selected public dialogue or 200 related-service names.
+
+Public API caveat: one label appeared in an earlier menu, never as a supervised target, and six digit-masked prompt patterns overlapped. Removing **all nine** affected cases leaves 3,503. The model picks the right name 3,339 times (95.3%), generates an exact proposal 2,209 times (63.1%), succeeds in both menu orders 2,010 times (57.4%) and both succeeds and avoids a wrong call after removal 1,639 times (46.8%). This is a repeatedly used development set. This audit cannot rule out pretraining exposure, paraphrases, familiar task structure or closely related tool families. The independent paired probes are a separate check on actual behavior.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
