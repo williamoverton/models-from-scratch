@@ -3712,6 +3712,34 @@ The last test has the same names and questions as the preceding test but gives e
 - Still 200/200 calls when the correct field is missing but a related one exists. Strict bare value on the new services falls from 195 to 91/200. That metric rejects extra words, even if the number is present. Only 61/200 complete original exchanges there. 52/52 appropriate clarification questions, but 29/52 fully completed. SVAMP 132/700, named and opaque calculator 143 and 111/544. The free-form apple prompt loops; the digit-only answers still work. Seven-group development mean 41.3, up from 38.7.
 - Diagnostic: all 12 exact four-way successes mentioning both terms were in the 40 cases where the included property came first. None in the other 60. Since that split also changes question wording, `switch_score.py --clause-order` will vary just the clause order on **every** prompt, using the same labels, questions and subjects. This is extra development analysis, not the sealed test.
 
+### 25 December 20:10 UTC · Tool names help, word position still wins
+
+`rebound-words/step-10000.pt` (`a31920788a37`, 821 optimizer seconds). Same 142K parent and paired supervision as the control. In this variant the handle stays at the same position when we move its meaning.
+
+| Development measure | Before | Named | Reassigned |
+|---|---:|---:|---:|
+| v3 exact /720 | 332 | 345 | 340 |
+| Public API exact in both positions /3,512 | 1,894 | 1,942 | 1,991 |
+| Wrongly calls after removing correct API /3,512 (lower better) | 786 | 459 | 903 |
+| Both positions right **and** no wrong call /3,512 | 1,495 | 1,719 | 1,518 |
+| Public conversation both positions /1,413 | 504 | 566 | 591 |
+| Changed earlier location /215 | 57 | 65 | 64 |
+| Four exact calls with reassigned public names /839 | 256 | 393 | 436 |
+| Four with related services /100 | 31 | 48 | 63 |
+| Four with related services where both descriptions mention both terms /100 | 9 | 12 | 15 |
+| Both numbers at end of changed-result exchanges /100 | 47 | 56 | 54 |
+| SVAMP direct /700 | 137 | 132 | 133 |
+| bAbI original and renamed /1,000 | 342 | 332 | 320 |
+| ProofWriter all three conclusions /300 | 4 | 4 | 4 |
+
+The change from named to reassigned fixed 67 and lost 24 complete public name-switch sets; on related services it fixed 19 and lost four. But **447 new calls after removal, only three fixed**, is a poor tradeoff. None of the three models is reliable when the wrong service looks appropriate. Reassigned handled the planted seed and asked 48/52 clarification questions, finishing 32. It still continued generating after the right number in the open apple problem.
+
+**Is it just selecting the first capability mentioned?** Crossed 100 pairs, two questions, two assignments, two orders of the very same positive and negative clauses (panel `966558c3c415`). Individual names right out of 400 with positive then negative vs negative then positive: parent 264 vs 160, named 308 vs 115, reassigned 313 vs 107. On reassigned, 213 correct choices became wrong, only seven wrong ones became correct. Not one model got all four names right on **any** pair with the negative first. This is not explained by different questions.
+
+**Main candidate:** start `combined-words` from **named** despite 41.3 vs 41.6 on our internal mean. Try a smaller exposure to reassignment instead of inheriting the worse removal behavior. Plan `b334d076188670` has 12K updates, 72K examples, 1,050,637 supervised targets; 6% each fresh event stories and reassigned routing, 7% paired reading, 9% short histories/episodes, plus ordinary replay. No held-out target identifiers among 12,591 offered names across the four menu checks. Rate 0.000015. The final checkpoint must balance safe tool choice with retaining reasoning, not just win a v3 tie.
+
+**Separate falsification experiment, not another round of tuning to the held-out set:** compare 2K updates from named with identical opaque names, targets, histories, questions and menu orders. Keep 1,200 replay batches. For 800 batches, contrast plain descriptions against descriptions containing a positive and a negative clause in either order, with six wording families different from the diagnostic. Reuse the parent's training operations; never copy test declarations. Look for a gain on *both* clause orders and no loss of ordinary routing. This short diagnostic will not select the release checkpoint: it tests a mechanism, not the full generalist brief.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
