@@ -3361,6 +3361,17 @@ The source **can be wrong**. For instance, the first extract added the separate 
 
 `clarification_score.py` will run 52 interactive development cases using `reply.py`. Each question has a two-field menu requiring clarification and the very same question with a one-field menu sufficient to act. Verified the paired requests, arguments and declarations. Use the model's actual question, give the missing value only if it asks for the right field, then give an inert result only if the subsequent name and ordered arguments are exact. Track whole exchanges and unnecessary questions separately.
 
+### 25 December 14:32 UTC · Are the distractors introduced too early?
+
+At 12K dispatch steps, 35/64 tracking pairs got the **same wrong answer twice** even though the critical fact changed. On one-step signed rules, 38/50 unknown cases were correctly labelled but only 34/78 decidable cases. More words in the solution may not help if the model can't first select the right premises. A [124M curriculum study](https://arxiv.org/abs/2505.11643) reports faster acquisition but worse final-answer performance; test it here rather than adopting it.
+
+Prepared two 12K plans using the actual [bAbI v1.2](https://huggingface.co/datasets/facebook/babi_qa) English 10k **train** files ([Keras mirror](https://s3.amazonaws.com/text-datasets/babi_tasks_1-20_v1-2.tar.gz), `84f5296ab9a1…`, Facebook, Inc., [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)). The original download URL was dead. The mirror is an older distribution without prepared validation splits. `support_lessons.py` withholds whole stories by fingerprint, drops previous questions and answers, preserves chronological order and only asks when at least one distractor is present.
+
+- Tasks 1, 2, 5, 6, 9, 10, 11, 14, 15 and 18: location, object transfer, argument roles, yes/no, negation, uncertainty, pronouns, time, deduction and size. 2,160 presentations per task. Remaining 70% replays tools, reading, arithmetic and general assistance.
+- `fullstory-words` (`e18c2f9a5315bf`) sees all preceding facts every time. `support-words` (`b2daadaab5a700`) sees only the annotated supporting events in its first 1,800 bAbI batches. Checked 10,200 byte-identical updates, 10,800 shorter prompts, **all 1,019,922 target tokens identical**. Same number of steps; 464,727 fewer input positions. The second 6K steps are identical, no hints.
+- `support_score.py` always tests full stories. Use 100 withheld examples per task, with a second presentation changing names, nouns and locations throughout. No full evaluation paragraph occurred in either training view. Individual facts recur. All 1,000 prompts and all 600 open-answer targets change. Require both presentations for paired credit. Compare to the existing independent tracking and application tasks.
+- [ProofWriter](https://arxiv.org/abs/2012.13048) gives an additional transfer check: 300 distinct [open-world development theories](https://allenai.org/data/proofwriter) and 900 claims. Equal true/false/unknown **within** each theory; one needs all three. The 100 theories at each depth require 0, 1 or 2 steps for their decided claims; unknown means no proof either way. No ProofWriter training: the archive doesn't state redistribution/training terms. These are development subsets, not official scores. Combined 2,900-item identity `7b49fa60123b2d`. Both plans remain untrained.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
