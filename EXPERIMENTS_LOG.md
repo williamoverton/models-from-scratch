@@ -32,7 +32,7 @@ The notebook is chronological. To follow one question across several days:
 - **How is the main 8K run doing?** [Checkpoint recovery and early reasoning](#23-december--the-main-8k-run), [RTX 2080 generation speed](#23-december--sampling-at-8k-on-the-rtx-2080) and [what changed over five billion tokens](#24-december--what-changed-over-five-billion-tokens).
 - **Was it worth continuing to 10B?** [Validation by dataset, cost and recovery](#25-december--continuing-the-8k-run-to-10b-tokens) and [the matched tool-calling repeat](#25-december--tool-calling-after-10b-tokens).
 - **Did the 5B base learn tool calls?** [Fine-tuning and the v1 comparison](#24-december--tool-calling-after-5325b-tokens) and [why menu order matters](#why-can-a-shuffled-menu-still-change-the-call).
-- **Would reasoning practice help an assistant?** [Proposed matched comparison on the 10B base](#proposed-pilot-reasoning-practice-or-more-direct-qa).
+- **Would reasoning practice help an assistant?** [Why compare it with lookup?](#proposed-pilot-reasoning-practice-or-more-direct-qa) · [10B post-training runs and results](#25-december--teaching-the-10b-base-to-answer-or-call).
 
 - **What changed in the loop?** [Pass conditioning](#19-december-0329-utc--keep-the-existing-gates-drop-extra-conditioning), [working memory](#20-december-1226-utc--working-memory-at-1008m-targets), [two versus three passes](#20-december-1955-utc--neither-removing-convolution-nor-adding-a-third-reader-pass-pays-off), [attention residuals](#20-december-1504-utc--default-to-attention-residuals-in-new-experiments) and [MTP](#20-december-2122-utc--verified-mtp-speed-at-1008m).
 - **Where should the parameters go?** [Narrow centres](#19-december-0433-utc--more-small-layers-helped-context-not-yet-coherent-output), [wider edges](#20-december-0942-utc--wider-edges-at-1008m), [parallel branches](#19-december-2203-utc--close-the-parallel-comparison) and [convolution versus local attention](#21-december-1049-utc--the-original-and-all-three-local-attention-counts-at-76k).
@@ -3096,6 +3096,33 @@ At 8k, 16k, 24k and 28.1k, the 10B model passed **98, 100, 100 and 99** of the 1
 **Next experiment.** Keep 10B as the general starting point. Test selecting between similar operations, copying several ordered values and deciding when no tool is needed in the [assistant pilot](#proposed-pilot-reasoning-practice-or-more-direct-qa). Don't select a checkpoint on aggregate loss alone: dashboard loss was lowest at 8,500 (0.4976) and ended at 0.5616 even as complete calls improved. This is one seed on a development set, not an independent release benchmark.
 
 Local artifacts: `trained-models/waltzer/runs/w11-8k-01-10b-tools/checkpoint.pt` (SHA-256 `c64b6e1998f4…`), with snapshots and per-request scores under `trained-models/waltzer/evaluations/w11-8k-01-10b-tools/`. FP32 base `waltzer-v1.1-54M-base-10b` (`813d9b7db4b5…`).
+
+## 25 December · Teaching the 10B base to answer or call
+
+### 10:51–11:00 UTC · Freeze a matched experiment
+
+**Goal:** a general assistant, not a specialist that always calls something. Can it use a tool it has never seen, decide it already has the information, carry an answer into a follow-up, and solve small problems? Use the local RTX 2080 for up to ten hours. No rented GPU, external judge or live tool execution.
+
+**Start.** The final `w11-8k-01` state is step 1,220,800, **10,000,793,600 positions**. This is the latest state, not the 9.953B best-loss checkpoint used for the earlier tool-only comparison. Verified the full R2 SHA-256 (`04d44227276d…`); exported isolated FP32 weights (`bff8a79425e5…`) with the same 32K tokenizer (`2ebd9a2014ca…`). Architecture unchanged: 53,744,638 parameters, two passes, 8K context. Before adaptation the model started **0/720** calls on 60 non-dashboard validation examples per held-out schema. The old 28,100-update tool specialist is a useful reference, not a matched control.
+
+**Why these lessons?** [Schema-in-prompt vs fixed keys](https://arxiv.org/abs/2609.09476) found that even 270M models struggled on unseen functions. A unique trained token per function would rule out new names. [When2Call](https://github.com/NVIDIA/When2Call#results) found a real trade-off at 4B: decision F1 rose from 29.7 to 48.1 after supervised training, while live call accuracy fell from 57.9% to 51.7%. Measure both. Don't expect their numbers at 54M.
+
+The data stays under `trained-models/waltzer/assistant-rd-20261225/`. `sources/` holds local Parquet downloads. `pool/manifest.json` binds the inputs and selected rows by hash. These are local research subsets, not a redistributable dataset.
+
+| Source and revision | What we used |
+|---|---|
+| [Smol-SmolTalk](https://huggingface.co/datasets/HuggingFaceTB/smol-smoltalk/tree/f73fe857d519ff6ac5af2ea67c4d3834da7b8bcc) | 23,469 single turns, 3,555 follow-ups and 3,088 list-format candidates from its existing `smol-contraints` subset. Complete turns only; supervise the last reply and its stop. |
+| [Tülu 3 instruction following](https://huggingface.co/datasets/allenai/tulu-3-sft-personas-instruction-following/tree/fe0c7d350c9b4542b8d829a6f1daa1c259f0ba0e) | 691 short targets passing literal punctuation, capitals or JSON checks. Those verify the requested surface property, not the truth of the prose. |
+| [BoolQ](https://huggingface.co/datasets/google/boolq/tree/35b264d03638db9f4ce671b711558bf7ff0f80d5) | Balanced natural YES/NO questions. No duplicate question across splits, but **124** validation and **127** confirmation passages also appeared in the training pool. Exclude those passages from evaluation. |
+| [SQuAD v2](https://huggingface.co/datasets/rajpurkar/squad_v2/tree/3ffb306f725f7d2ce8394bc1873b24868140c412) | 15,000 short answer spans and 15,000 unanswerable questions in the pool. Preserve the paragraph. Ask for a span or `UNKNOWN`. No same passage or question across the three pools. |
+
+**Rejected selection:** deduplicating dialogue by the opening message alone left just five Everyday Conversations. Many begin with the same greeting. Deduplicate the sequence of user turns instead; that retained 2,235 distinct follow-ups from that source. Each 4K block draws 2,880 multi-turn rows, so the second block necessarily reuses some. No held-out turns used to fill the gap.
+
+**Common start.** `warm` began at 10:59. Each 100 updates: 38 single conversations, 12 follow-ups, 10 BoolQ, 5 verified formats, 10 short everyday/review/dialogue batches and 25 SQuAD. Offer unrelated menus on roughly a quarter of rows. This gives 24,000 examples, 3,840,859 input positions and 1,118,425 assistant targets. Six examples/update, mean loss over supervised tokens in that update, seed 42, standard fused AdamW, 200-update warmup to `3e-5`. Retry overflows on the identical draw.
+
+**Forks.** Preserve the optimizer, loss scaler and RNG at update 4,000. In each 16K continuation use the same 4K general updates and 8K tool-related updates: 4K sampled across the full v3 training set, 1.6K one-argument lookups, 1.6K reordered two-argument requests and 800 direct or clarification contrasts. Menus and assignments change. The remaining 4K updates use original paired exercises inspired by [bAbI](https://github.com/facebookarchive/bAbI-tasks), [Reasoning Gym](https://github.com/open-thought/reasoning-gym) and [ProofWriter](https://allenai.org/data/proofwriter), not their published training examples. Vary 1,600 transfers/locations, 1,600 one- or two-step sums and 800 rules with true, false or unknown outcomes. In `direct` the answer is stated. In `reason` it must be inferred.
+
+Both prepared plans have **96,000 rows and exactly the same 2,978,123 target tokens in the same order** (target digest `823537f80730…`, shared sequence `2ef323272edc…`). Inputs differ by 0.58%: 13,808,277 vs 13,889,043. Preserve progress every 500 successful updates, including the exact next record offset. `scripts/waltzer_assistant/{foundation_data,lesson_plan,posttrain}.py` contain the commands. Select on changed-fact pairs, unseen calls in both orders, unnecessary calls, grounded replies and dialogue, not average training loss. Keep confirmation, UCI Amazon reviews and CoQA out of model selection.
 
 ## Research notes and hypotheses
 
