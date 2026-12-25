@@ -3294,6 +3294,12 @@ Finish `transfer-words` at 44K total (`1d3d2c4c7039…`, 2,688 s for this 24K se
 - `average.py` over five transfer snapshots gives **204/720** and **130/681** v3, 35/64 arithmetic pairs (vs 25) and both digit-only apple questions right. But supplied facts fall from 28 to **6/44**, BoolQ from 128 to 113, and both weather and seed prompts still fail. Save `smooth-transfer` as an inference comparison only (`3053a9401c44…`), not a winner.
 - [Question format at 58M–3B](https://pcudrano.github.io/assets/pdf/cudrano2026towards.pdf) motivates checking both *free letter plus stop* and *best logit among the available letters*. On [COPA](https://asgordon.github.io/copa.html) dev the latter selects B 499/500 times and the same letter after every reversal; only 17 valid free answers and nine correct. On [OpenBookQA](https://huggingface.co/datasets/allenai/openbookqa/tree/388097ea7776314e93a529163e0fea805b8a6454) validation, best-letter 124/500 without and 121/500 with the fact. No causal evidence here. No OpenBookQA training (license unspecified); keep COPA test untouched until the final single evaluation.
 
+### 25 December 13:34 UTC · Set up an action-loss comparison
+
+`priority_plan.py` uses the existing trainer and ignore mask, not a new model or inference path. `uniform-words` `6ad5c176912c35` and `priority-words` `a7d729bf374f80` each have 12K steps, 72K rows and **the same 13,000,770 input positions**. Keep all targets on the 4,560 shared language, reasoning and calculation updates. On the remaining 7,440 v3, field and dispatch updates keep **every** decision after a request and first payload token of each operation and argument. Retain other targets with probability ¼. This isn't gradient weighting by exactly four because each batch uses a mean over its retained tokens.
+
+Independent audit: every changed input identical, no newly unmasked prompt positions, all 191,873 key decisions still supervised. 625,308 of 1,925,856 targets remain in these updates (32.5%); a roughly threefold increase in the share of decisions. Compare on **completed calls, changed tool output, removal, and all four layouts** from the same parent. Don't compare training losses across masks. The risk is forgetting to terminate a call or copy its suffix.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
