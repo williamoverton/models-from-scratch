@@ -3971,6 +3971,38 @@ Three 6K plans: 36,000 rows each, 14,398 distinct transaction histories (two rep
 
 If a model emits correct subtotals, ask whether the answer actually depends on them. `cf_intervene.py --subtotal` replays each self-generated correct operation, then changes the computed number by one at its first occurrence, where it becomes the next operand, or both. Require the same token count and measure answers moving by **exactly** that signed amount. The model is never fed a ground-truth operation. These restricted diagnostics cannot be compared with unfiltered accuracy.
 
+### 23:50 UTC · A genuine benefit from carrying the subtotal
+
+The `balance-*` continuations share `broad-direct/step-8000.pt` and its optimizer. Final `step-6000.pt` hashes `9f14e577308e…`, `f01025ce4905…`, `d63a58beb0ca…`. All used 2,987 MiB peak.
+
+| Same 6,000 updates | Direct | Equation | Subtotal |
+|---|---:|---:|---:|
+| RTX 2080 seconds | 455 | 461 | 465 |
+| Familiar, one change both signs /96 | 94 | 93 | 92 |
+| Familiar, two changes /384 | 322 | 344 | 380 |
+| Familiar, **all four** signs /96 | 46 | 64 | **92** |
+| New language, one change both signs /96 | 6 | 2 | 2 |
+| New language, two changes /384 | 94 | 193 | 204 |
+| New language, **all four** signs /96 | 0 | 12 | **21** |
+| Mean tokens, familiar two-step reply | 2.85 | 10.83 | 16.68 |
+| Apples, two-step pairs /48 | 27 | 23 | **45** |
+| Apples, all versions /480 | 438 | 452 | 472 |
+| First development suite /1,728 | 828 | 812 | 875 |
+| Swapped tool pair /96 | 33 | 40 | 43 |
+| Broader suite /1,152 | 720 | 734 | 762 |
+| Exact service actions /96 | 78 | 80 | 82 |
+| Service plus all result changes /96 | 36 | 33 | 35 |
+| APIGen both orders /96 | 60 | 60 | 59 |
+| Wrong calls with function removed /96 ↓ | 29 | 28 | 17 |
+| v3 both orders /96 | 38 | 38 | 37 |
+| SVAMP /96 | 22 | 28 | 20 |
+
+These are held-out **number combinations**, not fresh templates in the familiar column. Direct → subtotal repaired 47 complete quartets and lost one there; in new language, 21 rescued and none lost. The apple exercise moved from 6/96 correct two-step answers in the common parent to 90/96. Replies consistent with dropping the first transaction fell from 61 to zero. But new wording is still hard. In the new-language two-step cases the subtotal arm got 167/228 when the owner performed both changes and only 37/156 when someone else caused at least one. On 204/384 it generated exactly the intended operation; **all 204** gave the right final number. On the rest, none did. On all 928 regression prompts it emitted no THINK at all, and SVAMP was worse than before the fork. This is learning a particular computation, not evidence of general mathematical ability.
+
+**Does it use what it computed?** There were 587 correct generated subtotals among 768 two-transaction requests. All admitted an equal-token-length perturbation. Replaying untouched gave 584 correct, with no changed replies. Shift just the earlier result, leave the next operand alone: 2/587 answers moved by the matching signed unit. Shift just the carried operand: **577/587** followed it. Shift both: **579/587**. The last value drives the answer, even when it contradicts the rest. That's useful working state, but it propagates errors rather than checking them.
+
+**Next:** is the skill callable after a service lookup? `cf_subtotal.py --ledger` continues the matching direct and subtotal branches, 3K updates, 60% unused broader batches and 40% grouped records. Each group contains an exact request, four returns with both changes varied independently, and the data already in the question. Preserve menus with distractors, use randomized handles, and hold out domains, phrasing and number triples. 7,200 unique new prompts, 576 development cases, no collisions. Both plans share public digest `f0bf1768931d…`; subtotal uses 6,000 operations. `cf_ledger.py` first asks the model for its own proposal, gives the four outcomes only for an exact call and **counts every wrong call as four failures**. The self-contained variant must return the answer without calling. These are still developer-defined tasks, not an independent product benchmark.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

@@ -85,22 +85,32 @@ def cases():
                 yield {**case, 'task': task, 'pair': f'{task}:{i}'}
 
 
-def prepare(lab):
+def prepare(lab, *, ledger):
     """Use 60% fresh continuation of the direct plan and 40% matched transaction scenes."""
+    if ledger:
+        from cf_ledger import groups, scene
+        stage, arms, make_scene = 'ledger', ('direct', 'subtotal'), scene
+        evaluation = (row for group in groups() for row in group)
+        # The previous stage consumed 3,600 continuation updates after the 8K fork.
+        offset, blocks, seed = PARENT + 3600, 300, 12917
+    else:
+        stage, arms, make_scene = 'balance', ARMS, _scene
+        evaluation = cases()
+        offset, blocks, seed = PARENT, 600, 7451
     source = lab / 'broad-direct.jsonl'
     info = json.loads(source.with_suffix('.json').read_bytes())
     tokens = lab / 'base/tokenizer.json'
     if _sha256(source) != info['sha256'] or _sha256(tokens) != info['tokenizer']:
         raise ValueError('Changed parent curriculum or tokenizer')
     tokenizer = Tokenizer.load(tokens)
-    held = {_key(prefix(tokenizer, row)) for row in cases()}
-    rng = Random(7451)
+    held = {_key(prefix(tokenizer, row)) for row in evaluation}
+    rng = Random(seed)
     pool = list(_operands({0, 1, 2}))
     used = set()
     with source.open() as replay, ExitStack() as stack:
-        plans = {arm: Plan(lab, 'balance-' + arm, stack) for arm in ARMS}
-        remaining = islice(replay, PARENT, None)
-        for _ in range(600):
+        plans = {arm: Plan(lab, f'{stage}-{arm}', stack) for arm in arms}
+        remaining = islice(replay, offset, None)
+        for _ in range(blocks):
             order = [True] * 4 + [False] * 6
             rng.shuffle(order)
             for new_scene in order:
@@ -109,8 +119,8 @@ def prepare(lab):
                     for plan in plans.values():
                         plan.add(family, rows)
                     continue
-                batches = {arm: [] for arm in ARMS}
-                for case in _scene(rng, rng.choice(pool)):
+                batches = {arm: [] for arm in arms}
+                for case in make_scene(rng, rng.choice(pool)):
                     prompt = prefix(tokenizer, case)
                     key = _key(prompt)
                     if key in held:
@@ -133,4 +143,6 @@ def prepare(lab):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('lab', type=Path)
-    prepare(parser.parse_args().lab)
+    parser.add_argument('--ledger', action='store_true', help='Continue with lookup and calculation scenes')
+    args = parser.parse_args()
+    prepare(args.lab, ledger=args.ledger)

@@ -73,6 +73,20 @@ done
 
 Run `uv run --locked python "$scripts/cf_intervene.py" "$fork/balance-subtotal/step-6000.pt" --subtotal` to see whether the final answer depends on the computed count. On correctly generated operations only, the diagnostic shifts the first result, the carried value or both by one. All variants keep the token count fixed. `follows` counts answers that moved by exactly the injected amount.
 
+### Ask for the record, then calculate
+
+```sh
+uv run --locked python "$scripts/cf_subtotal.py" "$fork" --ledger
+for arm in direct subtotal; do
+    uv run --locked python "$scripts/posttrain.py" "$fork" "ledger-$arm" \
+        --parent "$fork/balance-$arm/step-6000.pt" --steps 3000 --rate 2e-5
+done
+uv run --locked python "$scripts/cf_ledger.py" "$fork" \
+    "$fork"/{balance-{direct,subtotal}/step-6000,ledger-{direct,subtotal}/step-3000}.pt
+```
+
+A correct name **and** ordered arguments unlock four possible offline records. An incorrect proposal fails all four without providing any response. `correct` is out of 384, not just the number unlocked. `joint` requires all four outcomes plus the answer without a call when the record is in the question. This development panel uses held-out domains and wording but the same task structure as training.
+
 ## Measure the reward signal
 
 ```sh
