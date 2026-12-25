@@ -3556,6 +3556,33 @@ At 4K updates both arms still called on 200/200 same-topic substitutes, although
 
 `familiarity.py` tests 384 fresh IDs (zero overlap with 4,800 training IDs) evenly split over the 24 familiar services. Each question has a valid and a wrong-field menu. Score first-token call preference twice: first with the familiar naming scheme and then with arbitrary handles held identical across the pair. Verified that **only one description** changes in all 384 renamed pairs, not the question, names, slots or parameters. This is an intermediate diagnostic, not a new held-out domain or a check of argument construction. Apply to the common parent and both endpoints.
 
+### 25 December 17:51 UTC · Hard negatives worked on familiar fields, not on unseen services
+
+Two 8K continuations of the 118K branch. Same positive targets, replay and order, three calls and three refusals per contrast batch. 719 vs 721 optimizer seconds. Local model digests start `f185a5ac5c7a` (unrelated) and `7f820ebf0e37` (same service).
+
+| Development outcome | Parent | Unrelated replacement | Same-service replacement |
+|---|---:|---:|---:|
+| Fresh ID: call when right, don't when wrong /384 | 0 | 1 | **384** |
+| Same, with arbitrary fixed handles /384 | 0 | 2 | **383** |
+| New services: exact call in both orders /200 | 115 | 161 | 163 |
+| New services: correct call and answer /200 | 115 | 168 | 175 |
+| New services: calls on unrelated substitute /200 | 119 | 10 | 8 |
+| New services: calls on near substitute /200 | 200 | 200 | 200 |
+| Public APIGen exact /3,512 | 2,216 | 2,179 | 2,179 |
+| APIGen calls when unavailable /3,512 | 1,292 | 875 | 697 |
+| Both orders and refrains if removed /3,512 | 1,280 | 1,498 | 1,602 |
+| Public SGD both orders /1,413 | 561 | 567 | 573 |
+| Both earlier locations correct /215 | 55 | 58 | 61 |
+| V3 exact /720 | 339 | 331 | 324 |
+| Supplied number without a call /44 | 26 | 43 | 35 |
+| Asked correctly then completed dialogue /52 | 24 | 28 | 26 |
+
+For the first two rows, count **only** a change in the initial call token's preference, not a correct name or arguments. Changing names alone did not erase the learned distinction. All 24 familiar domains gave perfect paired behavior before alias changes. With new services, the positive had higher first-token call odds than its near-negative in 138 → 162 → 169 cases; corresponding ROC AUC 0.597 → 0.639 → 0.710. The near arm's median log odds were +9.57 when available and **+9.03** when wrong: both trigger a call. Zero full successes on this challenge for every model. Domain, wording and schema change together; don't pin this on any single one. A varied description intervention is worth testing, not a hand-picked threshold.
+
+**Decision.** Retain the unrelated arm (best seven-group mean so far: 39.2 vs 38.2 near, 37.7 parent). Continue with the near arm for stronger transfer to public APIs: 208 false calls fixed, 30 introduced, no net exact loss (40 gains, 40 losses). +104 joint successes, approximately +3.0 ±0.8 percentage points over the unrelated control. This is a choice of training direction, not yet the final model.
+
+**17:51** Started `school-words`, digest `c824c961bab613`, from the same-service arm. 16K batches of six, 12,656,645 input and 1,958,509 target positions. Of 96,000 rows, 14,400 natural calculator requests, 9,600 natural short answers, 7,680 matched focus examples, 2,880 symbolic and 61,440 other replay. No positive operation name from held v3, APIGen, SGD or the new-service panel. One APIGen name (`get_job_status`) occurs only as a distractor, as in earlier replay; no exact APIGen descriptions or questions.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
