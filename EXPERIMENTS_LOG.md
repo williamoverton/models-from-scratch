@@ -30,6 +30,7 @@ The last three rows use separately trained assistant copies, not the base weight
 The notebook is chronological. To follow one question across several days:
 
 - **How is the main 8K run doing?** [Checkpoint recovery and early reasoning](#23-december--the-main-8k-run), [RTX 2080 generation speed](#23-december--sampling-at-8k-on-the-rtx-2080) and [what changed over five billion tokens](#24-december--what-changed-over-five-billion-tokens).
+- **Was it worth continuing to 10B?** [Validation by dataset, cost and recovery](#25-december--continuing-the-8k-run-to-10b-tokens).
 - **Did the 5B base learn tool calls?** [Fine-tuning and the v1 comparison](#24-december--tool-calling-after-5325b-tokens) and [why menu order matters](#why-can-a-shuffled-menu-still-change-the-call).
 
 - **What changed in the loop?** [Pass conditioning](#19-december-0329-utc--keep-the-existing-gates-drop-extra-conditioning), [working memory](#20-december-1226-utc--working-memory-at-1008m-targets), [two versus three passes](#20-december-1955-utc--neither-removing-convolution-nor-adding-a-third-reader-pass-pays-off), [attention residuals](#20-december-1504-utc--default-to-attention-residuals-in-new-experiments) and [MTP](#20-december-2122-utc--verified-mtp-speed-at-1008m).
@@ -3032,6 +3033,30 @@ At 24k the two orders look identical on name accuracy, yet 21 prompts worked onl
 The 16k reference-path and free-generation scores disagreed on one original-order call. Two names were nearly tied. The FP16 winner changed with batch shape. A diagnostic FP32 run with the same causal window gave the same winner for the prefix and full sequence. Use free generation to check small score differences.
 
 **Which part changes its mind?** On all 2,633 two-tool prompts I supplied the start of a call and any common name prefix. I compared just the two tokens at the first fork. At 8k the copy head supplied over 99.9% of their combined probability on average. Reversal flipped 605 choices. Holding the query and vocabulary scores fixed and swapping only the other order's copy keys and token IDs reproduced 985/1,210 directional flips (81%). At 12k, 626 choices still flipped, with 868/1,252 reproduced by the swap. This isolates a lookup effect, not which field caused it. See the [earlier description-order experiment](#21-december-1710-utc--the-first-description-can-pull-the-pointer-towards-the-second-name). Changing the layout alone didn't fix argument assembly.
+
+## 25 December · Continuing the 8K run to 10B tokens
+
+**Question.** Was the [5B base](#24-december--what-changed-over-five-billion-tokens) still learning, or were we watching noisy validation readings? We resumed `w11-8k-01` at update 654,066 (5,358,108,672 tokens) without changing the model, corpus mix, optimizer or learning rate. Each update used one 8,192-token window, with BF16 and fused AdamW at `0.0006`.
+
+**All eight sources improved.** We compared the mean of the last ten raw validation readings before the restart (updates 605,000–650,000) with the last ten at the end (1,175,000–1,220,000). This avoids picking a lucky checkpoint and doesn't depend on the dashboard's smoothing or zoom. The combined row uses the recorded mixture loss, not an equal average of the eight rows.
+
+| Validation loss | Before restart | End of run |
+|---|---:|---:|
+| Combined | 2.659766 | 2.628921 |
+| arXiv | 1.632815 | 1.610449 |
+| FineWeb | 3.255609 | 3.216530 |
+| FineWeb-Edu | 3.156464 | 3.117392 |
+| PrimeIntellect Math | 1.138263 | 1.110192 |
+| Q&A | 3.210497 | 3.176428 |
+| Swallow Math | 1.233976 | 1.210007 |
+| Wikipedia | 2.042726 | 2.011892 |
+| YouTube | 3.284737 | 3.266764 |
+
+That's about **3% lower perplexity** on the fixed validation sample. The improvements got smaller: the ten-reading mean was 2.641246 near the halfway point, and the last ten readings beat the preceding ten by just 0.001814. This is evidence for better next-token prediction. It doesn't tell us whether the base follows instructions or chooses a tool more reliably after fine-tuning.
+
+**Cost and recovery.** Two consecutive on-demand RTX 5090 rentals cost $8.54 including disk and transfers, about $1.84 per billion additional saved tokens. We averaged 102k saved tokens/s over 12h 38m from the first resumed report to the last, including recovery. R2 returned HTTP 500 while uploading update 900,000. The worker had reached 900,120, but only 887,500 was committed. We verified that checkpoint before resuming on a fresh lease. The 103,383,040 uncommitted tokens don't count towards the total. Neither rental was outbid.
+
+**Which checkpoint to use.** For a comparison with the 5B base, use `pretrain-best.pt` at update 1,215,000 (9,953,280,000 tokens, loss **2.624223**, down from **2.657867**). For more training, resume `pretrain-latest.pt` at update 1,220,800 (**10,000,793,600 tokens**). This was the first 100-update stopping boundary above 10B. The last validation was at 1,220,000, not at the stop. Both files passed SHA-256 checks, and the saved optimizer step and all nine R2 validation histories matched the local run.
 
 ## Research notes and hypotheses
 
