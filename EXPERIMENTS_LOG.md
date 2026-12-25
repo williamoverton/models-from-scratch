@@ -3260,6 +3260,12 @@ A second public transfer test uses the same evidence with two different question
 - Aligned plans `worked-words` (`61d88082125800`, 1,814,316 targets) and `assisted-words` (`04b995df0489e4`, 1,855,869). All 13,440 paired results agree after tokenization. Verified integer results, literal operands, field order (3,203 reversed declarations) and no overlap in target names with API, the calculator evaluation, or v3 validation. An initial `add_values` spelling collided and was replaced before building.
 - Both branches also practice changing the required parameters under the *same user message*. The 36 field names vary across 18 domains. 3,840 short requests need clarification; their 3,840 identical counterparts have sufficient inputs. Also 1,920 complete requests and 1,920 resolved follow-ups. Every observed proposed call binds the concrete given values in the declared order. This is data preparation, not yet evidence the model learned it.
 
+### 25 December 13:13 UTC · Check what is and isn't stable
+
+Between `transfer-words` 8K and 16K, correct v3 proposals rose from 161 to 176. **40 previously right calls went wrong, 55 went the other way.** BoolQ changed on 101 of 192 questions, despite the score moving just 117 → 110. Correct supplied values without acting fell 34 → 9/44; correct clarification questions rose 0 → 17/52. Don't simply pick the last endpoint. Try a uniform inference-only average of the five frozen 16K–24K snapshots; one set of weights, one inference pass, no optimizer averaging. [Temporal forgetting](https://aclanthology.org/2026.acl-long.1305/) used multiple decodes; [SFA](https://arxiv.org/abs/2501.05559) interpolated during training. Our cheaper post-hoc test isn't a reproduction of either.
+
+**Preparation correction, before training.** `word_boundaries.py` didn't yet treat the two new public extractive families like other copied spans. Only 78/2,628 QuaRTz training choices and 652/5,030 ROPES spans occurred as the required token sequence. With aligned starts: **2,628 and 4,857**. Quarantined the two 13:01 preparations. Only the 4,800 QuaRTz and 5,760 ROPES answer presentations changed per plan, verified by decoding every difference. Use `worked-words` `29889dd3688b79` and `assisted-words` `b5f8ba4d1c8acf` (1,810,025 and 1,851,578 targets). Identical shared batches `992d08e63dcb4153`, 13,440 matched results still agree. No earlier plan contained either family.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
