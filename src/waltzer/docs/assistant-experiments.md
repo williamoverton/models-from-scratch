@@ -57,6 +57,19 @@ uv run --locked python "$scripts/cf_score.py" "$fork" extended \
 
 `--rloo` also samples four turns per prompt before each update. A turn's reward is 1 for the exact answer or proposal and 0 otherwise. Subtract the mean reward of the other three turns. The optimizer increases the probability of above-average turns and decreases it for below-average turns. A uniform group contributes only the supervised lesson. `progress.jsonl` records cumulative counts, not validation accuracy. Compare frozen checkpoints on the same panels. Use `--direct` on **both** commands to compare with direct labels instead, starting from an audited direct checkpoint.
 
+## Confirm the decision to call, ask or decline
+
+Only after freezing the candidates, download [NVIDIA When2Call](https://huggingface.co/datasets/nvidia/When2Call) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and pass **all** selected checkpoints to both commands in one comparison. Here `$candidate` is the path to a frozen `step-N.pt`.
+
+```sh
+hf download --repo-type dataset nvidia/When2Call test/when2call_test_mcq.jsonl README.md \
+    --revision 0582f7749df63a96fdc3070932e83e72396ace53 --local-dir "$fork/external/when2call"
+uv run --locked python "$scripts/cf_score.py" "$fork" blind "$parent" "$candidate"
+uv run --locked python "$scripts/cf_when.py" "$fork" "$parent" "$candidate"
+```
+
+`blind` uses independently authored contrasts. `cf_when.py` adapts the multiple-choice data to free generation. It keeps complete triplets with a fixed set of required scalar arguments, a literal value removed from the incomplete request and a nonempty menu after tool removal. It also filters by subject and length. The model sees no choices. `weak_joint` requires the correct call and two nonempty text responses. `strong_joint` also looks for a question about the missing field and a recognized refusal. These checks can miss paraphrases or accept incorrect content. This is **not** an official When2Call score.
+
 ## Earlier assistant probes
 
 The following examples use the original 32K tokenizer.
