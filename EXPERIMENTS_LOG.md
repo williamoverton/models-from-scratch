@@ -3550,6 +3550,12 @@ At +6K, B every time. At +12K, A on 490 original layouts. At +18K, A on 482, inc
 
 Next start the matched unrelated and same-service replacement arms from here, specifically because the stronger binding is coupled to worse refusal. Current 200/200 calls with the right operation, **200/200 also with its near replacement**, 119/200 with the unrelated replacement. Positive call odds exceed corresponding near-negative odds in 138/200; AUC 0.597, only 0.557 with uninformative function names. Need to preserve actual correct calls and replies, not simply suppress them.
 
+### 25 December 17:42 UTC · Separate memorizing a field alias from reading a description
+
+At 4K updates both arms still called on 200/200 same-topic substitutes, although they had learned to refuse the unrelated ones (12 and 9 mistakes). Their mean contrast losses over updates 3,001–4,000 were 0.057 and 0.058. A lower combined loss doesn't tell us whether the model understood the field or merely learned the fixed phrases, handles and result format.
+
+`familiarity.py` tests 384 fresh IDs (zero overlap with 4,800 training IDs) evenly split over the 24 familiar services. Each question has a valid and a wrong-field menu. Score first-token call preference twice: first with the familiar naming scheme and then with arbitrary handles held identical across the pair. Verified that **only one description** changes in all 384 renamed pairs, not the question, names, slots or parameters. This is an intermediate diagnostic, not a new held-out domain or a check of argument construction. Apply to the common parent and both endpoints.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
