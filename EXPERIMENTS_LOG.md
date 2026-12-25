@@ -3450,6 +3450,33 @@ For generalist comparisons, use unweighted means within these development groups
 
 These are comparison aids, not scores on a public benchmark. Keep checking important regressions and direct examples. In particular, a specialist arm doesn't earn adoption just by improving one easy format. Use the novel reserved panels only after choosing the checkpoint.
 
+### 25 December 15:45 UTC · Keep the worked branch; use smaller calculator doses
+
+Both 16K runs started identically and differed on only the 2,240 batches described at 13:01. The calculator fork `assisted-words/step-16000.pt` (`83528b9e4647…`) took 1,539 s, five retries. A tool is useful **after** choosing the operation, but the choice is far from solved.
+
+| Development count | Worked | Calculator |
+|---|---:|---:|
+| SVAMP story /700 | 53 | 58 |
+| Supplied equation /700 | 324 | 302 |
+| Correct named call then final answer /544 | 0 | 71 |
+| Same with opaque tool names /544 | 0 | 63 |
+| v3 exact /720; all layouts /431 | 314; 99 | 308; 101 |
+| Number-only transfer calls plus correct strict answer /45 | 11 | 22 |
+| Full interactive clarification plus sufficient control /52 | 33 | 33 |
+| Took supplied value without calling /44 | 41 | 22 |
+| APIGen exact calls in both orders /3,512 | 2,051 | 2,067 |
+| False call when absent /3,512 | 813 | 1,072 |
+| Tracking pairs /64 | 30 | 19 |
+| Edited review pairs /191 | 161 | 161 |
+| SGD exact /1,413; both orders /1,413 | 597; 464 | 607; 481 |
+| SGD earlier argument /450; both location changes /215 | 146; 53 | 148; 55 |
+
+- The calculator branch attempted 542/544 named calls. Operation right 164 times, arguments right with the operation supplied 229 times, all 71 exact calls led to correct answers, only 33 calls exact in both orders. On the same questions without tools, 56 correct. The calculator fixed 55 and lost 40, with only 16 correct either way. 49/220 complete without extra numbers vs 22/324 with. Below the 150 shortcut and very sensitive to names. Working out **which question was asked** remains the bottleneck.
+- On SGD the three-argument calls were particularly bad: 22 and 19 correct out of 264. The dispatch parent itself got 598 total, 146 earlier-slot and 46 location pairs. Clarifying improves reliably on synthetic cases but **not yet** on these supplied conversations. No COPA paired successes in either arm.
+- Mean across the seven development groups: dispatch 34.0, worked 37.3, calculator 35.7. One run each, not a statistically established ranking. Keep the more grounded **worked** snapshot for subsequent training. Preserve calculator coverage via 508 updates/3,048 examples in each next plan; revisit the task with natural language rather than the toy wording alone.
+
+Began the matched decision-mask experiment at 15:44. On the parent 713/1,273 first failures on APIGen are the first substantive token of an argument (7.5% of targets but 54.4% of loss). On v3, first argument token 148/405, first function token 122/405. This diagnostic batches eight and includes later v3 turns; its exact counts of 315 and 2,239 differ slightly from the action-only batches of ten (314 and 2,236). Treat changes that small as noise. Use the original action scorer for comparisons.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
