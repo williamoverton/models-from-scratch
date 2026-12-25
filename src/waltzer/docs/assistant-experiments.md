@@ -56,6 +56,21 @@ uv run --locked python "$scripts/cf_score.py" "$fork" arithmetic "$parent" "$for
 
 For each of 48 starting-count/change combinations, the assistant must get **both** gaining and losing apples right. The first four versions use the same operands and results: a calculation, a story, a change described from the other person's perspective, or a story where the starting count must first be worked out. The fifth shifts starting counts beyond the generated lessons' range. This isn't a test of unseen numbers in pretraining.
 
+### Carry a value across two transactions
+
+The first arithmetic check showed that the model often ignored the first change. Compare three continuations of **the same direct checkpoint**. They all see one- and two-transaction questions mixed with fresh batches from the broader plan. On two transactions only, the second model learns to write an expression and the third learns to calculate and carry a subtotal before the final answer.
+
+```sh
+uv run --locked python "$scripts/cf_subtotal.py" "$fork"
+for arm in balance-direct balance-equation balance-subtotal; do
+    uv run --locked python "$scripts/posttrain.py" "$fork" "$arm" \
+        --parent "$fork/broad-direct/step-8000.pt" --steps 6000 --rate 2e-5
+    uv run --locked python "$scripts/cf_score.py" "$fork" subtotal "$fork/$arm/step-6000.pt"
+done
+```
+
+`subtotal` uses held-out number combinations and changes each sign independently. A complete two-event scenario requires all four results. Operation correctness is diagnostic only. A model that produces no operation can still get full credit. Reserve `receipts` for confirmation after selection: it supplies the same independent situations as text or as an offline tool observation.
+
 ## Measure the reward signal
 
 ```sh

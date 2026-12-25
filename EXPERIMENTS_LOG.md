@@ -3926,6 +3926,45 @@ Added `cf_score.py … arithmetic` (`a6cb6c7d970d…`, 480 distinct requests). F
 
 This distinction mirrors [Valle & Reid’s structural holdouts](https://arxiv.org/abs/2608.04980), on formal bracket tasks, not conversation. [EffectWorld](https://arxiv.org/abs/2610.35981) reports a refusal-template failure even on much larger assistants. [Tools Inside-Out](https://arxiv.org/abs/2612.35696) pairs replay of useful calls with plausible but incapable tools. Both strengthen the case for looking at needed calls **alongside** abstentions. Neither establishes how much planning or RL to use here.
 
+### 23:15 UTC · Three broader curricula at 8K
+
+Fresh parent in every column. FP16 / RTX 2080, same 48,000 rows, AdamW at 2e-5, six retried overflows each, 3,015 MiB peak. Files `broad-direct`, `broad-think`, `broad-focus` at `step-8000.pt` (`89d5086d7151…`, `176ad8ee9ba4…`, `00d4b12b661c…`).
+
+| Measure | Before fork | Direct | THINK | Focused |
+|---|---:|---:|---:|---:|
+| Training seconds | — | 628 | 635 | 627 |
+| Exercises /1,728 | 284 | 866 | 829 | 809 |
+| Mean generated tokens there | 10.42 | 6.11 | 11.36 | 9.69 |
+| Swapped tools, both correct /96 | 11 | 35 | 28 | 31 |
+| Correct action with and without the fact /96 | 0 | 38 | 36 | 34 |
+| All four field changes /96 | 0 | 21 | 20 | 21 |
+| Rule both sides /96 | 5 | 3 | 20 | 20 |
+| Both handoffs /96 | 0 | 23 | 21 | 20 |
+| Broader scenes /1,152 | 185 | 737 | 644 | 608 |
+| Correct service calls /96 | 65 | 70 | 47 | 70 |
+| Answer from supplied fact /96 | 0 | 49 | 55 | 38 |
+| Unsupported, exact refusal /96 | 0 | 85 | 87 | 83 |
+| All three service decisions /96 | 0 | 29 | 23 | 27 |
+| Call plus three supplied result variants /96 | 2 | 36 | 17 | 30 |
+| Event / ordering / role pairs (each /96) | 4 / 2 / 0 | 47 / 19 / 26 | 31 / 4 / 16 | 33 / 6 / 7 |
+| Public APIGen both orders /96 | 64 | 58 | 60 | 56 |
+| Wrong calls with function removed /96 ↓ | 14 | 25 | 36 | 27 |
+| v3 both orders /96 | 40 | 39 | 35 | 38 |
+| Opaque binding /32 | 6 | 4 | 6 | 4 |
+| Review pairs /32, BoolQ /64, SVAMP /96 | 26, 38, 21 | 26, 42, 23 | 28, 38, 26 | 28, 39, 26 |
+
+Direct is the stronger general candidate so far. All 2,880 generated development turns parsed. On the broader set, full planning lost 8.1 points vs direct (paired scenario bootstrap interval −11.3 to −4.9), focused lost 11.2. Reserving operations for reading preserved initial service calls, but focused tried **81 calls in 192 role questions**. The full planner wrote no operation on any of 96 SVAMP questions; don't credit its extra three correct answers there to additional inference. Original and new menus remain a problem: gains on synthetic missing functions did not carry to public removals. A different, previously scored, interactive task with the model's own question gave 31/52 direct vs 30/52 full-planning complete pairs, including the corresponding sufficient one-argument call. That's not the same as success on the new templates.
+
+**Does the content matter?** 926/1,152 eligible turns with a completed operation on both sides. Keeping the exact generated prefix gave 523 correct (one result changed on re-decode); substituting an equal-length run of periods gave 197. Swapping generated operations gave 258 correct and raised matches to the *opposite* answer from 219 to 390. Handoff answers fell 93→36/190, field selection 106→40/192, the call vs supplied-fact decision 115→26/180. Swaps changed operation length on 324 turns. This shows the model relies on those tokens. It does **not** show the operation was right or better than learning without one.
+
+### 23:19 UTC · Give THINK a specific job: carrying a number
+
+In the apple probe, the parent, direct, full and focused versions solved 48 / 48 / 48 / 48 expression pairs, 36 / 40 / 23 / 26 simple story pairs, 36 / 40 / 34 / 30 perspective pairs and 42 / 46 / 29 / 27 larger-count pairs. **None solved even one two-step pair**, including the separate labels and RL pilots. Direct got only 6/96 individual two-step replies and on 61/96 gave exactly the answer from skipping the first change. The broader direct model already scored 1,629/1,920 sampled replies in the original training reward audit, with only 6/96 mixed service groups. More RL on that distribution would often have zero advantage precisely where public transfer is weak.
+
+**Next test:** continue `broad-direct` at 8K, not the poorer broad planner, and retain optimizer state. Compare direct supervision, writing an unevaluated expression, and writing the subtotal then carrying it into the second expression. Use the controls only on two-step training rows, never force them at generation. Every new scene has both single-change controls plus four independent sign combinations. Keep 60% of updates for the next unused broader batches, preserving calls and ordinary answers. Evaluate complete quartets, not just a single lucky integer. Hold unsigned (start, first, second) triples apart by a deterministic split; exclude the small two-step apple operands from the new exercises. This does not rule out seeing a similar calculation before this trial. Separate 384-row confirmation `cf_receipts.py` (`9ec444703b98…`) uses a separate unseen partition, in ordinary text and offline observations. Do not select on it.
+
+Three 6K plans: 36,000 rows each, 14,398 distinct transaction histories (two repeated short questions, no label conflicts), 937 possible new number triples, 1,152 held-out development prompts. Shared replay `dc1e67d70067…`, common public prompt/target digest `5106bbf94f77…`. Direct, equation, subtotal respectively supervise 219,723 / 296,175 / 351,971 tokens. Both THINK arms have exactly 9,600 operations. Expression targets add 8.0 tokens on average on those examples, subtotal targets 13.8.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

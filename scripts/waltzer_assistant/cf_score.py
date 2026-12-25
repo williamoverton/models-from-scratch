@@ -10,7 +10,7 @@ from hashlib import sha256
 from pathlib import Path
 from time import monotonic
 
-from cf_plan import DEV_GROUPS, FAMILIES, completion
+from cf_plan import DEV_GROUPS, FAMILIES, completion, operation
 from rollouts import observation, predict
 from score_assistant import load
 from tool_calling.prepare_data import _sha256
@@ -48,6 +48,12 @@ def panel(lab, suite):
     if suite == 'arithmetic':
         from cf_transfer import arithmetic
         return list(arithmetic())
+    if suite == 'subtotal':
+        from cf_subtotal import cases
+        return list(cases())
+    if suite == 'receipts':
+        from cf_receipts import cases
+        return list(cases())
     if suite == 'transfer':
         from cf_transfer import cases
         origin = json.loads((lab / 'origin.json').read_bytes())
@@ -65,7 +71,8 @@ def panel(lab, suite):
 def _summary(rows):
     """Counts only: don't pool percentages or silently drop invalid or truncated turns."""
     result = {'n': len(rows)}
-    for key in ('ok', 'valid', 'called', 'planned', 'unnecessary', 'literal', 'name', 'arguments', 'exact_ids'):
+    for key in ('ok', 'valid', 'called', 'planned', 'unnecessary', 'literal', 'name', 'arguments',
+                'exact_ids', 'equation_ok', 'subtotal_ok'):
         values = [row[key] for row in rows if key in row]
         if values:
             result[key] = [sum(values), len(values)]
@@ -112,6 +119,11 @@ def evaluate(lab, checkpoint, suite, cases):
         row = observation(case, turn)
         if 'tool_call' in case['target']:
             row['exact_ids'] = turn.tokens[turn.visible_start:] == completion(tokenizer, case['target'])
+        if 'subtotal' in case:
+            # Keep just correctness flags in the report, not internal model text.
+            generated = turn.tokens[:turn.visible_start]
+            for mode in ('equation', 'subtotal'):
+                row[mode + '_ok'] = bool(generated) and generated == operation(tokenizer, {'plan': case[mode]})
         rows.append(row)
     by_task = defaultdict(list)
     for row in rows:
@@ -127,7 +139,8 @@ def evaluate(lab, checkpoint, suite, cases):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('lab', type=Path)
-    parser.add_argument('suite', choices=('dev', 'extended', 'transfer', 'arithmetic', 'blind'))
+    parser.add_argument('suite', choices=('dev', 'extended', 'transfer', 'arithmetic', 'subtotal',
+                                          'receipts', 'blind'))
     parser.add_argument('checkpoints', type=Path, nargs='+')
     args = parser.parse_args()
     dataset = panel(args.lab, args.suite)
