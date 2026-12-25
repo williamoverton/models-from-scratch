@@ -3253,6 +3253,13 @@ A second public transfer test uses the same evidence with two different question
 
 **Research behind the next forks.** [Small arithmetic transformers](https://arxiv.org/abs/2307.03381) benefited from formatting and intermediate results; [concise math supervision](https://aclanthology.org/2026.findings-acl.2155/) tested much more capable models. Try a single worked equation, not a long hidden trace, and keep explicit number-only contracts. [Readable schemas](https://arxiv.org/abs/2609.09476) tested 270M–1.7B models; [DiaFORGE](https://aclanthology.org/2026.findings-acl.469/) used 3B–70B. Both motivate varying which action is right under plausible alternative menus. Neither guarantees generalization at 53.7M.
 
+### 25 December 13:01 UTC · Prepared a calculator vs equation fork
+
+`study_plan.py` prepares 16K updates per arm. **13,760** aligned batches byte-identical (`67149b2f8169013e` including line endings). The other 2,240 present the same 13,440 problems as either a short equation or a simulated calculator call and a response. Both arms also see every problem once with a number-only contract. Use the same parent and optimizer. Compare single-step SVAMP completion and direct accuracy; also check v3, calls on missing inputs, external removals and non-math transfer before adopting. This compares two uses of the same update budget; the calculator branch has 2.29% more supervised tokens and longer input.
+
+- Aligned plans `worked-words` (`61d88082125800`, 1,814,316 targets) and `assisted-words` (`04b995df0489e4`, 1,855,869). All 13,440 paired results agree after tokenization. Verified integer results, literal operands, field order (3,203 reversed declarations) and no overlap in target names with API, the calculator evaluation, or v3 validation. An initial `add_values` spelling collided and was replaced before building.
+- Both branches also practice changing the required parameters under the *same user message*. The 36 field names vary across 18 domains. 3,840 short requests need clarification; their 3,840 identical counterparts have sufficient inputs. Also 1,920 complete requests and 1,920 resolved follow-ups. Every observed proposed call binds the concrete given values in the declared order. This is data preparation, not yet evidence the model learned it.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
