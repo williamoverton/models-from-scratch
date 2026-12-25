@@ -71,6 +71,8 @@ done
 
 `subtotal` uses held-out number combinations and changes each sign independently. A complete two-event scenario requires all four results. Operation correctness is diagnostic only. A model that produces no operation can still get full credit. Reserve `receipts` for confirmation after selection: it supplies the same independent situations as text or as an offline tool observation.
 
+Run `uv run --locked python "$scripts/cf_intervene.py" "$fork/balance-subtotal/step-6000.pt" --subtotal` to see whether the final answer depends on the computed count. On correctly generated operations only, the diagnostic shifts the first result, the carried value or both by one. All variants keep the token count fixed. `follows` counts answers that moved by exactly the injected amount.
+
 ## Measure the reward signal
 
 ```sh

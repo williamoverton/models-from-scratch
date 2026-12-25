@@ -3965,6 +3965,12 @@ In the apple probe, the parent, direct, full and focused versions solved 48 / 48
 
 Three 6K plans: 36,000 rows each, 14,398 distinct transaction histories (two repeated short questions, no label conflicts), 937 possible new number triples, 1,152 held-out development prompts. Shared replay `dc1e67d70067…`, common public prompt/target digest `5106bbf94f77…`. Direct, equation, subtotal respectively supervise 219,723 / 296,175 / 351,971 tokens. Both THINK arms have exactly 9,600 operations. Expression targets add 8.0 tokens on average on those examples, subtotal targets 13.8.
 
+### 23:23 UTC · Stability and a causal check
+
+`average.py` took an equal FP32 average of 2K, 4K, 6K and 8K separately for broad-direct and broad-think. These are inference-only, no optimizer averaging. Smoothing direct improved service calls 70→77, public API both orders 58→61 and wrong calls after removal 25→20, but hurt complete service-plus-result groups 36→28, clarification then prescribed follow-up 9→1 and broader overall 737→712. Smoothing THINK hurt both broader total (644→611) and service calls (47→39). Neither solved a two-step apple pair. No switch of training parent.
+
+If a model emits correct subtotals, ask whether the answer actually depends on them. `cf_intervene.py --subtotal` replays each self-generated correct operation, then changes the computed number by one at its first occurrence, where it becomes the next operand, or both. Require the same token count and measure answers moving by **exactly** that signed amount. The model is never fed a ground-truth operation. These restricted diagnostics cannot be compared with unfiltered accuracy.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
