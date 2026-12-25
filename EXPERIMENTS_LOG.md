@@ -3691,6 +3691,18 @@ Compared to full 12K, the supported arm (`33372703f2e6`) lost 3 public stable ac
 
 [Kim and Schuster](https://aclanthology.org/2023.acl-long.213/) found some tracking transfer to new entities and longer sequences after fine-tuning, with harder splits still reducing performance. [Goodarzi et al.](https://aclanthology.org/2023.findings-emnlp.728/) found sensitivity to entity choice in prompting. [GSM-DC](https://aclanthology.org/2025.emnlp-main.674/) found benefits to training with strong distractors in maths. None of these establish our mechanism; all are reasons to evaluate the ordinary, distracting and changed-vocabulary versions separately.
 
+### 25 December 19:31 UTC · Parent for the generic API experiment
+
+Use `school-words` at 142K total, **not** the later story forks. The full-story midpoint was worth checking: its 760/1,000 robust story answers and 38.7 internal average hide 1,699 unnecessary calls on APIGen removal vs 786 for the parent. Joint decisions fell 1,495 → 1,017 (96 gained, 574 lost). Stable public dialogue 504 → 495; changed city 57 → 48. Named calculator 179 → 164, unnamed 107 → 132, unaided 137 → 118. No clear transfer win for a tool-using assistant. Hold the original parent and both vocabularies fixed for the two 10K routing trials.
+
+| Checkpoint | Four public actions /839 | Four related actions /100 | Both terms mentioned /100 |
+|---|---:|---:|---:|
+| School | 256 | 31 | 9 |
+| Full stories 6K | 272 | 24 | 7 |
+| Support-first 12K | 258 | 27 | 7 |
+
+The last test has the same names and questions as the preceding test but gives explicit included and excluded counts. School selects only 212/400 individual names there. At this point, nothing justifies a claim that it reliably interprets exclusions.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
