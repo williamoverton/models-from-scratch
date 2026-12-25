@@ -44,7 +44,7 @@ def spaced_row(tokenizer, family, row, stats):
         while end < len(original) and original[end] in tokenizer.vocabulary:
             end += 1
         if marker == ids['<ASSISTANT>']:
-            if i + 1 == end or family not in ('ground', 'tracking', 'short'):
+            if i + 1 == end or family not in ('ground', 'tracking', 'short', 'state'):
                 continue
             # Keep literal label contracts byte-exact; space free answers and copied spans.
             text = tokenizer.decode(original[i + 1:end])
