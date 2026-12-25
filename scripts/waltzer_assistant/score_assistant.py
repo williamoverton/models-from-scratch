@@ -24,6 +24,7 @@ from tool_calling.prepare_data import _sha256
 from tool_calling.tool_base import ToolBase
 from tool_calling.training import _base_model
 from torch.nn.utils.rnn import pad_sequence
+from word_boundaries import spaced_case
 
 
 def load(lab, path):
@@ -169,12 +170,14 @@ def short_scores(model, tokenizer, examples):
     return rows
 
 
-def reference_scores(model, tokenizer):
+def reference_scores(model, tokenizer, *, spaced):
     """Change only the menu order or tool result, never a tool implementation."""
     original = {}
     reversals = {}
     supplied = {}
     for group, index, case in v3_cases():
+        if spaced:
+            case = spaced_case(case)
         if group == 'v3':
             original[index] = case
         elif group == 'reversed':
@@ -230,7 +233,7 @@ def summarize(rows):
 
 
 @torch.inference_mode()
-def evaluate(lab, path, split):
+def evaluate(lab, path, split, *, spaced):
     """Record every observation and a digest of the input panel alongside the immutable snapshot."""
     start = monotonic()
     output = path.with_name(f'{split}-{path.stem}.json')
@@ -239,11 +242,14 @@ def evaluate(lab, path, split):
     model, tokenizer = load(lab, path)
     examples = list(panels(lab, split))
     digest = sha256(json.dumps(examples, sort_keys=True).encode()).hexdigest()
+    if spaced:
+        examples = [(name, spaced_case(case)) for name, case in examples]
     with autocast():
         rows = short_scores(model, tokenizer, examples)
         if split == 'validation':
-            rows.extend(reference_scores(model, tokenizer))
-    report = {'sha256': _sha256(path), 'panel': digest, 'summary': summarize(rows), 'rows': rows}
+            rows.extend(reference_scores(model, tokenizer, spaced=spaced))
+    report = {'sha256': _sha256(path), 'panel': digest, 'spaced': spaced,
+              'summary': summarize(rows), 'rows': rows}
     with output.open('x') as f:
         json.dump(report, f, allow_nan=False)
     print('SCORED', output, round(monotonic() - start, 1), 'seconds', flush=True)
@@ -254,5 +260,6 @@ if __name__ == '__main__':
     parser.add_argument('lab', type=Path)
     parser.add_argument('checkpoint', type=Path)
     parser.add_argument('--final', action='store_true')
+    parser.add_argument('--spaced', action='store_true', help='Use the word_boundaries.py wire format')
     args = parser.parse_args()
-    evaluate(args.lab, args.checkpoint, 'confirmation' if args.final else 'validation')
+    evaluate(args.lab, args.checkpoint, 'confirmation' if args.final else 'validation', spaced=args.spaced)
