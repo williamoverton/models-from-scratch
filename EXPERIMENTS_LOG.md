@@ -3163,6 +3163,42 @@ For natural evidence, [BoolQ](https://arxiv.org/abs/1905.10044) suggests testing
 
 The complete CPU preparation yielded **144,000 rows**, 24,000 updates, `transfer` `1bbadf60986490` and `transfer-words` `724ce323d0f7fb`. Both use the same draws. The spaced version round-tripped 150,967 user messages, 138,526 arguments and 23,192 short answers. Additional scripts are research-only; no production trainer or default settings changed.
 
+### 25 December 12:06 UTC · Solving the exercise beats reading off the answer, but only for familiar calculations
+
+Both continuations finished. Identical warm parent, 16,000 successful updates apiece, six FP16 retries each; 1,681.9 s for `direct` (`2a20abc93d18`) and 1,690.7 s for `reason` (`b5778f08272d`) excluding evaluation. The table counts complete **pairs** where indicated: both sides have to work. The changed-menu score requires the same exact call both ways. The broader transfer set has eight separate kinds of contrast; a call there means the first action, not the subsequent answer.
+
+| Development measure | Direct 8K | Infer 8K | Direct 16K | Infer 16K |
+|---|---:|---:|---:|---:|
+| Arithmetic pairs /64 | 0 | 15 | 0 | 32 |
+| Tracking pairs /64 | 2 | 1 | 4 | 1 |
+| Logic pairs /64 | 0 | 1 | 0 | 2 |
+| Independently written pairs /72 | 4 | 6 | 10 | 4 |
+| v3 exact calls /720 | 58 | 57 | 86 | 88 |
+| v3 correct in both orders /681 | 16 | 29 | 42 | 51 |
+| Call and both changed replies /100 | 7 | 2 | 4 | 3 |
+| One-field lookups, both complete /48 | 24 | 25 | 32 | 29 |
+| Two-field lookups, both complete /48 | 12 | 9 | 14 | 9 |
+| Asked for the missing field /52 | 28 | 15 | 1 | 0 |
+| Direct answers from supplied facts with tools /44 | 0 | 0 | 0 | 0 |
+| Location recall /32 | 17 | 15 | 18 | 21 |
+| Follow-up after own reply /32 | 13 | 11 | 8 | 9 |
+| Short review /32 | 31 | 31 | 29 | 30 |
+| YES/NO in specified format /48 | 34 | 35 | 37 | 40 |
+| Same, opposite label order /48 | 31 | 31 | 38 | 38 |
+| Balanced natural BoolQ /192 | 93 | 95 | 99 | 103 |
+| Extract answer /96 | 12 | 9 | 14 | 12 |
+| Recognize missing answer /96 | 85 | 84 | 82 | 82 |
+
+Inference practice took individual arithmetic answers from 9/128 to 79/128. It got 55/66 single-change questions but only 24/62 two-change questions. On the separately written arithmetic contrasts it got **1/18** individual answers vs 2/18 for direct. All four broader pairs it solved were also solved by the control. Its preferred rule label flipped from mostly “false” at 8K to no correct “false” examples at 16K. It had not learned the rules. Likewise `direct` avoided 35/44 needless calls at the end but never gave the right number: it repeated “Which number is the shelf count?” instead. Don't reward merely avoiding a call.
+
+**Next choice:** keep calculation practice, change the language and relationships, and prioritize copying new words, switching actions and invariance to the menu. The tied v3 total masks regressions on several schemas. No basis for claiming general intelligence gains. `words` started from the identical 4K parent, not a continuation of `reason`. Same 16K draw order as `reason`.
+
+**Pre-registered practical checks.** `reply.py` accepts arbitrary JSON-lines histories and menus, greedily decodes with the native KV cache, returns text or a proposal and reports malformed / truncated replies. Never dispatches. The 16 development prompts at `desk-dev.jsonl` (`d294eb5b5315`) include the apples and seed examples, reviews, dialogue, weather, local time, missing inputs and menu reversal. For the final choice, an independent author wrote a sealed applications panel without seeing training or existing probes. `application_final.py` withholds a result unless the model **itself** first emitted the exact proposed function and ordered arguments. 32 paired changes, 4 settings, 48 tool actions and 16 direct replies. Identity `a96cd864c222`; checked target presence, declaration/arity, constant menus within pairs and changed decisions without viewing the prompts. Do not use these results to select a model.
+
+**Research for the next round.** [Laskar et al.](https://aclanthology.org/2026.realm-1.90/) found data mixing competitive for transfer and SFT strong in-domain in much larger Qwen3 models. [FUSE](https://aclanthology.org/2026.realm-1.13/) and [TTPA](https://aclanthology.org/2025.findings-emnlp.882/) motivate targeting the particular decision and arguments that fail. Start with offline examples rather than RL: in 24,000 pilot v3 rows 20,887 had five tools, 23,942 one user turn, and 425,964 of 1,361,606 targets were the first call. The 8K reasoning model chose the right name on 69% of two-tool menus where it came first vs 36% when it came second. [Prior controls](#21-december-1717-utc--training-description-first-rescued-some-names-but-not-actions) suggest changing field order alone isn't enough.
+
+I screened [Glaive v2](https://huggingface.co/datasets/glaiveai/glaive-function-calling-v2/tree/e7f4b6456019f5d8bcb991ef0dd67d8ff23221ac) and [ToolACE](https://huggingface.co/datasets/Team-ACE/ToolACE/tree/6bda777c88d21e5a204703c1ee45597a8fa4f734) locally. Of 112,960 and 11,300 rows, my conservative subset with a unique first request, simple literal call, all fields present in the question, and 1–3 scalar arguments gave 3,355 and 539 examples. These sources contain duplicated questions, inconsistent syntax and overlapping operation names with the API diagnostic. No data from either in the pilot or transfer plans. The access-gated xLAM dataset was not used.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
