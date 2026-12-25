@@ -3318,6 +3318,30 @@ Independent audit: every changed input identical, no newly unmasked prompt posit
 - `neighbour_score.py` uses **200 independently written** requests in other domains, each with possible, near and far variants (`88ec8697571a6537`). In precisely 100 near variants only the description changes. No alias, function or request overlap with these training trios. Require the correct call even when reversed, check the actual digit-only reply, and count starts of wrong calls on each replacement. Failure to call does not guarantee a useful answer: save absence wording and use a separate approximate refusal flag. These are one-argument lookups, not general permissions or multi-step tests.
 - `remaining_calls.py` reserves a broader check after model selection. Of 10,600 v3 rows remove the union of the dashboard draws, 720 action and 100 return-value examples (871 indices), then exclude any matching normalized user questions and keep only the first occurrence of each remaining question. **5,003** distinct requests (`242c970e3a8f` index digest), 4,673 reversible menus, 2,229 with a single number in both tool result and reference answer. Schemas are shared with development; only the question strings are new. No reserved inference yet.
 
+### 25 December 14:01 UTC · Spend the same updates on different requests
+
+Two 8K continuations of `transfer-words` at 24K. In 50% of updates show three requests twice with changed menu/field order, or **six different requests** with randomized positions. Both see 15% ordinary v3 and 35% identical general material. Training used ~7.23M input positions in each arm, ~100–101 ms/update at the end, 3,037 MiB peak allocated, two overflow retries each.
+
+| Development measure | Parent | Fresh requests | Matched repetitions |
+|---|---:|---:|---:|
+| v3 correct call /720 | 188 | 286 | 289 |
+| Both orders /681 | 122 | 200 | 200 |
+| Correct across tool × field order /431 | 33 | 82 | 76 |
+| Changed-result pairs: both calls and values /100 | 21 | 40 | 36 |
+| Exact APIGen /3,512 | 1,505 | 1,828 | 1,724 |
+| APIGen both orders /3,512 | 1,198 | 1,571 | 1,426 |
+| Both orders plus no call after removal /3,512 | 2 | 2 | 4 |
+| Correct supplied number, not exact sentence /44 | 28 | 44 | 44 |
+| Requests missing field /52 | 8 | 7 | 17 |
+| Both directions of short arithmetic /64 | 25 | 41 | 30 |
+| SVAMP story answers /700 | 17 | 24 | 21 |
+| Both human-edited review labels /191 | 163 | 155 | 155 |
+| BoolQ /192 | 128 | 104 | 104 |
+
+Choose `varied-words/step-8000.pt` (`e50e320f241c…`, 52K updates from base). Across external menus, 226 questions succeed in both orders only for fresh requests, 81 only for repeats. The small /431 gap alone is weak evidence (19 vs 13 discordant); paired changes do help some field choices. Keep fresh requests mixed with randomized orders. Both now produce YES for 172/192 BoolQ questions, so don't confuse valid labels with comprehension.
+
+**Scoring detail.** Earlier “different structure” totals credited the proposal on call rows and the final answer on ordinary rows. Requiring the actual proposal **and** a correct reply on *each* member changes `words` 5 → 2/72, transfer 8K 13 → 10, transfer 24K 12 → 9, both of these branches 11 → 8. Use this stricter total going forward. No recorded rows changed. Fresh requests score 118/200 on the new one-field panel, 56/200 including exact digits after the call, zero cases that also avoid both wrong calls. Started `dispatch-words` from that checkpoint.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
