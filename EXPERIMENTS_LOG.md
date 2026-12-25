@@ -3617,6 +3617,20 @@ For the first two rows, count **only** a change in the initial call token's pref
 
 The familiar free-form apple prompt now gets `5 - 2 = 3.`; both digit-only directions correct. Watered seed: `The seed will grow and grow.` Correct Manchester action both orders, but one missing-city prompt called weather with `today` as the city. Supplied numbers 35 → 20/44. Seven-group mean 38.2 → 38.7. Keep as the next **reasoning** parent because of the new behavior; retain the earlier tool candidates. Started the independent property fork from `ordinary-words` at 18:20. It does not inherit maths training.
 
+### 25 December 18:35 UTC · Compare directly to the first v1.1 tool run
+
+Reused both 28,100-update `v11-28100-all.json` files from `trained-models/waltzer/evaluations/w11-8k-01{,-10b}-tools/`. Verified identical structured hash `643cd6146cef…` and corresponding index, schema, task and menu width for each of the 720 development requests. No inference on reserved prompts for this comparison. The rightmost column is the earlier 100 changed-result questions. It requires the exact action **and** the right numeric value with both supplied observations.
+
+| Starting base and post-training point | Correct name /720 | Args given name /720 | Entire proposal /720 | Complete changed pair /100 |
+|---|---:|---:|---:|---:|
+| 5.325B specialist (28,100) | 388 | 276 | 160 | 9 |
+| 9.953B specialist (28,100) | 383 | 261 | 177 | 11 |
+| 10.001B ordinary (118K) | 586 | 400 | 339 | 53 |
+| 10.001B distant midpoint (122K) | 594 | 398 | 347 | 49 |
+| 10.001B school (142K) | 596 | 383 | 332 | 47 |
+
+The 142K assistant gains 209 exact calls and loses 37 vs the first attempt, +23.9 points. Better on ten schemas, one flat, one slightly worse. Room equipment 17 → 55 of 60, building hours 23 → 52, word count 0 → 0. The **whole recipe** changed, including duration, data mix and word-boundary framing. Do not compare the specialists' full 10,600 averages directly to these balanced 720 or rank the two on pretraining alone. Highest intermediate exact (347) and best completed changed-result performance (53) are different snapshots. Include `distant-words/step-4000.pt` in the broad comparison before freezing; don't select it by peak alone.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
