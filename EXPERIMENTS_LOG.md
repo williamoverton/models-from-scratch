@@ -3583,6 +3583,14 @@ For the first two rows, count **only** a change in the initial call token's pref
 
 **17:51** Started `school-words`, digest `c824c961bab613`, from the same-service arm. 16K batches of six, 12,656,645 input and 1,958,509 target positions. Of 96,000 rows, 14,400 natural calculator requests, 9,600 natural short answers, 7,680 matched focus examples, 2,880 symbolic and 61,440 other replay. No positive operation name from held v3, APIGen, SGD or the new-service panel. One APIGen name (`get_job_status`) occurs only as a distractor, as in earlier replay; no exact APIGen descriptions or questions.
 
+### 25 December 17:55 UTC · Test variety rather than more examples of the same fields
+
+`property_plan.py` creates a third 8K arm for the original 118K checkpoint. The earlier near intervention could fit a fixed set of 48 attribute meanings. Here, for example, a service may offer March visits, a request may ask for April visits, and the two questions and two tool descriptions are crossed to create two correct lookups and two refusals. Neither the question nor the tool declaration by itself determines whether to call. The third pair uses another record. A function handle is random, stays the same in a positive/negative pair and serves at least 22 subjects across the curriculum.
+
+- 4,800 different questions, 3,200 IDs, 24 subjects, 133 count nouns and 2,012 distinct subject/attribute/period combinations. Of 4,800 paired edits, 1,602 change time, 1,599 change what was counted within a fixed time, and 1,599 switch the property without a date.
+- Validated each pair's requested property, qualifier, argument, positive result and negative substitution. No overlap with the evaluation operation names or exact APIGen descriptions and requests. `properties-words` `38f40bb25cf4d5` has precisely the previous 6,400 non-intervention batches (`63f807152eed5e`); overall 826,187 vs 828,681 target positions. Unlike the original comparison this **does** change target names, result space, domains and phrasing. It tests a recipe, not the isolated causal effect of the number of properties.
+- Require increased successful **both-order calls + answer + both refusals** on unseen services. Also inspect public APIs and the earlier 24 services; reducing positive calls indiscriminately does not count. Do not change the runtime call threshold.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
