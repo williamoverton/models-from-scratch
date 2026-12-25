@@ -43,6 +43,20 @@ uv run --locked python "$scripts/cf_rewards.py" "$fork" "$fork/think/step-2000.p
 
 This samples four turns per prompt on separate training draws. It compares correctly framed targets against wrong answers from the same scene and unfinished actions. The `reward-*.json` report counts prompts with both a correct and an incorrect sample (`mixed`). Only those prompts produce a relative reward signal. `solved` means at least one of four samples succeeded, not single-answer accuracy.
 
+## Compare supervised updates with outcome reinforcement
+
+After auditing a planning checkpoint, use two new run names. Both copies learn from the same labeled prompts.
+
+```sh
+checkpoint="$fork/think/step-2000.pt"
+uv run --locked python "$scripts/cf_policy.py" "$checkpoint" labels --steps 1000
+uv run --locked python "$scripts/cf_policy.py" "$checkpoint" rloo --steps 1000 --rloo
+uv run --locked python "$scripts/cf_score.py" "$fork" extended \
+    "$fork/labels/step-1000.pt" "$fork/rloo/step-1000.pt"
+```
+
+`--rloo` also samples four turns per prompt before each update. A turn's reward is 1 for the exact answer or proposal and 0 otherwise. Subtract the mean reward of the other three turns. The optimizer increases the probability of above-average turns and decreases it for below-average turns. A uniform group contributes only the supervised lesson. `progress.jsonl` records cumulative counts, not validation accuracy. Compare frozen checkpoints on the same panels. Use `--direct` on **both** commands to compare with direct labels instead, starting from an audited direct checkpoint.
+
 ## Earlier assistant probes
 
 The following examples use the original 32K tokenizer.

@@ -3853,6 +3853,31 @@ Use paired checkpoints and `2e-5` after 200 warmup updates. The [run guide](src/
 
 `dev` tests new domains and wordings from the same three generator families. `extended` changes task structure: distinct service families with two or three competing facts, explicitly formatted responses, exclusive actors, ordering and role questions. Public and previously scored examples in `transfer` guard against forgetting. The APIGen omission check reports calls separately: these requests do **not** require the exact sentinel `UNAVAILABLE`, so don't equate missing that string with calling a wrong tool. Histories in the result and clarification checks are supplied. A joint pass requires the corresponding preceding action as well; no ground truth is handed to the model as its own successful first action.
 
+### 22:16 UTC · Paired 2,000-update pilot and reward audit
+
+On the RTX 2080, 158.4 and 155.5 training seconds respectively, 2,993 MiB peak allocated in both, five initial FP16 overflow retries each. Checkpoint SHA prefixes: direct `743c8c546cba`, THINK `4c46cd784d38`. Each gets 12,000 presentations so far (8,400 new). These are **development** prompts in held-out domains, not independent confirmation.
+
+| Whole response or contrast | Previous assistant | Direct | THINK |
+|---|---:|---:|---:|
+| Individual exact /1,728 | 284 | 722 | 672 |
+| Attempted call on a non-call target /1,440, lower better | 409 | 124 | 101 |
+| Exact proposals /288 | 69 | 133 | 87 |
+| Correct when already given the answer /96 | 0 | 68 | 82 |
+| Call correctly before AND after capability swap /96 | 11 | 33 | 8 |
+| Call correctly AND answer from supplied evidence /96 | 0 | 37 | 25 |
+| Ask about missing key then propose correctly with that history /96 | 0 | 4 | 0 |
+| All four field variations /96 | 0 | 8 | 13 |
+| Opposite judgments both correct /96 | 2 | 11 | 7 |
+| Both arithmetic directions /96 | 2 | 16 | 8 |
+| Both rule judgments /96 | 5 | 16 | 5 |
+| Both tracked objects /96 | 0 | 4 | 6 |
+
+THINK produced a completed operation in 1,594 turns but also had 53 malformed turns, versus one for direct. Avoiding more calls is not an unconditional win: when a live original call was required, THINK answered instead on 43 of 96, direct on 10. Some missing-tool misses were sensible natural refusals rather than the trained `UNAVAILABLE` string. Scoring is intentionally stricter than user satisfaction. Neither checkpoint gets all six changes consistently right.
+
+**Is the reward usable?** On separate training draws, `cf_rewards.py` accepted 960 complete controls (with and without operations) and rejected 3,616 unfinished or wrong outcomes, including other answers from the same scene. This verifies the parser and outcome boundary, not the real-world truth of every generator. From THINK, temperature 1, no top-k, 1,920 independent samples: 677 correct, 1,617 valid. Of 480 prompts, 287 could be solved in four tries, 51 were always correct, **236 had both success and failure**. Mixed groups out of 96: tools 58, evidence 66, logic 66, broader services 18, semantics 28. Enough variation for a trial.
+
+**Next controlled comparison:** start from that THINK snapshot. Add 1,000 identical six-prompt supervised batches from five families at `2e-6`, fresh AdamW and gradient norm cap 1. `labels` uses only the supervised loss. `rloo` also samples four continuations for each prompt. Each trajectory's advantage is its binary outcome minus the mean of the other three. Apply that advantage to the sum of negative log probabilities over the complete sampled continuation, weight 0.5 and average over all 24 samples. Tied groups have zero advantage. No teacher operation in rollouts, no credit for style, no reuse across optimizer steps. This is a hybrid trial, not RL from scratch.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
