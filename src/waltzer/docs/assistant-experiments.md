@@ -35,6 +35,19 @@ Read the write-once files in `reports/`. Compare `tasks` for single actions, `gr
 
 `reply.py` also takes independent JSON objects on stdin, one per line with `tools` and `messages`. A turn may contain one `<THINK>` span of 1–24 ordinary tokens ending with `<END_THINK>`. No operation is supplied to the model at inference. The script returns the final answer or proposed tool name and ordered arguments. It does not return planning text, repair guesses or execute tools. A malformed proposal or incomplete turn returns an error.
 
+### Broaden the tasks or change where the model plans
+
+```sh
+uv run --locked python "$scripts/cf_plan.py" "$fork" "$old/combined-words.jsonl" --broad
+for arm in broad-direct broad-think broad-focus; do
+    uv run --locked python "$scripts/posttrain.py" "$fork" "$arm" --steps 8000 --rate 2e-5
+done
+```
+
+These are fresh copies with identical draws, not continuations of the first two arms. `broad-direct` predicts the answer or action directly. `broad-think` predicts an operation on every new problem. `broad-focus` uses one for reading, reasoning and interpreting tool results, not initial service decisions. All three replay the same earlier lessons without inserting planning labels.
+
+To investigate a planning checkpoint, run `uv run --locked python "$scripts/cf_intervene.py" "$fork/broad-think/step-8000.pt"`. It compares the original operation, an equal number of periods and the operation generated on the opposite prompt. Only pairs where both operations completed are eligible. Check the unchanged-prefix control first. This measures sensitivity to interventions, not ordinary task accuracy.
+
 ## Measure the reward signal
 
 ```sh
