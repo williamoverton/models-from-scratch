@@ -3631,6 +3631,27 @@ Reused both 28,100-update `v11-28100-all.json` files from `trained-models/waltze
 
 The 142K assistant gains 209 exact calls and loses 37 vs the first attempt, +23.9 points. Better on ten schemas, one flat, one slightly worse. Room equipment 17 → 55 of 60, building hours 23 → 52, word count 0 → 0. The **whole recipe** changed, including duration, data mix and word-boundary framing. Do not compare the specialists' full 10,600 averages directly to these balanced 720 or rank the two on pretraining alone. Highest intermediate exact (347) and best completed changed-result performance (53) are different snapshots. Include `distant-words/step-4000.pt` in the broad comparison before freezing; don't select it by peak alone.
 
+### 25 December 18:43 UTC · Does varying the missing property generalize?
+
+At 4K and 8K, the `properties-words` arm issued **199 and 197 wrong calls out of 200** for a closely related but unavailable operation. At 8K, 160/200 correct original exchanges, 145 right both orders, only 3 successful across all four conditions (including both declines). All three were descriptive names; no opaque name succeeded. Unrelated failures 1/200. The training contrast loss had fallen to 0.084 by 4K. The first-token call score ranked the right menu above its close alternative 187/200 times but usually **still called both**.
+
+Against the original close negatives, APIGen correct calls 2,179 → 2,177, unnecessary calls 697 → 796, stable action plus correct decline 1,602 → 1,545 (116 gained, 173 lost). Alias success on training-domain services fell to 163/384 with the new negatives. v3 337/720, 120/431 all permutations, 47/100 changed-result exchanges, public dialogue 536/1,413 both, 56/215 earlier-city changes, 17/52 completed clarifications. **Keep the original close negatives**, not this broader but less transferable variant. Step 8K `7c945358e001`, 717 optimizer seconds. No final-set predictions.
+
+For the intermediate v3 peak at `distant-words` 4K, APIGen positives 2,218, stable 2,031, but **1,312** false calls on removal, leaving only 1,266 jointly correct. Stronger on public dialogue (588/1,413 both; 59/215 both cities) and 128/431 permutations. Not a reason to choose its 48.2% v3 peak over better judgment. The two bAbI arms follow the school checkpoint; before either, only 342/1,000 story answers correct on original **and** renamed versions and 4/300 complete ProofWriter triples.
+
+### 25 December 18:43 UTC · Are we evaluating remembered calls?
+
+`lineage_audit.py` checked actual model and plan hashes, parent links, update counts, tokenizer, cursor offsets and the 852,000 examples consumed through `school-words` 16K. Compare all user turns before each proposal, ignoring case, punctuation, whitespace and a short list of numeric output instructions. Also replace digit runs with `#`. These are **distinct strings**, not row counts. A name counts separately for appearing anywhere in an offered menu vs appearing in an assistant-supervised call.
+
+| Panel | Target names offered / supervised | Matching target descriptions | Matching prompts | Matching digit-masked prompts |
+|---|---:|---:|---:|---:|
+| v3 | 0 / 0 of 143 | 0/136 | 0/644 | 0/399 |
+| APIGen | 1 / 0 of 3,512 | 0/3,479 | 0/3,442 | 6/3,392 |
+| Public service dialogues | 0 / 0 of 12 | 0/14 | 0/1,403 | 0/1,403 |
+| Novel service contrasts | 0 / 0 of 200 | 0/40 | 0/200 | 0/200 |
+
+No normalized matches on 1,000 SVAMP stories (including the sealed IDs, by automated intersection only), 900 ProofWriter questions, or the 1,000 bAbI questions with either name set. No blind model outputs used. `get_job_status` was offered as a distractor, not a target. These checks cover **post-training**, not the full pretraining corpus, and cannot rule out semantic or structural duplicates. Generated lookups with renamed labels can still test a learned template instead of a new concept. Count bAbI as in-domain once trained, and require stronger evidence: alter descriptions only, ask both complementary questions, and change a key fact in an independent reasoning problem. Keep these controls separate from simple name scores.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
