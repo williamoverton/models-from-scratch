@@ -4,6 +4,22 @@
 
 These are bounded CUDA experiments on separate copies of frozen Waltzer weights. They never execute predicted calls. Run commands from the workspace root. The examples use local research checkpoints, not a release or a live training directory. Keep the matching tokenizer with each copy.
 
+## Try the selected local checkpoint
+
+From the workspace root on the training machine, with the local fork and CUDA available:
+
+```sh
+checkpoint=trained-models/waltzer/assistant-think-20261225/ledger-subtotal/step-3000.pt
+uv run --locked python scripts/waltzer_assistant/reply.py "$checkpoint" \
+    --ask "Sally has 7 apples. Sally gives away 2 apples. Then Sally gets 3 apples. How many apples does Sally have now? Just the number."
+```
+
+This returned `{"role": "assistant", "content": "8"}` on the RTX 2080. The runner loads the fork's tokenizer and base from the parent of the run directory. Keep them together. The checkpoints are local artifacts, not part of a fresh clone or an update to the published base.
+
+For tools, omit `--ask` and pass one JSON object per line on standard input. Each line is a **complete** conversation. The model proposes calls; it never executes them. To supply a result, append the proposed assistant turn and a `tool` message to the history in the next request.
+
+The model learned to use a subtotal for some two-step questions, especially in tool results. It can also skip the calculation or call without enough information. Do not connect proposals directly to a dispatcher. See the [held-out results and limitations](../../../EXPERIMENTS_LOG.md#0034-utc--independent-confirmation-no-reselection).
+
 ## Compare direct answers and planning
 
 This comparison starts from the selected 10B assistant, not the raw pretrained model. You need the preserved `assistant-rd-20261225` lab, including `base/`, the `combined-words` checkpoint, its original JSONL plan, `pool/` and `external/` for public transfer. Choose a new, unused directory for the fork. Don't re-run preparation to resume training.

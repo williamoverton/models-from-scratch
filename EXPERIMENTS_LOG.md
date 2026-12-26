@@ -4082,6 +4082,23 @@ Same 48 unseen number triples, independent descriptions, each represented with a
 
 **Public language is still a blocker.** On the [NVIDIA When2Call test set](https://huggingface.co/datasets/nvidia/When2Call) (CC BY 4.0; adapted to Waltzer's positional scalar interface, free replies instead of choosing an option), just 41/1,062 complete triplets were eligible. This is **not** the published benchmark score. Same `c6b20ee19c3b…` panel for every model. Original / ledger direct / ledger subtotal: 10 / 7 / 9 exact calls when sufficient, 38 / 31 / 34 wrong calls on missing arguments, 20 / 19 / 18 wrong calls with the service removed. The selected arm had 19 right names, 10 right argument lists, one field-specific question and 21 explicit declines. No checkpoint passed even one strict three-way case. Only mixed subtotal passed any relaxed triplets (2/41; exact positive and nonempty text for both negatives). **Do not enable automatic execution.**
 
+### 00:37 UTC · The decision to start computing matters
+
+A post-hoc diagnostic, **not a replacement score**. Same frozen `6620a7e51aa2…`, no more training. Change just the first greedy choice: forbid `<THINK>` or force it. Give no equation, operands, operation length or answer. Then generate normally with the same 24-token operation bound and exact scorer. Keep all failures. Local report `reports/posthoc-opening-ledger-subtotal-step-3000.json`, 864 interventions. To reproduce the contrast, use `rollouts.predict` on batches of 32, overriding only column `tokenizer.control_token_ids['<THINK>']` of the first `model.scores` result per batch to `-10000` or the row maximum plus 128. Use the two receipts tasks and only `decision` and `story` from the blind panel.
+
+| Same model and prompt | Block THINK | Natural | Force THINK |
+|---|---:|---:|---:|
+| Two changes in user text /192 | 14 | 21 | **113** |
+| Same information returned by a tool /192 | 0 | **106** | **106** |
+| Single-change stories /24 | **23** | **23** | 0 |
+| Binary decisions /24 | **12** | **12** | 0 |
+
+Forcing the marker in plain receipts recovered 95 correct answers and lost three. Complete quartets rose from zero to 11/48. Replies averaged 16.8 tokens forced versus 2.9 blocked. Conversely, all 24 forced binary answers failed the operation grammar. This fork learned one useful intermediate computation, not a general reasoning language. **Don't force THINK by default.** A next experiment should contrast one change, two changes, a read-only field and a missing number in the same domains, in both user text and tool results. That would teach when to start the computation without making the speaker role a shortcut. Use a new independent holdout.
+
+**Older interactive regressions.** On clarification pairs the original, matched direct and selected checkpoints got 25, 38 and 36 of 52 respectively; selected recovered 13 pairs but lost two vs original. On the 64 application requests, 0, 9 and 11 end-to-end successes and 0, 1 and 2 of 32 matched pairs. Selected made 17/48 exact initial calls and failed the 16 supplied-data requests. Among the 34 two-field variants unlocked by its own correct calls, it found the requested value 14 times first and 20 last, 12 right in both orders. This is a conditional diagnostic, not comparable to an arm that unlocked different records.
+
+**Using it.** The [local runner](src/waltzer/docs/assistant-experiments.md#try-the-selected-local-checkpoint) returned `8` on the fresh 7 − 2 + 3 apple question. Replaying a development example in the CLI, it proposed `fn_34("Q7114")` from two garden tools. For 31 starting trees and all four plant/remove combinations of 6 and 5, its visible replies were 42, 32, 30 and 20. Only stored messages were used. The GPU jobs finished; no prior checkpoint was overwritten or published.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
