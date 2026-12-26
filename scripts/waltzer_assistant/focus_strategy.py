@@ -2,6 +2,7 @@
 
 uv run --locked python scripts/waltzer_assistant/focus_strategy.py "$checkpoint" --blocks 80
 uv run --locked python scripts/waltzer_assistant/focus_strategy.py "$checkpoint" --audit
+uv run --locked python scripts/waltzer_assistant/focus_strategy.py "$checkpoint" --audit-direction
 Mining never uses evaluation results. A block contains 36 six-question scenes and 24 rehearsal batches.
 """
 
@@ -14,6 +15,7 @@ from pathlib import Path
 from random import Random
 from time import monotonic
 
+import focus_direction
 from cf_plan import _checked, _key, completion, lesson, operation, prefix
 from focus_panel import _digest, cases, check_group, held_out
 from focus_plan import NUMBERS, QUESTIONS, replay, scene
@@ -172,17 +174,18 @@ def mine(checkpoint, blocks):
     print('MINED', path, totals, report['seconds'], flush=True)
 
 
-def audit(checkpoint):
-    """Estimate how much accuracy a perfect choice of opening could recover on development."""
+def audit(checkpoint, direction):
+    """Separate opening mistakes from cases neither greedy continuation can solve."""
     lab = checkpoint.parents[1]
     location = lab / 'reports'
     label = f'{checkpoint.parent.name}-{checkpoint.stem}'
-    baseline = json.loads((location / f'focus-dev-{label}.json').read_bytes())
-    panel = list(cases('dev'))
+    suite = 'direction' if direction else 'dev'
+    baseline = json.loads((location / f'focus-{suite}-{label}.json').read_bytes())
+    panel = list(focus_direction.cases() if direction else cases('dev'))
     if baseline['sha256'] != _sha256(checkpoint) or _digest(panel) != baseline['panel']:
         raise ValueError('Use the same checkpoint and development prompts as the unconstrained evaluation')
     items = [(case, row) for case, row in zip(panel, baseline['rows'], strict=True)
-             if case['pair'].startswith(('people-', 'lang-'))]
+             if direction or case['pair'].startswith(('people-', 'lang-'))]
     model, tokenizer = load(lab, checkpoint)
     items.sort(key=lambda item: len(prefix(tokenizer, item[0])))
     stats = defaultdict(Counter)
@@ -195,7 +198,8 @@ def audit(checkpoint):
                                        possible=a or b, neither=not a and not b,
                                        underuse=b and not a and not worked, overuse=a and not b and worked,
                                        inconsistent=(b if worked else a) != ordinary['ok'])
-    with (location / f'focus-opening-{label}.json').open('x') as stream:
+    name = 'direction-opening' if direction else 'opening'
+    with (location / f'focus-{name}-{label}.json').open('x') as stream:
         json.dump({'sha256': baseline['sha256'], 'panel': baseline['panel'], 'stats': stats}, stream)
     print('OPENINGS', label, sum(stats.values(), Counter()), flush=True)
 
@@ -206,8 +210,9 @@ if __name__ == '__main__':
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--blocks', type=int)
     action.add_argument('--audit', action='store_true')
+    action.add_argument('--audit-direction', action='store_true')
     args = parser.parse_args()
-    if args.audit:
-        audit(args.checkpoint)
+    if args.audit or args.audit_direction:
+        audit(args.checkpoint, args.audit_direction)
     else:
         mine(args.checkpoint, args.blocks)

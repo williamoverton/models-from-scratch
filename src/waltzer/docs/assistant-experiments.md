@@ -261,9 +261,31 @@ uv run --locked python "$scripts/focus_panel.py" "$fork" dev "$checkpoint"
 uv run --locked python "$scripts/focus_formats.py" "$fork" score "$checkpoint"
 uv run --locked python "$scripts/focus_contracts.py" "$fork" score "$checkpoint"
 uv run --locked python "$scripts/focus_roles.py" "$fork" score "$checkpoint"
+uv run --locked python "$scripts/focus_strategy.py" "$checkpoint" --audit-direction
 uv run --locked python "$scripts/focus_binding.py" "$fork" order "$checkpoint"
 uv run --locked python "$scripts/focus_passages.py" "$fork" "$old" score "$checkpoint"
+uv run --locked python "$scripts/focus_spans.py" "$fork/reports/"focus-passages-*.json
 ```
+
+`focus_spans.py` reports literal, trimmed and normalized matches on answerable
+questions separately from `UNKNOWN`. Compare `matched` with `follow`: the
+questions and references are the same, but `follow` includes the model's own
+earlier reply. The direction audit forces or blocks THINK at the first token
+only. A correct answer in either mode gives an upper bound, not a deployable
+way to choose between them.
+
+To prepare a mixed comparison without running training, select one service
+representation (`map` or `mode`) and one passage history (`single` or
+`follow`). For example:
+
+```sh
+uv run --locked python "$scripts/focus_mix.py" "$fork" --tools map --passages follow
+```
+
+This writes `focus-mix-map-follow-sparse` and `focus-mix-map-follow-rich`
+plans for 8,000 updates each. Both use `focus-format/step-6000.pt` as the
+intended parent. The planner checks that removing the current operation
+leaves identical histories and public replies. It won't overwrite a plan.
 
 ## Measure the reward signal
 

@@ -4451,6 +4451,38 @@ For `zora` and `keld`, the fixed-key model copied the placeholder verbatim in 17
 
 **Next paired control.** In the mixed comparison, use 8,000 updates with 30% service, 20% account, 10% passage, 10% motion (alternating fixed and varied keys), 5% compact reading, 10% route rehearsal, 10% broad rehearsal and 5% prior balances. Both start at the fixed-key checkpoint. Match the public answers and histories. Compare operations on final counts only in the new transaction/service examples with using them on both skills. Choose the richer service representation and passage presentation on development, not confirmation.
 
+### 14:59 UTC · Who received the items? What happened after that?
+
+`focus-role-sparse` (`fcb5441892a2`, 472 s) and `focus-role-trace` (`b5179d2fdcf3`, 480 s) saw the same 1,500 scenes twice, with the sender and receiver reversed. Six questions each, plus 18,000 shared rehearsal rows. The sparse condition contains 3,000 new THINK blocks for final calculations; the other 18,000 include the operation and relevant account for every question. Over each pair of versions, award a point only when **both** questions are right.
+
+| Condition | Dev 3k → 6k /2,304 | Mirrored answers /768 | Start /96 pairs | Middle /96 | Final /96 | Other person /96 | Whole scenes /96 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Fixed-key parent | — → 1,202 | 375 | 53 | 55 | 0 | 40 | 0 |
+| Sparse | 1,251 → 1,273 | 530 | 71 | 76 | 8 | 75 | 5 |
+| Every question | 1,226 → 1,240 | 406 | 65 | 43 | 12 | 25 | 0 |
+
+Sparse gained 168 mirrored answers and lost 13 from the parent (+20.2 points, interval +16.2 to +24.2 by story). Adding operations everywhere lost 16.1 points versus sparse. On final answers alone, the extra operations helped: 46/192 vs 33. Often the model simply stopped after the first event. In one mirrored case it produced 16 and 10, exactly the two intermediate balances, when it needed to add seven more in both directions. 120 sparse errors matched the correct intermediate balance. Of the 43 final prompts on which it chose THINK it got 32 right, compared with one of 149 direct. Selection is a confound here: intervene on the same questions before concluding that forcing THINK would help.
+
+**Passage scoring note before comparing branches.** The fixed-key parent scored 1/200 on literal answerable validation spans. Stripping the reply raised that to 71. It copied a leading space 128 times. Keep the original application scores, but also report trimmed and SQuAD-normalized exact match and best word F1 over annotated aliases, separately from correct `UNKNOWN`. The latter metrics describe textual overlap, not strict instruction following. Evaluate the same second and third questions both standalone and after the model's own first answer.
+
+### 15:06 UTC · GPU pause and recovery point
+
+Stopped the local training queue for gaming. No restart scheduled. The on-disk recovery checkpoint at `assistant-think-20261225/focus-passage-follow/latest.pt` holds update **500/3,000**, cumulative update 39,100 and plan byte offset 5,180,474. These are serialized values, not an extrapolation from throughput. The same command will recover automatically when authorized:
+
+```sh
+fork=trained-models/waltzer/assistant-think-20261225
+uv run --locked python scripts/waltzer_assistant/posttrain.py "$fork" focus-passage-follow \
+  --steps 3000 --save-every 1500 --rate 1e-5 --parent "$fork/focus-format/step-6000.pt"
+```
+
+The completed standalone branch (`focus-passage-single`, `f9dedf09435e`, 299 s) improved literal span match from 1 to 43/200 but **lost** normalized matches, 76 → 51/200, word F1 43.1 → 31.8. Correct abstentions rose from 67 to 72/100, false abstentions from 71 to 84/200. On the answerable second questions after an actual first reply, normalized matches fell from 35 to 28/100. Broader dev went from 1,202 to 1,192 at midpoint, then 1,151/2,304. This isn't evidence for better reading.
+
+A likely confound is the copy head's token boundaries. Of the 6,000 answerable single-turn training examples, only 1,167 answers were verbatim token subsequences of the prompt. With one leading space, 5,703 were. The first target token alone was in the prompt 1,360 vs 5,856 times. This is a tokenizer observation, **not** a tested training fix. Keep machine-readable labels literal and compare a space only on free-text spans before deciding.
+
+The strongest completed ownership endpoint here is `focus-role-sparse`, not a confirmed new overall winner. Saved checkpoint cursors and parent hashes trace 267,600 examples since adding THINK, 40,883 with working (15.28%), 34,534 distinct such prompts. Do not count sibling experiments as more training for this model.
+
+Only CPU-side plans were prepared for `focus-mix-map-follow-{sparse,rich}` (`cf0525e55e95` / `00e5a338a791`, 48,000 rows each, common replay hash `daa5c9881da5`). No branch selection implied. Still outstanding: finish the follow-up comparison, force both openings on mirrored stories, compare the three service conditions and opening-only preferences, then choose the mixed lesson inputs and freeze a candidate before opening confirmation. No results claimed for these.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
