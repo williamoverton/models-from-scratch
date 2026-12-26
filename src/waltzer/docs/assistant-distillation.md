@@ -25,10 +25,10 @@ cache="$work/scores"
 ```
 
 - Use a frozen `step-N.pt` from a [planning fork](assistant-experiments.md#compare-direct-answers-and-planning). Its lab needs `base/`, `focus-lock.json`, the `route-shuffle` and `focus-tool-direct` JSONL plans and both plan sidecars. Keep the parent and its optimizer. Don't pass a base release, an averaged weights file or `latest.pt`.
-- To generate the curriculum, keep the original `pool/manifest.json` and `train-chat.jsonl`, `train-dialogue.jsonl`, `train-format.jsonl`. The data-only assistant recipe doesn't contain this raw text pool. An existing complete score cache needs neither the pool nor a loaded teacher for training.
+- Keep the original `pool/manifest.json` and `train-chat.jsonl` and `train-format.jsonl` files. Offline seeds also use `train-dialogue.jsonl`. Live plans need the `train-{span,missing,yes,no}.jsonl` files. For the reading comparison, keep the corresponding `validation-` files. The [assistant recipe](assistant-recipe.md) pack doesn't contain this text pool. A completed plan or score cache doesn't need the pool for training.
 - Leave generated files private. A cache contains decodable training text. Check the [Liquid licence](https://huggingface.co/LiquidAI/LFM3-1.7B/blob/f72dfe953f534820b0cbbbff63b003fd2d43ced5/LICENSE), including its commercial-use threshold, and the original datasets' terms before redistribution or commercial use.
 
-## Choose the conversations
+## Choose offline conversations
 
 ```sh
 uv run --locked python "$scripts/distill_seeds.py" "$lab" "$pool" "$seeds" --rows 300
@@ -58,20 +58,26 @@ Set `checked` only for an independently checked target. An optional `plan` is a 
 
 ## Learn from Waltzer's own replies
 
-Prepare a distinct live plan. The input is a **large seed export** as described above, not the 300-row pilot. The command below uses 12,000 rows as a source of short natural requests. The other exercises come from local generators. On a new machine the first preparation also downloads and verifies [LFM3-1.7B](https://huggingface.co/LiquidAI/LFM3-1.7B/tree/f72dfe953f534820b0cbbbff63b003fd2d43ced5). Preparation renders both templates without running either model.
+Skip the offline seed export. Build a plan directly from the training pool and local generators. On a new machine this also downloads and verifies [LFM3-1.7B](https://huggingface.co/LiquidAI/LFM3-1.7B/tree/f72dfe953f534820b0cbbbff63b003fd2d43ced5). Preparation renders both chat templates without running either model.
 
 ```sh
-uv run --locked python "$scripts/distill_seeds.py" "$lab" "$pool" "$work/large.jsonl" --rows 12000
 plan="$work/live.jsonl"
 CUDA_VISIBLE_DEVICES="" uv run --locked --group distillation python "$scripts/policy_pack.py" \
-  "$lab" "$work/large.jsonl" "$plan" --steps 1200
+  "$lab" "$pool" "$plan" --steps 36000
 ```
 
-`PREPARED` reports the plan hash, family counts and lengths. Capacity must be a multiple of twelve updates. Three of the six rows in every update are fresh conversations. One in twelve conversations is an ordinary short training request. The rest ask about the assistant's own earlier words, a change of instruction, a fact before a detour, a logical relation or two arithmetic changes.
+`PREPARED` reports a hash, family counts, dialogue lengths and rejected draws. Capacity is a multiple of 24 updates. The example above prepares **144,000 distinct sequences of user messages** for up to 36,000 updates. These include related variations and shared openings, not 144,000 independent skills. It doesn't train or schedule anything.
+
+Each update gives Waltzer four conversations:
+
+1. Follow an instruction, remember who said what, or calculate changes in a quantity.
+2. Write or revise a message. Keep the date, speaker and recipient straight, including after a change of topic.
+3. Resolve a decision from the facts. For instance, a borrower returns a bike and the owner then either lends it or sells it to someone else. Who owns it now?
+4. Rotate through [SQuAD v2](https://huggingface.co/datasets/rajpurkar/squad_v2), [BoolQ](https://huggingface.co/datasets/google/boolq), short chat and constrained requests, rankings, exchanges, choices, revisions and rules. Some conversations ask two different questions about the same passage without showing it again. The opening can also appear on its own.
 
 For example, if Waltzer was asked to write `oak valley` but wrote `oak road`, the answer to “What was the last word of your reply?” is `road`. If asked what the **user requested**, the answer is still `valley`. The distinction matters when the student gets the first turn wrong.
 
-The other three rows protect earlier skills: one required tool call, a contrasting case such as a missing field or an already supplied answer, and a lesson from the original routing or tool curriculum. Tool declarations and prior responses remain inputs. No generated action is executed.
+Two further rows rehearse earlier skills. Alternate a pair of related service decisions with one lesson each from `route-shuffle` and `focus-tool-direct`. The service pairs contrast calling, asking, reading a supplied fact or result and declining when no suitable tool exists. No tool runs.
 
 ### First run on a GPU
 
@@ -83,9 +89,16 @@ systemd-run --user --scope --collect --unit=waltzer-live \
   "$parent" "$plan" policy-live --steps 12
 ```
 
-`Ctrl+C` or `systemctl --user stop waltzer-live.scope` requests a pause. Let the active update finish. `latest.pt` contains the next plan byte, model, AdamW, loss scaler and sampling RNG. An abrupt kill can lose progress since the last save. The default frozen interval is 50 updates; the requested endpoint is also saved. Repeat the command with the **original parent** to resume. Increase `--steps` to extend the same child, not to start over. Never change the plan or loss weight in an existing run.
+`Ctrl+C` or `systemctl --user stop waltzer-live.scope` requests a pause. Let the active update finish. `latest.pt` contains the next plan byte, model, AdamW, loss scaler and sampling RNG. The trainer refreshes it every 500 successful updates and on a clean pause. By default it freezes a checkpoint every 1,000 updates and at each requested endpoint. An abrupt kill can lose progress since the last save. Repeat the command with the **original parent** to resume. Increase `--steps` to extend the same child, not to start over. Never change the plan or loss weight in an existing run.
 
-Read `$lab/policy-live/progress.jsonl`. Check `peak_mib` (peak allocated), `reserved_mib` (peak PyTorch pool) and `free_mib` (device-wide free at report time). Check `scored` and `teacher_trust` before extending: a finite loss alone doesn't prove the student received useful teacher feedback. Each report averages counts **per update** over three draws. `valid` counts completed public answers, `followups` counts non-opening prompts reached, `correct` is exact on `checked` draws only, and `repeated` includes legitimate repeats. The `weighted_jsd` term already includes confidence but not the `--kd-weight` multiplier.
+Read `$lab/policy-live/progress.jsonl`. The counts are **averages per update**, not cumulative totals.
+
+| Question | What to check |
+| --- | --- |
+| Is there headroom? | `peak_mib` is peak allocation, `reserved_mib` is the peak PyTorch pool, `free_mib` is device-wide free space at report time. Watch overflow `retries`. |
+| How much teaching fits? | `ms` is elapsed milliseconds per update. `rollout_ms` measures sampling and `teacher_ms` includes scoring and alignment. `generated_tokens` counts all sampled Waltzer tokens, including controls. `teacher_inputs` counts unpadded LFM3 input tokens. |
+| What did Waltzer reach? | `turns` counts all sampled turns over four draws. `followups` counts draws reaching a non-opening prompt, `blocked_followups` counts history or length exclusions. `valid` counts completed public answers. Compare `correct` only with `checked`. `repeated` includes legitimate repeats. |
+| Did the teacher help? | `scored` includes `sampled_paths` and `demonstrations`. Check `cut_at_error`, `teacher_events`, `explicit_mass` and `teacher_trust`. `weighted_jsd` includes confidence but not the `--kd-weight` multiplier. Only a separate evaluation measures improvement. |
 
 ### Compare at the same endpoint
 
@@ -99,17 +112,24 @@ kd="$lab/policy-live/step-300.pt"
 ce="$lab/policy-labels/step-300.pt"
 uv run --locked python "$scripts/distill_eval.py" "$parent" "$kd" "$ce"
 uv run --locked python "$scripts/recipe.py" compare "$parent" "$kd" "$ce"
+uv run --locked python "$scripts/policy_eval.py" "$pool" "$parent" "$kd" "$ce"
 ```
 
 Both children sample their own replies with the runtime mask. They share the starting state, user requests and tool rehearsal, **not** necessarily later histories or quotation targets. Only the live arm loads LFM3 weights. Compare follow-ups, repeats, complete tool calls across orderings and arithmetic, not just average training loss. Use development panels only. Nothing here promotes a checkpoint.
+
+`policy_eval.py` reports 96 validation passages per group: answerable, unanswerable, YES and NO. It accepts all listed spans, not just the first. Read the eight short `chats` in `reports/policy-dev-*.json` too. They use Waltzer's actual previous answers. There is no exact-wording score for natural prose.
+
+Extend the live child in stages only while the results warrant it. Compare each frozen endpoint to the parent. Only equal-update siblings can tell you whether LFM3 improved on the same amount of hard-label training. Estimate capacity from elapsed time for complete stages, including evaluations and restarts. Don't extrapolate a full night from the first update.
 
 ### How live feedback works
 
 Waltzer samples up to 64 tokens per turn, including controls and stop. Preparation checks that the full supervised operation and reply fit. A broken or unsafe-to-render reply ends the dialogue at that request. The student still gets its supervised correction there. Otherwise its public reply becomes history and the next user request follows. Only the last reached turn is trained. Earlier answers, including wrong ones, are context, not positive labels.
 
-LFM3 scores valid final samples. The student keeps the **actual token IDs it sampled**, even when encoding the same text again would split it differently. If it wrote a private calculation, it must exactly match a verified subtotal before sharing it with the teacher. A skipped operation is never inserted on the sampled path. An inconsistent operation gets supervised correction only.
+LFM3 scores the final public reply. Waltzer keeps the **actual token IDs it sampled**, even when encoding the same text again would split it differently. A private calculation must match a verified subtotal before sharing it. A skipped operation is never inserted on the sampled path. For a malformed reply, an inconsistent operation or a sample too long for LFM3, score the supplied answer as a separate demonstration at the same prompt. If that still exceeds 384 LFM3 tokens, only the hard label contributes. Never substitute a demonstration for the student's earlier replies.
 
-Give all six supervised replies equal weight. A one-word answer counts as much as a long explanation. For valid samples the extra [distribution loss](#what-the-distributions-mean) uses each student's own path, excluding paths exceeding 384 LFM3 input tokens. On checked tasks, compare LFM3's probability of the verified token with its best token at their first disagreement. A missing verified alternative outside the shortlist gets zero weight there and beyond, except that stop is always available. This avoids treating a student's wrong token as the correct answer or requiring the teacher to agree with the mistake. Average the soft term per reply so a long tangent can't dominate. Accumulate gradients one row at a time; retries reuse the same samples and teacher scores.
+Give all six supervised replies equal weight. A one-word answer counts as much as a long explanation. For a literal target, keep the extra [distribution loss](#what-the-distributions-mean) through the first shared byte span where the answer diverges, then stop. Weight that decision by LFM3's probability of the required token relative to its favourite. If the required alternative is outside the shortlist, its weight is zero. Stop is always available. Never train LFM3's continuation of a known mistake.
+
+The answer contract belongs to the **current turn**. A request for a name can have one right answer even when a later explanation has many. For free prose and extractive spans with possible alternative answers, don't cut feedback just because the wording differs. Average the soft loss per reply, then over all four draws. Accumulate gradients one row at a time. Overflow retries reuse the same samples and scores.
 
 This experiment adapts [on-policy distillation](https://arxiv.org/abs/2306.13649) and the [cross-tokenizer common-support objective](https://arxiv.org/abs/2610.28895). Short trajectories and independent labels address [unreliable guidance after mistakes](https://arxiv.org/abs/2603.25562) and [drift across turns](https://aclanthology.org/2026.emnlp-main.1424/). The confidence rule and lesson mix are our hypotheses, not established results for Waltzer.
 

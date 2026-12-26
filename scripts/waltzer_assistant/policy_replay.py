@@ -1,10 +1,9 @@
-"""One matched service contrast and one unchanged rehearsal row per policy update."""
+"""Alternate two views of a service decision with two previously supervised examples."""
 
 import json
 from collections.abc import Iterator
 from pathlib import Path
 from random import Random
-from warnings import warn
 
 import focus_services
 from cf_plan import _check_replay, _key, completion, lesson, prefix
@@ -26,29 +25,21 @@ def _review(lab, tokenizer, excluded, name, blocks):
     if blocks > total:
         raise ValueError(f'Not enough {name} batches for {blocks} blocks')
     source = replay(lab, tokenizer, excluded, name, 0, total)
-    position = 0
-    for block in range(blocks):
-        start = block * total // blocks
-        end = (block + 1) * total // blocks
-        while position < start:
-            next(source)
-            position += 1
-        while position < end:
-            kind, rows = next(source)
-            position += 1
-            if len(rows) != BATCH:
-                raise ValueError(f'Incomplete {name} batch {position}')
-            for row in rows:
-                tokens, mask = row['tokens'], row['loss_mask']
-                if len(tokens) != len(mask) or not any(mask[1:]) or min(tokens) < 0:
-                    raise ValueError(f'Invalid {name} lesson at batch {position}')
-            longest = max(len(row['tokens']) for row in rows)
-            if longest <= MAX_LENGTH:
-                yield from rows
-                break
-            warn(f'Skipping {name} batch {position} ({kind}): {longest} tokens exceeds {MAX_LENGTH}')
-        else:
-            raise ValueError(f'No complete {name} batch fits {MAX_LENGTH} tokens in slice {block}')
+    block = 0
+    for position, (_, rows) in enumerate(source):
+        if position < block * total // blocks or max(len(r['tokens']) for r in rows) > MAX_LENGTH:
+            continue
+        if len(rows) != BATCH:
+            raise ValueError(f'Incomplete {name} batch {position}')
+        for row in rows:
+            tokens, mask = row['tokens'], row['loss_mask']
+            if len(tokens) != len(mask) or not any(mask[1:]) or min(tokens) < 0:
+                raise ValueError(f'Invalid {name} lesson at batch {position}')
+        yield from rows
+        block += 1
+        if block == blocks:
+            return
+    raise ValueError(f'Not enough complete {name} batches fit {MAX_LENGTH} tokens')
 
 
 def _pairs(tokenizer, excluded, blocks):
@@ -97,10 +88,10 @@ def _pairs(tokenizer, excluded, blocks):
 
 
 def batches(lab: Path, tokenizer, excluded: set[bytes], steps: int) -> Iterator[list[dict]]:
-    """Prepare complete twelve-update blocks; training can consume any prefix."""
-    if steps <= 0 or steps % 12:
-        raise ValueError('Prepare a positive multiple of 12 policy updates')
-    blocks = steps // 12
-    reviews = [_review(lab, tokenizer, excluded, name, blocks) for name in SOURCES]
-    for i, pair in enumerate(_pairs(tokenizer, excluded, blocks)):
-        yield [*pair, next(reviews[i % 2])]
+    """Split each 24-update block between service contrasts and matched two-source review."""
+    if steps <= 0 or steps % 24:
+        raise ValueError('Prepare a positive multiple of 24 policy updates')
+    reviews = [_review(lab, tokenizer, excluded, name, steps // 12) for name in SOURCES]
+    for pair in _pairs(tokenizer, excluded, steps // 24):
+        yield pair
+        yield [next(source) for source in reviews]

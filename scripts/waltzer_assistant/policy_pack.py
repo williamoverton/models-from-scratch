@@ -1,7 +1,7 @@
 """Freeze prompts and rehearsal, never the student's trajectory. No CUDA or model forward.
 
 uv run --locked --group distillation python scripts/waltzer_assistant/policy_pack.py \
-    "$lab" "$seeds" "$work/plan.jsonl" --steps 1200
+    "$lab" "$pool" "$work/plan.jsonl" --steps 36000
 """
 
 import argparse
@@ -14,23 +14,19 @@ from tempfile import NamedTemporaryFile
 
 import cf_subtotal
 import focus_binding
+import policy_dialogue
 import policy_lessons
+import policy_reasoning
 import policy_replay
+import policy_sources
 from cf_plan import _key, prefix
-from distill_data import (
-    MAX_LENGTH,
-    TEACHER,
-    encode,
-    exclusion_hash,
-    exclusions,
-    read_seeds,
-)
+from distill_data import MAX_LENGTH, TEACHER, encode, exclusion_hash, exclusions
 from distill_lfm import LFM3
 from model_tokenizer import Tokenizer
 from tool_calling.prepare_data import _sha256
 
 LIMIT = 64
-FORMAT = 'waltzer-live-1'
+FORMAT = 'waltzer-live-3'
 
 
 def reserved(lab, tokenizer):
@@ -45,28 +41,10 @@ def reference(episode, messages):
     """Compute the current target from the actual public conversation, never a future turn."""
     turn = episode['turns'][len(messages) // 2]
     row = {'id': episode['id'], 'messages': messages, 'answer': policy_lessons.target(turn, messages),
-           'checked': episode['family'] != 'natural'}
+           'checked': turn.get('checked', True)}
     if 'plan' in turn:
         row['plan'] = turn['plan']
     return row
-
-
-def _short_requests(path, tokenizer, held, steps, expected):
-    """Retain ordinary short single-turn requests from the private filtered training pool."""
-    digest = sha256()
-    requests = []
-    for row in read_seeds(path, digest):
-        if row['family'] not in ('chat', 'format') or len(row['messages']) != 1:
-            continue
-        turn = encode(tokenizer, row, held)
-        if turn is not None and len(turn.prompt) <= 100 and len(turn.reply) <= 40:
-            requests.append({'id': row['id'], 'family': 'natural', 'turns': [
-                {'user': row['messages'][0]['content'], 'answer': row['answer']}]})
-    if digest.hexdigest() != expected:
-        raise ValueError('The source lessons do not match their recorded digest')
-    if len(requests) < steps // 4:
-        raise ValueError(f'Need {steps // 4} short requests; only {len(requests)} eligible. Export more seeds.')
-    return iter(requests), digest.hexdigest()
 
 
 def _check(episode, tokenizer, teacher, held):
@@ -77,64 +55,84 @@ def _check(episode, tokenizer, teacher, held):
         messages.append({'role': 'user', 'content': turn['user']})
         row = reference(episode, messages)
         student = encode(tokenizer, row, held)
-        if student is None or row['answer'] != turn['answer']:
-            raise ValueError(f'Invalid, reserved or oversized conversation: {row["id"]}')
+        if row['answer'] != turn['answer']:
+            raise ValueError(f'Inconsistent reference: {row["id"]}')
+        if student is None or len(student.prompt) + history_reserve + LIMIT > MAX_LENGTH:
+            return None
         width = len(student.work) + len(student.reply)
-        if width > LIMIT or len(student.prompt) + history_reserve + LIMIT > MAX_LENGTH:
-            raise ValueError(f'Rollout budget too small for {row["id"]}: {width} output tokens')
+        if width > LIMIT:
+            return None
         # A sampled earlier reply can consume the whole allowance, not just its reference width.
         history_reserve += LIMIT - len(student.reply)
-        teacher.render(row)
+        rendered = teacher.render(row)
+        if len(rendered.context) + len(rendered.answer) > MAX_LENGTH:
+            return None
         longest = max(longest, len(student.prompt) + width)
         longest_reply = max(longest_reply, width)
         messages.append({'role': 'assistant', 'content': row['answer']})
-    return _key(student.prompt), longest, longest_reply
+    return longest, longest_reply
 
 
-def prepare(lab: Path, seeds: Path, path: Path, steps: int):
-    """Publish a create-only, hash-bound sequence of three episodes and three reviews per step."""
+def _draw(name, stream, tokenizer, teacher, held, seen, rejected):
+    """Redraw within the same stream. A different scripted answer is not a new conversation."""
+    for _ in range(1000):
+        item = next(stream, None)
+        if item is None:
+            raise ValueError(f'Ran out of eligible train-{name} examples. Use a smaller plan.')
+        users = [turn['user'] for turn in item['turns']]
+        key = sha256(json.dumps(users).encode()).digest()
+        if key in seen:
+            rejected['duplicate_requests'] += 1
+            continue
+        lengths = _check(item, tokenizer, teacher, held)
+        if lengths is None:
+            rejected['length_or_split'] += 1
+            continue
+        seen.add(key)
+        return item, lengths
+    raise ValueError(f'No eligible {name} example in 1,000 draws')
+
+
+def prepare(lab: Path, pool: Path, path: Path, steps: int):
+    """Publish four independent teaching streams and two tool or retention rows per update."""
     sidecar = path.with_suffix('.json')
     if path.suffix != '.jsonl' or path.exists() or sidecar.exists():
         raise ValueError('Use a new JSONL path with an unused sidecar')
     tokens = lab / 'base/tokenizer.json'
     tokenizer = Tokenizer.load(tokens)
-    source = json.loads(seeds.with_suffix('.json').read_bytes())
-    if source['tokenizer'] != _sha256(tokens) or source['excluded_sha256'] != exclusion_hash(exclusions(lab, tokenizer)):
-        raise ValueError('The seed export must use this tokenizer and the original evaluation split')
     held = reserved(lab, tokenizer)
-    natural, seed_digest = _short_requests(seeds, tokenizer, held, steps, source['sha256'])
+    streams, provenance = policy_sources.sources(pool)
+    streams.update(practice=map(policy_lessons.episode, count()),
+                   dialogue=map(policy_dialogue.episode, count()),
+                   logic=map(policy_reasoning.episode, count()))
+    schedule = policy_sources.schedule()
     teacher = LFM3()  # Tokenizer and verified snapshot only; no model weights loaded.
-    scripted = map(policy_lessons.episode, count())
-    families, depths = Counter(), Counter()
-    indices, seen = set(), set()
+    families, depths, rejected = Counter(), Counter(), Counter()
+    seen = set()
     longest = longest_review = longest_reply = 0
+    exact = 0
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile('w', encoding='utf-8', dir=path.parent) as stream:
         for step, review in enumerate(policy_replay.batches(lab, tokenizer, held, steps)):
             episodes = []
-            for i in range(3):
-                source = natural if (3 * step + i) % 12 == 11 else scripted
-                for item in source:
-                    key, length, width = _check(item, tokenizer, teacher, held)
-                    if key not in seen:
-                        break
-                else:
-                    raise ValueError('Not enough short, unique training requests for this plan')
-                if item['id'] in indices:
-                    raise ValueError('Duplicate episode identity')
-                indices.add(item['id'])
-                seen.add(key)
+            for name in ('practice', 'dialogue', 'logic', next(schedule)):
+                item, (length, width) = _draw(name, streams[name], tokenizer, teacher, held, seen, rejected)
                 episodes.append(item)
+                exact += item['turns'][-1].get('checked', True)
                 longest = max(longest, length)
                 longest_reply = max(longest_reply, width)
                 families[item['family']] += 1
                 depths[len(item['turns'])] += 1
             longest_review = max(longest_review, *(len(row['tokens']) for row in review))
-            stream.write(json.dumps({'episodes': episodes, 'review': review}, ensure_ascii=False) + '\n')
+            stream.write(json.dumps({'episodes': episodes, 'review': review}, ensure_ascii=False,
+                                    separators=(',', ':')) + '\n')
+            if (step + 1) % 3000 == 0:
+                print('Packed', step + 1, 'updates;', len(seen), 'distinct conversations', flush=True)
         stream.flush()
         metadata = {'format': FORMAT, 'steps': steps, 'sha256': _sha256(Path(stream.name)),
                     'tokenizer': _sha256(tokens), 'excluded': exclusion_hash(held), 'teacher': TEACHER,
-                    'source': seed_digest, 'families': families, 'depths': depths, 'longest_reference': longest,
+                    'source': provenance, 'families': families, 'depths': depths, 'longest_reference': longest,
+                    'exact_finals': exact, 'rejected': rejected, 'conversations': len(seen),
                     'longest_review': longest_review, 'longest_reply': longest_reply, 'limit': LIMIT,
                     'rehearsal': {name: _sha256(lab / f'{name}.jsonl') for name in policy_replay.SOURCES}}
         path.hardlink_to(stream.name)
@@ -147,10 +145,10 @@ def prepare(lab: Path, seeds: Path, path: Path, steps: int):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('lab', type=Path)
-    parser.add_argument('seeds', type=Path)
+    parser.add_argument('pool', type=Path)
     parser.add_argument('plan', type=Path)
-    parser.add_argument('--steps', type=int, required=True, help='Capacity, in multiples of twelve updates')
+    parser.add_argument('--steps', type=int, required=True, help='Capacity, in multiples of 24 updates')
     args = parser.parse_args()
-    if args.steps <= 0 or args.steps % 12:
-        parser.error('Plan capacity must be a positive multiple of twelve')
-    prepare(args.lab, args.seeds, args.plan, args.steps)
+    if args.steps <= 0 or args.steps % 24:
+        parser.error('Plan capacity must be a positive multiple of 24')
+    prepare(args.lab, args.pool, args.plan, args.steps)

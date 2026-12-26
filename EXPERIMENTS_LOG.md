@@ -4721,6 +4721,29 @@ Evidence: `reports/distill-dev-24-c1ec2feeca505505-6a4413d0b071042b.json` and th
 
 **Handoff plan.** After explicit GPU release, run only `bash trained-models/waltzer/lfm3-live-20261226/continue.sh pilot` first. The [live guide](src/waltzer/docs/assistant-distillation.md#learn-from-waltzers-own-replies) covers recovery. Pending: inspect 12 real updates for memory headroom, overflow, throughput, valid follow-ups, explicit mass and effective teacher influence. If viable, extend the same child to 300 and compare against a sibling at the same endpoint that samples its own history but uses only hard labels. Same user requests, rehearsal, initial optimizer and 2e-6 rate, teacher weight 2 versus 0. Compare development dialogue pairs, follow-ups and repeats, exact calls under all four orders, unnecessary clarifications, evidence and arithmetic. A lower loss alone is not a win. Do not select on confirmation.
 
+### 26 December · Prepare a full night of LFM3 teaching
+
+**Ready for handoff, no model runs yet.** The 3,600-conversation pilot above would fill eight hours only at 24 seconds per update. Rather than replay it, I prepared a larger [live curriculum](design-log/2026-12-26-waltzer-overnight-teaching.md) for the same intact parent. The earlier pack and an intermediate mix without reading follow-ups were never trained. The local launcher uses only `trained-models/waltzer/lfm3-live-20261226/overnight-reading.jsonl`, SHA-256 `bf7e75f4c32cea169c1d5436885c4f6e0216b84bd43871966c8fd53bc751de08`.
+
+| Prepared material | Conversations | What changes across examples |
+| --- | ---: | --- |
+| Recall, instructions, logic and arithmetic | 36,000 | Which speaker supplied a detail, what to copy, whether an instruction changed, two successive quantity changes. |
+| Everyday writing | 36,000 | A revised invitation, the sender of a borrowed-item message, changed responsibilities, preferences, a detour or a private scheduling constraint. |
+| Paired reasoning | 36,000 | Eight families with 4,500 examples each, including approval dependencies, faulty parts, arrival times, loans versus sales, tournament winners and vote transfers. |
+| More generated problems | 21,000 | Rank, exchange, choose, apply rules or revise a draft. |
+| Real reading questions | 13,500 | 10,500 SQuAD v2 conversations and 3,000 BoolQ questions evenly split by label. |
+| Short requests and constraints | 1,500 | Filtered Smol-SmolTalk and Tülu training prompts. |
+
+These are **144,000 distinct user-message sequences, not distinct tasks**. The first turn can recur. There are 54,195 one-turn, 66,582 two-turn and 23,223 three-turn conversations. Packing with CUDA hidden verified both templates at 257,028 reference turns. Of the 144,000 final requests, 62,243 have literal answer contracts. The longest reference was 358 Waltzer tokens including context, the longest rehearsal 380. We rejected 4,669 draws for length or split and 265 repeated sequences. These are preparation counts. An invalid reply can end a rollout early. Only the last reached turn contributes a target.
+
+In 1,500 reading conversations, two different questions share a single passage. The second answer changes from missing to present in 587, present to missing in 400 and one span to another in 513. A passage span is a possible answer, not proof that every paraphrase is wrong. We also changed the table-booking follow-up to refer to the guest's preference, not an earlier recommendation Waltzer might not have made.
+
+Four live conversations plus two rehearsal rows per update allow **36,000 updates**, not an instruction to complete them. Alternate the 18,000 paired service decisions with 18,000 rows each from `route-shuffle` and `focus-tool-direct`. The older plans share some material. Don't count 72,000 rehearsal presentations as new conversations. No action will execute.
+
+[Correcting or Continuing?](https://arxiv.org/abs/2610.18011) reports that focusing on failed math problems could reduce training divergence while hurting accuracy. [Guided-OPD](https://aclanthology.org/2026.emnlp-main.1424/) found that guidance early in multi-turn rollouts helped its agents. Neither establishes what works here. Our experiment mixes routine and harder questions. On literal targets, LFM3 scores through the first shared span containing a mistake, not the subsequent tangent. On a malformed reply, score a supplied demonstration at the same request if it fits. Count that separately. Never silently repair the history. Check exactness per reached turn, not from a later question.
+
+**After explicit GPU release:** start `continue.sh pilot`, measure memory, teacher coverage and elapsed time over 12 real updates, then `live 300`, `labels`, `compare 300` if viable. Keep the 2e-6 rate and compare teacher weight 2 against 0. Review 192 dialogue pairs, tool order, clarification, evidence and arithmetic. Add 384 validation passages and eight open conversations with real model history. Check for copying the last reply or falling back to one answer on everything. Use development only. If quality holds, extend the same live run to 1,200 and 3,600 updates, then choose blocks from measured throughput and remaining time. If not, keep the parent and change direction. The local wrapper starts one stage at a time and reserves time to pause before 08:00 UK on 27 December. No scheduled launch or change to the default assistant.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

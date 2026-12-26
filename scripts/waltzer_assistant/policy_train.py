@@ -15,6 +15,7 @@ from io import BytesIO
 from math import isfinite
 from pathlib import Path
 from threading import Event
+from time import monotonic
 
 import policy_pack
 import posttrain
@@ -36,8 +37,11 @@ def _schedule(position, model, *, plan, tokenizer, held, markers, tutor, weight)
     while raw := plan.readline():
         block = json.loads(raw)
         model.eval()  # Differentiate under the same policy that sampled the answers.
+        start = monotonic()
         attempts = play(model, tokenizer, block['episodes'], held, markers)
+        sampled = monotonic()
         update = Update(attempts, block['review'], tokenizer, tutor, weight)
+        update.metrics['rollout_ms'] = (sampled - start) * 1000
         yield plan.tell(), 'live', update.rows, update
 
 
@@ -74,7 +78,8 @@ def train(parent, path, run, steps, rate, weight, save_every, stop):
                 'config': _sha256(base.directory / 'config.json'), 'precision': str(amp_dtype()),
                 'torch': str(torch.__version__), 'transformers': version('transformers'),
                 'objective': {name: _sha256(Path(__file__).with_name(name + '.py')) for name in
-                              ('policy_feedback', 'rollouts', 'distill_alignment', 'distill_lfm')}}
+                              ('policy_feedback', 'policy_lessons', 'policy_pack', 'rollouts',
+                               'distill_data', 'distill_alignment', 'distill_lfm')}}
     # Load before restoring the student's CUDA RNG. The hard-label control needs only the tokenizer.
     tutor = None
     if weight:
@@ -97,7 +102,7 @@ def main():
     parser.add_argument('--steps', type=int, required=True, help='Successful updates in this child, including restored ones')
     parser.add_argument('--rate', type=float, default=2e-6)
     parser.add_argument('--kd-weight', type=float, default=2., help='Use 0 for the student-history control')
-    parser.add_argument('--save-every', type=int, default=50)
+    parser.add_argument('--save-every', type=int, default=1000)
     args = parser.parse_args()
     directory = args.parent.parents[1] / args.run
     if not args.run.startswith('policy-') or args.run != directory.name or directory.is_symlink():

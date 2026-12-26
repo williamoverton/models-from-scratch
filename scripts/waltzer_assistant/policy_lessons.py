@@ -149,8 +149,8 @@ def episode(index: int) -> dict:
     family = _ORDER[slot]
     if family == 'arithmetic':
         messages, answer, plan = lessons.arithmetic(Random(index))
-        turns = [_turn(messages[0]['content'], messages[1]['content'])] if len(messages) > 1 else []
-        turns.append(_turn(messages[-1]['content'], answer, plan=plan))
+        turns = [_turn(messages[0]['content'], messages[1]['content'], checked=False)] if len(messages) > 1 else []
+        turns.append(_turn(messages[-1]['content'], answer, plan=plan, checked=answer.isdigit()))
     else:
         # Train on intermediate turns too, not only the returns from a detour.
         block, offset = divmod(row, 7)
