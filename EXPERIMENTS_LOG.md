@@ -4436,6 +4436,21 @@ Explicit format lessons added 540 exact answers over the varied teacher (+23.4 p
 
 **Is `count` just memorized?** Locked 1,152 new label requests (`ff14ac99018f`) over the same facts. Substitute six names absent from the format lesson keys, including two made-up words and two compound keys. For the control training plan change only `count`/`Count` to a draw from 16 names on the 4,376 structured requests. Hold 284 at the original name. All 36,000 rows passed the overlap scan. Compare at the same parent, 6,000 updates, learning rate and output protocol.
 
+### 14:40 UTC · Does either trick transfer?
+
+**Move the choice before teaching the new writing style.** Ran `focus-manual` with THINK forced and blocked on all 21,600 new teacher prompts. In 867 s, 6,986 direct-only wins, 1,914 planning-only, 20 ties and 12,680 double misses. Just 59 labels changed: 41 final counts went direct, 16 middle and two initial counts gained a plan. Not one change for reviews or schedules. `focus-cold` (`22893e7cee77`) took 465 s. Development 1,180 → 1,182 across checkpoints; at the end 22 gains and 25 losses versus the hand-labelled `focus-teacher` (−0.13 points, interval −0.69 to +0.48). Cue accuracy was 674 vs 682. The cold-start strategy didn't solve the problem: if neither mode knows how to answer, there is no positive preference signal.
+
+**Change just the output field.** `focus-contracts` (`310e0f14ba44`), 453 s. Matched teacher data, `focus-manual` parent and 6,000 updates as for `focus-format`. Only key names in the output examples and matching instructions change. On the new 1,152 prompts the variable-key model gained 224 answers and lost 11 (+18.5 points, interval +16.0 to +21.0 clustered by situation).
+
+| Training keys | Ordinary dev /2,304 | Familiar label /576 | Familiar JSON /576 | New label /576 | New JSON /576 | Right new JSON key and integer /576 | Copied literal `N` in new JSON /576 ↓ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Just `count` | 1,202 | 198 | 326 | 0 | 99 | 232 | 232 |
+| Sixteen keys | 1,195 | 42 | 310 | 2 | 310 | 542 | 3 |
+
+For `zora` and `keld`, the fixed-key model copied the placeholder verbatim in 178/192 JSON replies, not even valid JSON. The varied-key version got 108/192 completely right. Verify the value is an actual integer **before** counting the layout. Much less success with free-form `Label: N` requests: the model often just returns the digits. Teaching several JSON keys seems worth keeping, but neither condition learned general format compliance.
+
+**Next paired control.** In the mixed comparison, use 8,000 updates with 30% service, 20% account, 10% passage, 10% motion (alternating fixed and varied keys), 5% compact reading, 10% route rehearsal, 10% broad rehearsal and 5% prior balances. Both start at the fixed-key checkpoint. Match the public answers and histories. Compare operations on final counts only in the new transaction/service examples with using them on both skills. Choose the richer service representation and passage presentation on development, not confirmation.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
