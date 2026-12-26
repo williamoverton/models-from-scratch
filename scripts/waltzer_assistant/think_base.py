@@ -1,4 +1,7 @@
-"""Fork the frozen combined-words assistant into a new local research lab.
+"""Expand a pinned 32K assistant checkpoint into a new local planning lab.
+
+Recipes supply their own checkpoint, config and step pins to fork(). This CLI
+only accepts the frozen combined-words checkpoint:
 
 uv run --locked python scripts/waltzer_assistant/think_base.py \
     "$lab/combined-words/step-12000.pt" "$new_lab"
@@ -24,7 +27,7 @@ from tool_calling.prepare_data import _sha256
 from tool_calling.tool_base import ToolBase
 from tool_calling.training import _base_model
 
-# Pin the entire architecture, including settings that don't change tensor shapes.
+# CLI pins include architecture settings that don't change tensor shapes.
 _CONFIG = '617e89506f5a5da9c740cbe071a5f5950421200ea3cb923498856a6696ededf4'
 _CHECKPOINT = '8a1567948b9dcf5cd1f7930eb0aa0418c449a6a8d8f448dd57e744b0ef0c6b84'
 _OLD_SIZE = 32768
@@ -33,15 +36,19 @@ _EMBEDDING = 'embeddings.token_embedding.weight'
 _BIAS = 'prediction.bias'
 
 
-def _read_parent(source, device):
-    """Bind the weights to the original lab's model, architecture and tokenizer."""
+def _read_parent(source, device, *, checkpoint_sha256, config_sha256, step):
+    """Validate the recipe's pins and bind the checkpoint to its lab's base and tokenizer."""
     directory = source.parent.parent / 'base'
-    if _sha256(source) != _CHECKPOINT or _sha256(directory / 'config.json') != _CONFIG:
-        raise ValueError('Expected the frozen combined-words step 12000 and its v1.1 config')
+    if _sha256(source) != checkpoint_sha256:
+        raise ValueError('Checkpoint does not match the pinned SHA-256')
+    if _sha256(directory / 'config.json') != config_sha256:
+        raise ValueError('Parent config does not match the pinned SHA-256')
     base = ToolBase.load(directory)
     snapshot = _state(source)
     identity = snapshot['identity']
-    if (snapshot['step'] != 12000 or identity['base'] != _sha256(directory / 'model.safetensors')
+    if type(step) is not int or step <= 0 or type(snapshot['step']) is not int or snapshot['step'] != step:
+        raise ValueError('Expected a checkpoint at the pinned positive training step')
+    if (identity['base'] != _sha256(directory / 'model.safetensors')
             or identity['tokenizer'] != base.tokenizer_sha256):
         raise ValueError('Checkpoint and parent base do not match')
     base.read_tokenizer()
@@ -49,6 +56,8 @@ def _read_parent(source, device):
     if (base.vocab_size != _OLD_SIZE or tokenizer.vocab_size != _OLD_SIZE
             or base.eod_token_id != 32767 or tokenizer.control_token_ids['<END_OF_DOCUMENT>'] != 32767):
         raise ValueError('Unexpected parent vocabulary or end-of-document ID')
+    if any(name in tokenizer.control_token_ids for name in _ADDED):
+        raise ValueError('Planning tokens would overwrite existing control IDs')
 
     # Strictly check the original keys and shapes without initializing a second model.
     with torch.device('meta'):
@@ -63,8 +72,8 @@ def _read_parent(source, device):
     count = sum(p.numel() for p in model.parameters())
     if count != manifest['parameter_count']:
         raise ValueError('Unexpected parent parameter count')
-    origin = {'source': str(source), 'sha256': _CHECKPOINT, 'identity': identity,
-              'step': snapshot['step'], 'total': snapshot['total'], 'config_sha256': _CONFIG,
+    origin = {'source': str(source), 'sha256': checkpoint_sha256, 'identity': identity,
+              'step': snapshot['step'], 'total': snapshot['total'], 'config_sha256': config_sha256,
               'vocab_size': base.vocab_size, 'parameter_count': count}
     return manifest, tokenizer, weights, origin
 
@@ -129,12 +138,15 @@ def _publish(stage, destination):
 
 
 @torch.inference_mode()
-def fork(source, destination):
-    """Publish only after validation; a failed migration leaves no partial lab."""
+def fork(source, destination, *, checkpoint_sha256, config_sha256, step):
+    """Publish a new lab atomically from a pinned lab/run/checkpoint and lab/base/config.json."""
     if os.path.lexists(destination):
         raise FileExistsError(destination)
     device = torch.device('cuda', torch.cuda.current_device())
-    manifest, tokenizer, weights, origin = _read_parent(source.resolve(strict=True), device)
+    manifest, tokenizer, weights, origin = _read_parent(
+        source.resolve(strict=True), device,
+        checkpoint_sha256=checkpoint_sha256, config_sha256=config_sha256, step=step,
+    )
     expanded, extended = _extend(tokenizer, weights)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as temp:
@@ -151,4 +163,5 @@ if __name__ == '__main__':
     parser.add_argument('source_checkpoint', type=Path)
     parser.add_argument('new_lab', type=Path)
     args = parser.parse_args()
-    fork(args.source_checkpoint, args.new_lab)
+    fork(args.source_checkpoint, args.new_lab,
+         checkpoint_sha256=_CHECKPOINT, config_sha256=_CONFIG, step=12000)

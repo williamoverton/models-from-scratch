@@ -4,6 +4,8 @@
 
 These are bounded CUDA experiments on separate copies of frozen Waltzer weights. They never execute predicted calls. Run commands from the workspace root. The examples use local research checkpoints, not a release or a live training directory. Keep the matching tokenizer with each copy.
 
+Starting from new pretrained weights? Use the [assistant recipe](assistant-recipe.md). The comparisons below reproduce individual research branches and can require older datasets or checkpoints not needed for a replay.
+
 ## Try the selected local checkpoint
 
 From the workspace root on the training machine, with the local fork and CUDA available:

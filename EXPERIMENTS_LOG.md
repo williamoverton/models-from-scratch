@@ -4483,6 +4483,26 @@ The strongest completed ownership endpoint here is `focus-role-sparse`, not a co
 
 Only CPU-side plans were prepared for `focus-mix-map-follow-{sparse,rich}` (`cf0525e55e95` / `00e5a338a791`, 48,000 rows each, common replay hash `daa5c9881da5`). No branch selection implied. Still outstanding: finish the follow-up comparison, force both openings on mirrored stories, compare the three service conditions and opening-only preferences, then choose the mixed lesson inputs and freeze a candidate before opening confirmation. No results claimed for these.
 
+### 16:06 UTC · Recovered from 500 and tested the model's own follow-ups
+
+Resumed the same GPU job from the recorded byte position and cumulative update 39,100. `focus-passage-follow` (`3a5f5a4fcafb`) reached 3,000, total 41,600, one overflow retry, 325 s of training across both sessions. It used the same target tokens and review batches as the standalone version. The model sees its own first answer at evaluation. Nothing dispatches a real tool.
+
+| Training | Standalone normalized spans /200 | Standalone missing correct /100 | Standalone false UNKNOWN /200 ↓ | Follow-up normalized spans /100 | Follow-up missing correct /100 | Follow-up false UNKNOWN /100 ↓ |
+|---|---:|---:|---:|---:|---:|---:|
+| Fixed-key parent | 76 | 67 | 71 | 35 | 64 | 33 |
+| Standalone | 51 | 72 | 84 | 28 | 58 | 32 |
+| Dialogue | 71 | 23 | 14 | 13 | 81 | 62 |
+
+Dialogue training pushed the model to answer first and abstain later, not to read better. On the *same* 100 answerable questions the dialogue model achieved 35 normalized matches without the earlier exchange but just 13 after it. Only one of 100 groups had every direct and dialogue answer literally right. Broader development was 1,204 at midpoint and 1,153 at the end vs 1,151 for standalone. No extra passage specialization in the reusable path.
+
+### 16:19 UTC · Replaying the work from a new base
+
+[Recipe and commands](src/waltzer/docs/assistant-recipe.md). The original assistant already had 164,000 successful updates before gaining planning controls. Replaying only the later experiments would test a different training history. Preserved **training data**, not optimizer state or a trained assistant, in `trained-models/waltzer/assistant-recipes/2026-12-26`, 1,946,604,795 bytes, manifest `1ecaf348b975ca1ae323a9cd58a3e505cc20a2653f663a0064bdb139f6ab873c`. Local research data only. Don't publish the token streams.
+
+The shared path ended at 202,600 total updates including the fixed-key lesson. Summing the trainer times along that path gives 16,342 s for the 32K assistant and 3,022 s afterwards, **5 h 23 min** on the 2080 excluding preparation, pauses, scoring and rejected experiments. The sparse owner branch adds about eight minutes. These are historical measured stage times, not an estimate of the quality of another base.
+
+Verified the scheduled rates, optimizer settings, plan hashes, consumed positions, parent and base bindings across the 12 foundation and eight sparse-path checkpoints. `broad-direct` used only 8,000 of its 20,000 available batches. The variable-key arm starts at `focus-manual`, not `focus-format`. All service and ownership variants start at `focus-format`, not from each other.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
