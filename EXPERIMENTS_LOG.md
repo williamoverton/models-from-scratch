@@ -4537,6 +4537,40 @@ Of 768 two-event questions, the fixed-key parent started working on 580 and the 
 
 On the exact direct lineage, scanned **208,600 updates / 1,251,600 row presentations**. No exact supervised prompt prefix or matching target service alias from the locked development, confirmation or Schema-Guided Dialogue (SGD) sets. No matching digit-normalized user history for development or confirmation. Two SGD histories match after normalization; exclude their entire pairs in a sensitivity analysis. This is a post-training overlap check, not a pretraining decontamination claim. In the 267,600 post-expansion rows, 37,761 used THINK, 31,374 distinct prompts, 3,772 distinct workings and 444,583 inner tokens. The direct service stage itself contains THINK only in rehearsal.
 
+### 16:57 UTC · Penalize only the choice to start a plan?
+
+`focus-opening` (`a7c82be6e7d4`) from `focus-many`, same 9,949 verified preferences and two epochs as the supervised winner and whole-turn DPO controls. Apply the preference term to the opening decision, not to the arithmetic continuations. Keep the supervised and review terms. Reference 40 s, updates 554 s, four retried overflows. Epoch one scored 1,044/2,304, epoch two 1,040. Falling training preference loss (0.260 → 0.090) was not evidence of better choices.
+
+| Objective | Dev /2,304 | Malformed | Started valid working | Final count /192 | Force THINK on final /192 |
+|---|---:|---:|---:|---:|---:|
+| Supervise winners | 1,157 | 14 | 174 | 56 | 85 |
+| Whole-turn DPO | 1,071 | 128 | 6 | 3 | 2 |
+| Opening preference | 1,040 | 21 | 17 | 10 | 85 |
+
+Opening-only removed the 110 invalid/overlong operations of whole-turn DPO but didn't fix the assistant. It recovered the ability to calculate **when prompted**, not the decision to do it. Of 192 final questions, 79 could be solved only by working and the model didn't start. One of the 1,152 forced continuations disagreed with the equivalent natural mode (an extraction question). Versus supervised winners on the full development set it gained 58 and lost 175 (−5.1 points, grouped interval −6.3 to −3.8). Keep supervised teaching; neither preference objective belongs in the replay path.
+
+### 16:59 UTC · An opening decision can hide a learned skill
+
+Repeat each of 768 mirrored ownership questions with the THINK marker forced or prevented from winning at the **first** token. No supplied reasoning, answer, changed user wording or hint about the owner. Counts below are for the ending question only, 96 transfers in and 96 out.
+
+| Checkpoint | Natural /192 | Require direct | Require THINK | In /96 with THINK | Out /96 with THINK | Neither mode |
+|---|---:|---:|---:|---:|---:|---:|
+| `focus-format` | 5 | 1 | 64 | 8 | 56 | 127 |
+| `focus-role-sparse` | 33 | 1 | 150 | 94 | 56 | 42 |
+| `focus-role-trace` | 46 | 0 | 92 | 46 | 46 | 100 |
+
+The sparse specialist failed to start working on 117 endings where only planning would have worked. That accounts for most of the gap on incoming transfers. It still missed 40 outgoing transfers either way. On **opening, middle, and partner** questions the same forced THINK intervention got just 1, 0, and 5 out of 192, respectively. Across all four question types, ordinary 530/768 versus always direct 498 and always THINK 156. The sparse model had zero disagreements between its natural outcome and the corresponding forced mode. One such mismatch for the parent and two for trace.
+
+**Implication:** teach a choice between looking up, updating and combining evidence, not longer traces everywhere. Keep these questions out of training. This is a diagnostic on a sibling, not the general tool checkpoint's accuracy or an endorsed rule based on knowing the question category.
+
+### 17:01 UTC · Freeze one candidate before independent confirmation
+
+**Selection:** `trained-models/waltzer/assistant-think-20261225/focus-tool-direct/step-6000.pt`, SHA-256 `3f7d22de501cd65d8008c1de90406db27139d96fc95aa484f438a01866d744f9`. Compare against `route-shuffle` and the two earlier control checkpoints. Locked confirmation SHA-256 `965a1d28c5530f328255d2d6048b6257edb904b01c3832e1e17b117e0bd7462c`. No confirmation reports at selection. No reselection from confirmation or public results.
+
+I chose the direct endpoint because it combined 1,291/2,304 exact answers, 21 complete six-question groups, 33/96 complete two-path dialogues and 101/203 robust order groups. The 3k midpoint was safer in isolation (11 vs 29 premature requests) and retained more balance groups (158 vs 140), but asked when the answer was already present and got only 51/203 order groups. The endpoint gained 54 and lost four such groups.
+
+**Regression checks before freezing.** Compared with `route-shuffle` on older development sets, exact general turns 881 → 889/1,728, but unnecessary calls 96 → 147/1,440. Arithmetic 422 → 401/480, entirely on the two-step slice (39 → 18/96). Old routing improved 1,147 → 1,165/1,536 only because one two-event family improved 430 → 543/576. Older dialogues fell from 47 to 26/128 both paths and premature attempts rose from 49 to 69. The new service behavior may depend on the wording. This is a research choice, **not** replacement of the previous model.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
