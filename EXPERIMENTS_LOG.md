@@ -4358,6 +4358,16 @@ The matched interventions draw 3,000 upstream **train** passages (older training
 
 Considered adding real SGD training turns. After excluding test services and callable names only one of the eligible training methods remained (284 `GetEventDates` examples). Don't teach that one shortcut. Keep SGD evaluation-only.
 
+### 13:05 UTC · How much does transfer direction matter?
+
+Another 4,800 manual updates brought inventory ending counts to 49/96, but only **4/96** on the two-person version. A match to the right question is no use if it calculates the wrong person's balance. [Controlled work on distracting context](https://aclanthology.org/2025.emnlp-main.674/) also separates selecting the relevant information from arithmetic. Test the donor and recipient symmetrically rather than making the first named person always gain or lose.
+
+Generated 1,500 accounts in both directions with the same opening, independent gain/loss, event order and six questions. Half of each 6,000-update plan is common rehearsal (`5630f434b8ba`); the other 18,000 requests are identical across the two plans. Sparse: work only the focus person's ending sum. Trace: emit the selected person's name with the opening amount or relevant signed changes before each answer; compare the two named final balances for comparison questions. All arithmetic and names must be generated, not filled in at inference. The initial double working did not fit the 24-token operation budget; preparation rejected it before training. Compact balances passed on all rows. More supervision in trace (373,504 vs 224,330 target tokens overall), so compare **both** quality and cost.
+
+Reserved an independently written 768-prompt direction diagnostic (`9426cfcec684`): opening, middle, ending and second person's ending for both transfer directions in 96 stories. The opening must stay fixed, the middle changes only when the transfer is first, and the endings must change. Score both versions together as well as individual answers.
+
+**Expanded audit.** Scanned 1,524,000 rows including 12 ancestors, earlier comparisons and each distinct new prompt plan. No exact serialized or digit-masked user-history matches against either focus split, the 300 fresh passage questions or the 768 direction questions. No matching target tool names in any menu, including those from the public SGD evaluation. Two incomplete SGD requests (`30_00077`, `17_00123`) match normalized user text, though not the full prompts. Report the usual 632 and also exclude both dialogues for a 630-dialogue sensitivity check. Neither appeared in the new strategy or passage plans.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
