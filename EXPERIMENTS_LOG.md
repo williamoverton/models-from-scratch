@@ -4744,6 +4744,17 @@ Four live conversations plus two rehearsal rows per update allow **36,000 update
 
 **After explicit GPU release:** start `continue.sh pilot`, measure memory, teacher coverage and elapsed time over 12 real updates, then `live 300`, `labels`, `compare 300` if viable. Keep the 2e-6 rate and compare teacher weight 2 against 0. Review 192 dialogue pairs, tool order, clarification, evidence and arithmetic. Add 384 validation passages and eight open conversations with real model history. Check for copying the last reply or falling back to one answer on everything. Use development only. If quality holds, extend the same live run to 1,200 and 3,600 updates, then choose blocks from measured throughput and remaining time. If not, keep the parent and change direction. The local wrapper starts one stage at a time and reserves time to pause before 08:00 UK on 27 December. No scheduled launch or change to the default assistant.
 
+### 26 December · 23:31 UTC · Can both models fit while the desktop is busy?
+
+**Short systems check only.** Used the real overnight plan and frozen parent in a separate `policy-check-20261226-2328` directory. No overnight stage, labels-only run or promotion. The parent digest was unchanged afterwards.
+
+- With 5,074 MiB free before launch, both models loaded. A deliberately conservative 4,322 MiB PyTorch cap failed on a 66 MiB allocation during the first backward pass. The device still had 636 MiB free. No optimizer step completed on that attempt.
+- With a 4,592 MiB cap, all three updates completed at 2e-6 and teacher weight 2, without overflow retries. Peak PyTorch allocation was 4,367 MiB, peak reservation 4,426 MiB. The two update reports showed 538 and 554 MiB free device-wide. Both reports had four scored student answers, no substituted demonstrations and one first-error cut. Confidence-weighted divergence was 0.274 and 0.129. Step 2 fell between reports.
+- Sent SIGTERM after step 1 was reported. The in-flight second update finished and the trainer exited paused. `latest.pt` held 44,602 cumulative updates, 489 AdamW state records, FP16 scale 8,192, CUDA RNG and byte 7,122, the start of the third lesson. A new process resumed there and published `step-3.pt` at byte 10,332 and 44,603 cumulative updates. The RNG state advanced. Checkpoint SHA-256 `612baaddacbc541cc9311d6c1bf43d8528fae24d062f5e76593e4d6ff180812c`.
+- Loaded that checkpoint without the teacher. All 28 dialogue turns completed, 9 exact, 5/12 follow-ups and 1/8 complete pairs. Both binary passage answers were right, the span and missing cases wrong. All four inert tool-order proposals matched. These are tiny development samples to check the pipeline, not evidence of improvement. No calls executed.
+
+Both test processes released the GPU. The three updates took 8.76 seconds of logged training time across two cold starts, excluding loading and checkpoint publication. Don't project sustained speed or long-passage headroom from this. On handoff, start the real pilot from the unchanged parent. Local transcript: `trained-models/waltzer/lfm3-live-20261226/policy-check-20261226-2328.log`.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
