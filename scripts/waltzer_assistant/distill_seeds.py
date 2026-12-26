@@ -98,7 +98,7 @@ def measure(tokenizer, row, excluded, seen):
         return None
     if row['family'] == 'topic_change':
         standalone = _key(prefix(tokenizer, {'tools': [], 'messages': row['messages'][-1:]}))
-        if standalone in excluded or standalone in seen:
+        if standalone in seen:
             return None
         seen.add(standalone)
     seen.add(key)

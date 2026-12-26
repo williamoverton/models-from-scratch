@@ -102,13 +102,14 @@ def train_batches(base, steps, parent, run, rate, save_every, source, batches, e
         scaler.load_state_dict(state['scaler'])
         torch.cuda.set_rng_state(state['cuda_random'], device)
         del state
-    if step == steps:
-        # The process can be interrupted between replacing latest and publishing its fixed name.
+    if step and (step == steps or step % save_every == 0):
+        # Repair a missed publication before a later update can replace its only copy.
         target = run / f'step-{step}.pt'
         if not target.exists():
             target.hardlink_to(latest)
         elif not target.samefile(latest):
             raise ValueError(f'Conflicting snapshot: {target}')
+    if step == steps:
         print(f'Already at {step} updates in {run}')
         return
     if step > steps:

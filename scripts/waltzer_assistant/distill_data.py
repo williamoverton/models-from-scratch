@@ -12,10 +12,12 @@ import numpy as np
 import torch
 from cf_plan import _checked, _key, completion, lesson, operation, prefix
 from distill_alignment import Events
+from distill_lfm import REPO, REVISION, SOURCE, WEIGHTS
 from tool_calling.prepare_data import _sha256
 
 MAX_LENGTH = 384
-CACHE_FORMAT = 'waltzer-csd-2'
+CACHE_FORMAT = 'waltzer-csd-3'
+TEACHER = {'teacher': REPO, 'revision': REVISION, 'implementation': SOURCE, 'weights': WEIGHTS}
 
 
 def exclusions(lab, tokenizer):
@@ -28,11 +30,12 @@ def exclusion_hash(keys):
     return sha256(b''.join(sorted(keys))).hexdigest()
 
 
-def read_seeds(path: Path):
-    """Accept only complete, alternating, tool-free conversations with separate reference answers."""
+def read_seeds(path: Path, digest):
+    """Validate complete conversations, hashing the exact bytes consumed, not a separate file read."""
     seen = set()
-    with path.open(encoding='utf-8') as stream:
+    with path.open('rb') as stream:
         for number, line in enumerate(stream, 1):
+            digest.update(line)
             row = json.loads(line)
             if (set(row) - {'plan', 'checked'} != {'id', 'family', 'messages', 'answer'}
                     or not isinstance(row.get('checked', False), bool)):
@@ -69,7 +72,7 @@ def encode(tokenizer, row, excluded) -> StudentTurn | None:
         if not match:
             raise ValueError(f'Expected a subtotal operation: {row["id"]}')
         start, first, mid, carried, last = map(int, match.groups())
-        values = re.findall(r'\d+', row['answer'])
+        values = re.findall(r'[+-]?\d+', row['answer'].replace('−', '-'))
         if start + first != mid or carried != mid or not values or int(values[-1]) != mid + last:
             raise ValueError(f'Inconsistent subtotal or answer: {row["id"]}')
         work = operation(tokenizer, row)
@@ -78,9 +81,14 @@ def encode(tokenizer, row, excluded) -> StudentTurn | None:
     reply = completion(tokenizer, case['target'])
     if len(prompt) + len(work) + len(reply) > MAX_LENGTH:
         return None
-    assistant = tokenizer.control_token_ids['<ASSISTANT>']
-    if any(_key(prompt[:i + 1]) in excluded for i, token in enumerate(prompt) if token == assistant):
-        return None
+    # A prepended exchange must not disguise a held-out question or dialogue.
+    user, assistant = (tokenizer.control_token_ids[tag] for tag in ('<USER>', '<ASSISTANT>'))
+    starts = []
+    for i, token in enumerate(prompt):
+        if token == user:
+            starts.append(i)
+        elif token == assistant and any(_key(prompt[start:i + 1]) in excluded for start in starts):
+            return None
     _checked(tokenizer, case, work + reply)
     return StudentTurn(prompt, work, reply)
 
@@ -123,7 +131,8 @@ def open_cache(directory, lab, tokenizer, excluded):
     path = directory / 'manifest.json'
     manifest = json.loads(path.read_bytes())
     source = manifest['source']
-    if (source['format'] != CACHE_FORMAT or source['tokenizer'] != _sha256(lab / 'base/tokenizer.json')
+    if (source['format'] != CACHE_FORMAT or any(source[key] != value for key, value in TEACHER.items())
+            or source['tokenizer'] != _sha256(lab / 'base/tokenizer.json')
             or source['excluded'] != exclusion_hash(excluded) or '<THINK>' not in tokenizer.control_token_ids
             or sum(p['rows'] for p in manifest['parts']) != source['rows']):
         raise ValueError('Incomplete or incompatible teacher cache')

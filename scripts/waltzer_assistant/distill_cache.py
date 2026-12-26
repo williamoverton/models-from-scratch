@@ -7,6 +7,7 @@ Repeat the same command after interruption. Training requires the final manifest
 import argparse
 import json
 from collections import Counter, defaultdict
+from hashlib import sha256
 from importlib.metadata import version
 from itertools import batched
 from pathlib import Path
@@ -20,6 +21,7 @@ from cf_plan import _key
 from distill_alignment import CommonSupport
 from distill_data import (
     CACHE_FORMAT,
+    TEACHER,
     encode,
     exclusion_hash,
     exclusions,
@@ -27,7 +29,7 @@ from distill_data import (
     read_seeds,
     verify_parts,
 )
-from distill_lfm import LFM3, REPO, REVISION, SOURCE, WEIGHTS
+from distill_lfm import LFM3
 from lesson_plan import BATCH
 from model_tokenizer import Tokenizer
 from shared._checkpoint_io import atomic_save, lock_run
@@ -47,13 +49,15 @@ def _publish(path, data):
 
 def _source(lab, path, excluded, top_k, batch_size):
     """Bind the seed text, split, tokenizer, runtime and scoring recipe to every resumed pass."""
+    count, digest = 0, sha256()
     with path.open('rb') as stream:
-        count = sum(1 for _ in stream)
+        for line in stream:
+            count += 1
+            digest.update(line)
     if not count or count % BATCH or batch_size < 1 or not 1 <= top_k <= 512:
         raise ValueError(f'Use whole {BATCH}-row student batches, positive teacher batch size and top-k 1..512')
-    source = {'format': CACHE_FORMAT, 'rows': count, 'seeds': _sha256(path), 'excluded': exclusion_hash(excluded),
-              'tokenizer': _sha256(lab / 'base/tokenizer.json'), 'teacher': REPO, 'revision': REVISION,
-              'implementation': SOURCE, 'weights': WEIGHTS, 'transformers': version('transformers'),
+    source = {'format': CACHE_FORMAT, 'rows': count, 'seeds': digest.hexdigest(), 'excluded': exclusion_hash(excluded),
+              'tokenizer': _sha256(lab / 'base/tokenizer.json'), **TEACHER, 'transformers': version('transformers'),
               'torch': str(torch.__version__), 'dtype': str(amp_dtype()), 'top_k': top_k,
               'teacher_batch': batch_size, 'shard_rows': SHARD_ROWS}
     sidecar = path.with_suffix('.json')
@@ -136,8 +140,8 @@ def build(lab, seeds, directory, top_k, batch_size):
     teacher = LFM3()
     alignment = CommonSupport(tokenizer.vocabulary, teacher.vocab, tokenizer.control_token_ids['<END_OF_DOCUMENT>'],
                               teacher.stop)
-    seen = set()
-    for i, rows in enumerate(batched(read_seeds(seeds), SHARD_ROWS)):
+    seen, consumed = set(), sha256()
+    for i, rows in enumerate(batched(read_seeds(seeds, consumed), SHARD_ROWS)):
         start = monotonic()
         pairs = []
         for row in rows:
@@ -146,13 +150,17 @@ def build(lab, seeds, directory, top_k, batch_size):
                 raise ValueError(f'Oversized, duplicate or held-out seed: {row["id"]}')
             seen.add(key)
             pairs.append((row, student))
+        # A previous process may have seen a mid-run edit even if the file was later restored.
         if i < len(manifest['parts']):
+            if manifest['parts'][i]['seed_prefix'] != consumed.hexdigest():
+                raise ValueError(f'Shard {i} was scored on different seeds; use a new cache directory')
             continue
         batches, stats = _score(pairs, teacher, alignment, top_k, batch_size, i)
         path = directory / f'part-{i:05d}.pt'
         atomic_save(path, batches)
         elapsed = monotonic() - start
-        part = {'rows': len(rows), 'sha256': _sha256(path), 'stats': stats, 'seconds': elapsed}
+        part = {'rows': len(rows), 'seed_prefix': consumed.hexdigest(), 'sha256': _sha256(path),
+                'stats': stats, 'seconds': elapsed}
         manifest['parts'].append(part)
         _publish(cursor, manifest)
         inputs = sum(c['teacher_tokens'] for c in stats.values())
@@ -160,7 +168,7 @@ def build(lab, seeds, directory, top_k, batch_size):
         print('SCORED', path.name, len(seen), '/', source['rows'], f'{inputs/elapsed:.0f} LFM3 input tokens/s',
               f'{targets/elapsed:.0f} Waltzer answer tokens/s',
               f'{torch.cuda.max_memory_allocated() // 2**20} MiB peak', flush=True)
-    if len(seen) != source['rows'] or _sha256(seeds) != source['seeds']:
+    if len(seen) != source['rows'] or consumed.hexdigest() != source['seeds'] or _sha256(seeds) != source['seeds']:
         raise ValueError('Seed file changed while scoring')
     cursor.replace(published)
     describe(manifest)
