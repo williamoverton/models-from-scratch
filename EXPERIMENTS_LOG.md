@@ -4325,6 +4325,23 @@ The first inventory comparison changes wording on just 20% of updates. Extend th
 
 Scanned another 144,000 rows across these three plans and the service prompts common to the three tool arms. No exact prefix, digit-masked user-history or correct alias overlap with either new evaluation split.
 
+### 12:43 UTC · Which part of the question lessons mattered?
+
+| 4,800 updates each | Inventory /576 | People /576 | Text /576 | Services /576 | Total /2,304 | Start /192 | Middle /192 | End /192 | All three /192 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Before | 112 | 87 | 154 | 312 | 665 | 53 | 4 | 15 | 0 |
+| One question per scene | 335 | 159 | 327 | 300 | 1,121 | 99 | 38 | 34 | 5 |
+| Six, simple inventory prose | 194 | 157 | 340 | 305 | 996 | 80 | 9 | 12 | 0 |
+| Six, varied inventory prose | 315 | 180 | 333 | 299 | 1,127 | 113 | 32 | 21 | 3 |
+
+The same six questions with varied prose solved 131 previously missed inventory prompts and lost 10 (+21.0 points, descriptive paired interval +17.0 to +24.8 on 96 groups). The wording comparison shares **every** supervised token (`a8f80504b846`). It changes the form of the story, the question, and some explicit format cues. The plain arm fit its training language better (mean of last five logged language losses 0.032 vs 0.073) and transferred worse.
+
+Six questions versus one with varied wording: +0.26 points overall (117 gains, 111 losses, interval −0.96 to +1.52). Single-question training had more distinct stories and better final counts. There's no convincing advantage to repeating a context. Use `focus-many` for the next paired trials: best overall, strongest ownership score and the matched parent for both comparison axes. Don't infer mastery from 49% overall or three complete timelines.
+
+The three continuations took 1,130 s combined, 2,933 MiB peak PyTorch allocation each. Four, two and three FP16 retries for many, one and simple respectively; retries reuse the same data. `focus-one` `8f1f8a29692e`; `focus-simple` `b9062dabe5b8`.
+
+**Next comparison.** Exclude all 3,168 reserved prompts. The 17,280 strategy-training prompts also have zero exact matches in the three new question curricula. Generate twice, changing only the first-token choice. An exact stopped answer in only one mode selects that mode; prefer direct for ties. On two misses use the same gold lesson as the manual arm. Train on a verified expression or a short task label, not arbitrary text from an accidentally right answer. The preference comparison separately uses the actual stopped continuations only when both were valid and exactly one was right. For these new panels ignore the older `routed` counter: it counts any completed operation as the action “think” even if the subsequent call is correct.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
