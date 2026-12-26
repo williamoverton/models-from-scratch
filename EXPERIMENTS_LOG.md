@@ -4187,6 +4187,30 @@ Both had just **five** question-shaped replies on the mixed missing-input side. 
 - `keys-copy` (`cc7c6df0dae7…`, 307.7 s): 70.4%, 874, 719, 606, 246, 39 on the same metrics. Second owner: 60 correct, used THINK 104 times, one of those right. Both runs needed no retries and peaked at 2,904 MiB.
 - `owner-short` and `owner-full` start at `keys-normal/step-4000.pt`. Prepared `621718c20dad…` and `2aa756bed91b…` respectively. 2,100 unchanged batches, 5,400 distinct new story prompts each. Exactly 2,700 rows differ, by 17,675 input tokens overall. All 147,653 supervised IDs are identical in order, digest `1b32717ff190…`.
 
+### 10:57 UTC · Ownership comparison and frozen selection
+
+Two 3K runs, 228.8 and 229.7 s, both with two retries, peak 2,975 MiB. The ownership panel has 96 new scenes, each with two true two-change questions, three one-change questions with an irrelevant amount, and one request for the starting value. Same training target, different context. No runtime heuristic for counting numbers or tracking a name.
+
+| Ownership and retention | Previous | Signatures normal | Short control | Full context |
+|---|---:|---:|---:|---:|
+| One relevant movement /288 | 153 | 181 | 158 | 256 |
+| Two relevant movements /192 | 66 | 57 | 125 | 148 |
+| Start amid changes /96 | 0 | 0 | 0 | 0 |
+| Older second-owner stories /192 | 72 | 37 | 17 | 91 |
+| Older two-change apples /96 | 75 | 35 | 90 | 90 |
+| Earlier development /1,728 | 900 | 840 | 848 | 923 |
+| Earlier extended /1,152 | 726 | 734 | 716 | 725 |
+| Story balances /1,152 | 724 | 641 | 855 | 826 |
+| Ledger totals /384 | 258 | 246 | 263 | 211 |
+| Four-way mean | 31.7% | 69.7% | 69.7% | 69.0% |
+| Both dialogue paths /128 | 0 | 39 | 34 | 33 |
+
+**Changing who the number belongs to matters.** Across the 96 scenes, correct on all five final-balance questions rose from 4 to 40 (37 gains, one loss). The full version used THINK on only 2/288 one-change cases vs 52 for short. Paired differences with 95% intervals: +34.0 points for one change (28.5–39.6), +12.0 for two (5.7–18.8), +38.5 on the older two-person stories (31.2–45.8). The last result uses different vocabulary, order and distractors from the comparison. But when asked for the **initial** count, full returned the correct **final** count 94/96 times. Not one complete six-way group. Better assignment of movements is not reliable instruction following. Also, the gains did not generalize to all returned records.
+
+**Freeze the general routing candidate `route-shuffle/step-6000.pt`**, SHA-256 `472ad0a8ecf02f6c19ac2b7370f24d2e98c4f92bda10f6e3b4d235b34746bff5`. Among fixed endpoints it led on exact questions (77/128), both complete conversation paths (47/128) and whole routing groups (92/256). Its 70.2% four-way mean was 0.2 points behind the copyable endpoint, which solved 14 fewer paired dialogues. It is weaker on some old numeric tasks. In particular, this is an experimental candidate, **not** an automatic replacement for `ledger-subtotal`.
+
+Keep `owner-full/step-3000.pt` (`7f9f4085a2f0456e631360ee7ad34c7f1bb21a88a4c4980a1423bf02abc43ab9`) as the reasoning specialist, not a second attempt at winning the held-out comparison. Frozen confirmation roster: previous, selective, direct, shuffle, owner-short (`d9f4cfab0637…`), owner-full. Run the two unseen panels and natural SGD, then earlier spent panels as regressions. On the candidate and specialist, change only the permission to start THINK on fresh numeric prompts, never the subsequent decoder. This diagnostic uses no training. No further selection, model fitting or release changes.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
