@@ -4503,6 +4503,22 @@ The shared path ended at 202,600 total updates including the fixed-key lesson. S
 
 Verified the scheduled rates, optimizer settings, plan hashes, consumed positions, parent and base bindings across the 12 foundation and eight sparse-path checkpoints. `broad-direct` used only 8,000 of its 20,000 available batches. The variable-key arm starts at `focus-manual`, not `focus-format`. All service and ownership variants start at `focus-format`, not from each other.
 
+### 16:34 UTC · Teaching the public action vs adding a THINK label
+
+Matched 6,000-update continuations from `focus-format` at 1e-5. Each saw the same 18,000 service requests and 18,000 review rows. `focus-tool-direct` (`3f7d22de501c`, 501 s) added no working to the service turns. `focus-tool-mode` (`7598e3d619eb`, 493 s) prepended a short operation to each, including 8,334 proposals. Both also rehearsed 2,055 older planning examples. All evaluations use free greedy generation, not a supplied intermediate label.
+
+| Checkpoint | Dev /2,304 | Services /576 | Straight /96 | After asking /96 | Both paths /96 | Premature /96 ↓ | All four orders /203 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Fixed-key parent | 1,202 | 293 | 55 | 8 | 5 | 72 | 67 |
+| Direct, 3k | 1,281 | 367 | 41 | 44 | 21 | 11 | — |
+| Direct, 6k | 1,291 | 397 | 61 | 43 | 33 | 29 | 101 |
+| Label, 3k | 1,257 | 361 | 48 | 31 | 20 | 34 | — |
+| Label, 6k | 1,241 | 363 | 57 | 31 | 23 | 43 | 87 |
+
+The midpoint avoided a lot of premature calls by asking unnecessary questions: direct asked on 29/96 fully specified requests. At 6k that fell to 9, so more complete workflows succeeded even though the number of premature proposals rose. Direct gained 30 two-path scenarios and lost two over the parent (+29.2 points, paired scenario interval +19.8 to +39.6). On non-service turns it gained 76 but lost 91 (−0.9 points, interval −2.3 to +0.6).
+
+Teaching the label did not help. It lost 50 dev answers and 10 paired dialogues versus direct. For exact ordered arguments under all four menu/field permutations, it gained 11 groups but lost 25. Direct got 557/812 individual proposals exactly right and picked the right tool name 748 times. On 50 of those named calls it had the correct multiset of arguments in the wrong order. The three-field problem remains: just 1/25 complete two-path episodes for direct, 0/25 for the label.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
