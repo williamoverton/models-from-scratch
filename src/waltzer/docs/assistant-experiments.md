@@ -8,7 +8,7 @@ Starting from new pretrained weights? Use the [assistant recipe](assistant-recip
 
 ## Try the selected local checkpoint
 
-From the workspace root on the training machine, with the local fork and CUDA available:
+Use `route-shuffle` as the reference assistant. The later `focus-tool-direct` experiment improved some reading and counting tasks but didn't improve general tool use. Neither is safe for automatic dispatch. Run from the workspace root on the training machine with the local fork and CUDA available:
 
 ```sh
 fork=trained-models/waltzer/assistant-think-20261225
@@ -31,7 +31,20 @@ JSON
 
 The candidate asked `Which drawer?`. With `Birch` supplied, it proposed `alder` with that argument. After the stored observation `Current count of loose coat hooks: 14.` it answered `14`. It completed both dialogue paths in only 8 of 48 new scenarios. **Do not dispatch its proposals automatically.**
 
-`route-shuffle` is the latest experiment on choosing whether to answer, calculate, call or ask. Keep `$fork/ledger-subtotal/step-3000.pt` as the earlier comparison. `$fork/owner-full/step-3000.pt` is useful for studying ownership distractions, not a general upgrade. The model still confuses the starting and ending figures and can guess arguments. See the [independent results](../../../EXPERIMENTS_LOG.md#1104-utc--independent-confirmation-no-reselection).
+Keep `$fork/ledger-subtotal/step-3000.pt` as the earlier comparison. `$fork/owner-full/step-3000.pt` is useful for studying ownership distractions, not a general upgrade. See the [earlier independent results](../../../EXPERIMENTS_LOG.md#1104-utc--independent-confirmation-no-reselection).
+
+### Compare the direct service challenger
+
+```sh
+choice="$fork/focus-tool-direct/step-6000.pt"
+uv run --locked python scripts/waltzer_assistant/reply.py "$choice" <<'JSON'
+{"tools":[{"name":"nim_246","description":"Read the paper recycling sheets per bundle.","parameters":["plant"]},{"name":"vex_244","description":"Read the paper recycling incoming paper grade.","parameters":["plant"]},{"name":"oru_247","description":"Read the paper recycling bundles per pallet.","parameters":["plant"]}],"messages":[{"role":"user","content":"I have a paper recycling question. How many sheets are wrapped together? Just the answer, no label or units."}]}
+JSON
+```
+
+In the independent evaluation it asked `Which plant?`. After the user supplied `R73`, it proposed `nim_246` with `["R73"]`. Given `sheets per bundle: 50` as the tool result, it answered `50`.
+
+Now give it the answer up front. Replace the first sentence with `I have a paper recycling question for plant R73. My copy says sheets per bundle: 50.` It proposed the same call even though the value was already in the request. This is one of only two out of 72 situations where the challenger completed both dialogue paths. The [recipe comparison](assistant-recipe.md#check-transfer) checks missing information, ordered arguments and retained arithmetic separately.
 
 ## Compare direct answers and planning
 

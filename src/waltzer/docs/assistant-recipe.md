@@ -61,7 +61,9 @@ The stages below follow one actual lineage. These are **additional successful up
 
 **Optional branches after `focus-format`.** Each adds 6,000 updates at 1e-5. Use `focus-role-sparse` for mirrored owner/recipient stories. For services, compare `focus-tool-direct` (public target only), `focus-tool-mode` (short action label) or `focus-tool-map` (ordered fields and unknowns). Run a sibling with the same `work` and a different `--through`: it reuses the common parent, never the other sibling's weights. These are alternatives, not evidence that stacking every lesson helps.
 
-**For a tool-use experiment, start with the direct branch and keep the arithmetic checkpoint.** On the original 10B run, direct training completed both paths in 33 of 96 development dialogues, versus 23 for the label and 9 for the field map. It also lost 26 complete arithmetic groups compared with `focus-format`. More planning tokens didn't protect those skills. Compare the tradeoff again on a new base.
+**Keep `route-shuffle` as the reference.** Stop there if you only need to establish a baseline. To investigate tool use, train `focus-tool-direct` as a challenger. The 10B experiment completed both paths in 33 of 96 development dialogues, versus 23 for the label and 9 for the field map. But it lost 26 complete arithmetic groups relative to `focus-format`.
+
+On independently written questions the challenger beat `route-shuffle` on numbers and text (164 vs 127 of 432) but did worse on the service turns (166 vs 210 of 432). In particular, it asked tools for information the user had already supplied. The two checkpoints tied on the 630 public dialogue pairs left after removing two overlapping histories. **Don't adopt the last stage just because it has the highest development score.**
 
 ```sh
 uv run --locked python "$recipe" run "$pack" "$base" "$work" --through focus-tool-direct
@@ -82,7 +84,18 @@ choice="$work/think/focus-tool-direct/step-6000.pt"
 uv run --locked python "$recipe" compare "$route" "$prior" "$choice"
 ```
 
-`compare` generates missing development reports on CUDA and reuses a saved report only when its checkpoint and panel hashes match. Each `COMPARE` line shows exact turns, malformed replies, complete two-path dialogues, premature calls, requests correct under all four orderings and complete balance groups. Lower is better for `invalid` and `premature`. Read `think/reports/` for the individual replies. Before choosing a candidate, check:
+`compare` generates missing development reports on CUDA and reuses a saved report only when its checkpoint and panel hashes match. Read `think/reports/` for individual replies.
+
+| `COMPARE` field | What to check |
+| --- | --- |
+| `exact`, `invalid` | Correct turns and malformed replies. A valid reply can still be wrong. |
+| `both_paths` | Same request completed directly and after asking for a missing field, including the answer after a simulated result. |
+| `premature`, `redundant` | Calls before all required inputs are present, and calls when the user has already supplied the answer. Both should fall. |
+| `evidence_trios` | Correct action in **all three** versions: call normally, answer from a supplied fact, and call despite a supplied but irrelevant fact. |
+| `all_orders` | Correct name and ordered arguments under all four menu and signature permutations. |
+| `balance_groups` | All variants of an arithmetic story correct. |
+
+Before choosing a candidate, check:
 
 - **Tool use:** count exact name **and ordered arguments**, unnecessary attempts when a field is missing, and both complete dialogue paths. Reverse the menu and the parameter order independently. A correct tool name doesn't compensate for a wrong recipient.
 - **Reasoning:** ask for the start, intermediate state and end separately. Swap who gave an item to whom. Require both versions right. Score the final answer whether or not THINK was used.

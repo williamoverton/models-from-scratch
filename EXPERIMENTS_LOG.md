@@ -4582,6 +4582,56 @@ I chose the direct endpoint because it combined 1,291/2,304 exact answers, 21 co
 
 The loss is real on both dimensions, but quite different in size. The child lost 129 natural answers vs 30 with THINK supplied. On reworded requests it lost 73 natural answers, 13 forced. The number of two-event problems neither mode could solve grew by 28. One natural/forced consistency mismatch in the child, zero for the parent. Conversely, on 384 **one-event** problems the child got 283 right naturally and one when forced to work. A global increase in planning frequency could easily make the assistant worse. Keep unforced scores as the selection criterion and use the intervention only to diagnose failure.
 
+### 17:05 UTC · Independent confirmation: better reading, not better generic tool use
+
+Candidate frozen in `ce763b0208e6` before opening the panel. Every checkpoint saw the same 864 prompts. A dialogue earns credit only after the model produces the correct action, receives the simulated result and gives the right answer. The clarification branch also requires asking for the omitted field and proposing the right call after the reply. No dispatch or repair.
+
+| Model | Number stories /216 | Text /216 | Services /432 | Total /864 | Direct /72 | After asking /72 | Both /72 | Premature /72 ↓ |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `ledger-subtotal` | 67 | 47 | 188 | 302 | 27 | 0 | 0 | 72 |
+| `owner-full` | 80 | 48 | 166 | 294 | 27 | 0 | 0 | 71 |
+| `route-shuffle` | 80 | 47 | 210 | 337 | 29 | 0 | 0 | 66 |
+| `focus-tool-direct` | 108 | 56 | 166 | 330 | 27 | 2 | 2 | 69 |
+
+Compared with `route-shuffle`, 77 gains, 84 losses. Overall −0.8 percentage points (paired 95% resampling interval −4.1 to +2.4). Questions alone +8.6 (+4.6 to +12.7), services −10.2 (−14.4 to −6.0). Each bootstrap resamples whole six-question groups, not individual rows. These intervals describe this panel at one seed. No model solved all six questions in any of the 144 groups.
+
+- **Numbers:** starting count 27 → 32, intermediate 0 → 9, final 0 → 3 and the other person's count 21 → 25, each out of 36. Five attempts at working. Only one story with all four counts correct.
+- **Reading:** exact word extraction from the reviews 12 → 24/144, or 29 → 33 ignoring case and edge spaces. Both models gave only literal YES/NO on all 108 balanced questions across the two sections. Getting the format right wasn't enough: 62 → 59 correct.
+- **Services:** 41 → 36 exact complete requests, 0 → 2 correct questions, 43 → 13 answers when the fact was supplied, 24 → 30 correct calls despite an irrelevant fact, 52 → 38 unavailable responses, 50 → 47 correct interpretations of a result, all /72. On supplied facts it lost 30, gained zero, and attempted 56 unnecessary lookups. Of 72 underspecified requests, only three responses were questions, two about the correct field. Not a paraphrase grading artifact.
+- **A concrete example:** in `ss-36` the assistant asked which recycling plant, used `R73` with `nim_246` and read `50` from the simulated observation. But add “My copy says sheets per bundle: 50” to the full request and it still proposes a call. See [the offline example](src/waltzer/docs/assistant-experiments.md#compare-the-direct-service-challenger).
+
+### 17:05 UTC · Public dialogue transfer and older regressions
+
+Google Schema-Guided Dialogue: 632 adapted non-transactional test dialogues, one missing required argument. Two paired predictions: the incomplete user request and the **original complete history**, not a simulated conversation conditional on its own first response.
+
+| Checkpoint | Premature ↓ | Right field mentioned | Exact question | Resolved name | Ordered values | Exact proposal | Both strict |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `route-shuffle` | 285 | 98 | 75 | 446 | 338 | 276 | 50 |
+| `focus-tool-direct` | 280 | 115 | 103 | 445 | 318 | 255 | 51 |
+
+Both steps: 30 gains and 29 losses (+0.2 points, paired interval −2.2 to +2.5). Better exact questions (+4.4 points) came with fewer exact resolved proposals (−3.3). Excluding `sgd-17_00123` and `sgd-30_00077`, both were correct on **50/630**, or 65 vs 60 if accepting other questions naming only the right field. On the full set of 157 three-value cases both proposed nine exact calls and neither got both steps right.
+
+Other checks, reference → challenger. These are regressions, not a second selection set.
+
+- Public/controlled transfer 467 → 469/928. API calls in both menu orders 57 → 57/96, v3 38 → 37/96. Missing-tool exact 0 → 0/96. SVAMP 23 → 25/96, BoolQ 41 → 41/64 and counterfactual reviews 58 → 58/64.
+- When2Call: 41 eligible triplets. Complete proposal 10 → 9. Missing input caused 30 → 31 wrong calls. Missing tool caused 18 → 19. Zero joint successes for both.
+- Previously opened 48-scenario regression: both paths 8 → 16, premature 18 → 7. Receipts improved 252 → 333/384, all variants 44 → 76/96. Some familiar forms improved substantially, but the new domains show why this is not enough to recommend a replacement.
+
+- On the earlier language variation set, 109 → 345/576, driven by two-event counts (74 → 255/384). All six variants correct in just 4/96 groups, up from zero. On the extended service/semantics set 735 → 714/1,152, fully correct groups 134 → 125/384.
+
+### 17:08 UTC · What to keep for the next base
+
+**Do not replace `route-shuffle` on these results.** Keep it as a reference, not a deployable tool agent. Preserve the `focus-tool-direct` challenger for studying the tradeoff, `focus-format` for arithmetic and `focus-role-sparse` for the decision to begin working. These are separate checkpoints. No combined checkpoint was trained, no automated actions were enabled and no base release was changed.
+
+Two diagnostics explain what to investigate:
+
+1. **Was a lookup needed?** On development, requiring all three variants (ordinary request, answer supplied, irrelevant detail supplied) went from 18 to 36/96, but redundant calls doubled from 14 to 28. On the new domains those trios fell from 16 to 7/72. The same decoded proposal appeared before and after the answer was supplied in 9 → 42/72 cases. Report both `evidence_trios` and `redundant` in the replay, not just exact calls.
+2. **Does a copied value belong in this field?** Restrict to premature, decoded calls to the correct function with the correct number of arguments. On independent services the challenger put a phrase from the user's text into the absent position in 40/41 such cases. In 18 it duplicated another proposed argument. For instance, `loom=F56` also became `mill=F56`. Across the 630 filtered public dialogues, the model's guess for the missing field appeared in the user's wording in 166/223 such calls, and in 53 it duplicated another argument (reference: 145/209 and 57). This uses case-insensitive whole-word span matching and doesn't establish which network component produced it.
+
+**Next experiment, not yet run:** keep a common story and menu while varying whether each value is present, belongs to another field, or answers the question outright. Vary wording independently of which action is correct. Include unrelated numbers in both call and no-call examples, withhold whole writing styles and domains, and keep two-event and direct lookup rehearsal in every comparison. Require fewer premature and redundant attempts on new language without losing exact complete requests. For reasoning, compare short supervised mode choices rather than another whole-turn preference run.
+
+[Reusable recipe](src/waltzer/docs/assistant-recipe.md): replay the data-only pack on compatible weights and keep intermediate snapshots. A second full run on different pretrained weights has **not** been measured. The local pack, checkpoints and per-prompt reports are outside Git. Save the pack privately before removing training artifacts.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

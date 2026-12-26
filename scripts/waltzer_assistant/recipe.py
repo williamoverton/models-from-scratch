@@ -231,12 +231,23 @@ def compare(checkpoints):
         dev = reports['focus-dev']
         counts = dev['total']
         order = reports['focus-order']['total']
-        early = sum(r['called'] for r in dev['rows'] if r['task'] == 'ask')
+        # The same request should change action only when the supplied fact answers it.
+        evidence = {key for key, session in dev['sessions'].items() if session['request']}
+        early = redundant = 0
+        for row in dev['rows']:
+            if row['task'] == 'ask':
+                early += row['called']
+            if row['task'] == 'known':
+                redundant += row['called']
+            if row['task'] in ('known', 'detail') and not row['ok']:
+                evidence.discard(row['pair'])
         correct, groups = reports['subtotal']['groups']['all']
         print('COMPARE', path, f"exact={counts['ok']}/{counts['n']}",
               f"invalid={counts['n'] - counts['valid']}/{counts['n']}",
               f"both_paths={counts['both']}/{counts['episodes']}",
               f"premature={early}/{counts['episodes']}",
+              f"redundant={redundant}/{counts['episodes']}",
+              f"evidence_trios={len(evidence)}/{counts['episodes']}",
               f"all_orders={order['complete']}/{order['groups']}",
               f'balance_groups={correct}/{groups}', flush=True)
 
