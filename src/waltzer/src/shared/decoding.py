@@ -135,8 +135,6 @@ class GraphDecode:
             return
         if self.graph is None:
             self.graph = torch.cuda.CUDAGraph()
-            if self.sampling.temperature:
-                self.graph.register_generator_state(self.generator)
             with torch.cuda.graph(self.graph, stream=self.stream):
                 self._step()
         self.graph.replay()
