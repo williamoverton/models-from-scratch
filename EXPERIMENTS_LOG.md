@@ -4047,6 +4047,41 @@ Both mixed runs finished on the 2080 (694 and 698 seconds; 2,992 MiB). Mixing ke
 
 Confirmation roster for `blind` and `when`: original assistant `8a1567948b9d`, broad direct / THINK `89d5086d7151` / `176ad8ee9ba4`, matched supervised / RLOO `73316e2703d6` / `0e4fcdc926b9`, balance direct / subtotal `9f14e577308e` / `d63a58beb0ca`, ledger direct / subtotal `8177e7cc74b6` / `6620a7e51aa2`, mixed direct / subtotal `c1677cc64cf4` / `c8ec311e0a68`. `receipts` uses the original plus the three numeric pairs and balance-equation `f01025ce4905`. Compare whole scenarios, exact actions and unnecessary calls, not just parseable replies. The older interactive panels are regression checks, not new holdouts.
 
+### 00:34 UTC · Independent confirmation, no reselection
+
+Selection fixed in `16a0d271eb43`. All runs below are greedy free generation. These panels are now spent for selection. Keep the same prompts for regressions but build fresh ones for another confirmation.
+
+| Blind assistant (`eb49bc6c4b8a…`) | Exact /240 | Whole groups /84 | Exact calls /120 | Correct text /120 | Unwanted calls /120 ↓ |
+|---|---:|---:|---:|---:|---:|
+| Prior assistant | 135 | 25 | 101 | 34 | 22 |
+| Broad direct | 168 | 38 | 89 | 79 | 2 |
+| Broad THINK | 161 | 41 | 87 | 74 | 3 |
+| Short supervised | 119 | 20 | 50 | 69 | 3 |
+| Short RLOO | 128 | 24 | 57 | 71 | 5 |
+| Balance direct | 174 | 41 | 93 | 81 | 2 |
+| Balance subtotal | 176 | 41 | 91 | 85 | 3 |
+| Ledger direct | 161 | 36 | 83 | 78 | 3 |
+| **Ledger subtotal** | **177** | **42** | **93** | **84** | **3** |
+| Mixed direct | 167 | 38 | 87 | 80 | 2 |
+| Mixed subtotal | 173 | 41 | 89 | 84 | 3 |
+
+Compared with the prior assistant: 61 new successes, 19 new failures, +17.5 percentage points (95% paired interval +10.5 to +24.6, 3,000 resamples of 84 groups). Against the matching direct control +6.7 (+2.1 to +11.3), against broad direct +3.8 (−0.4 to +8.3). No THINK was emitted by ledger-subtotal in this panel; the original and selected models both got all 48 swapped tool descriptions right. Most of the gain was reading returned fields (4→31/48) and handling unavailable tools (0→9/12 complete pairs). On the chosen model, the right name appeared in 110/120 opportunities but exact arguments in only 93. It got both versions of only 2/12 binary decisions right despite formatting 24/24 correctly. It still failed **all 12 pairs** requiring a different decision when a note included a related but wrong field. Short RL improved over its own weak control (+9/240) but was slower and weaker than the broader supervised approach.
+
+| Fresh receipts (`c827ab327a38…`) | User text /192 | All signs /48 | Tool observation /192 | All signs /48 |
+|---|---:|---:|---:|---:|
+| Prior assistant | 14 | 0 | 0 | 0 |
+| Balance direct | 29 | 1 | 2 | 0 |
+| Balance equation | 15 | 0 | 0 | 0 |
+| Balance subtotal | 9 | 0 | 0 | 0 |
+| Ledger direct | 52 | 0 | 56 | 1 |
+| **Ledger subtotal** | **21** | **0** | **106** | **12** |
+| Mixed direct | 58 | 0 | 54 | 1 |
+| Mixed subtotal | 15 | 0 | 39 | 3 |
+
+Same 48 unseen number triples, independent descriptions, each represented with all four signs in both formats. These test an already returned observation, **not** tool selection. As observations, the staged subtotal arm gained +26.0 points over its control (+14.6 to +37.5); in a user request it lost 16.1 (−22.4 to −9.4). It used THINK on 191/192 observations vs 22/192 plain requests. Even within observations: 30/32 for the outfitter, 27 for the ferry, 24 for the inn, 9 for the playhouse, 8 each for the depot and bakery. All 384 outputs were numeric. A clean response format is not a reliable indicator of correct computation.
+
+**Public language is still a blocker.** On the [NVIDIA When2Call test set](https://huggingface.co/datasets/nvidia/When2Call) (CC BY 4.0; adapted to Waltzer's positional scalar interface, free replies instead of choosing an option), just 41/1,062 complete triplets were eligible. This is **not** the published benchmark score. Same `c6b20ee19c3b…` panel for every model. Original / ledger direct / ledger subtotal: 10 / 7 / 9 exact calls when sufficient, 38 / 31 / 34 wrong calls on missing arguments, 20 / 19 / 18 wrong calls with the service removed. The selected arm had 19 right names, 10 right argument lists, one field-specific question and 21 explicit declines. No checkpoint passed even one strict three-way case. Only mixed subtotal passed any relaxed triplets (2/41; exact positive and nonempty text for both negatives). **Do not enable automatic execution.**
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
