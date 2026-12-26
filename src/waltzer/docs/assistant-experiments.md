@@ -6,6 +6,23 @@ These are bounded CUDA experiments on separate copies of frozen Waltzer weights.
 
 Starting from new pretrained weights? Use the [assistant recipe](assistant-recipe.md). The comparisons below reproduce individual research branches and can require older datasets or checkpoints not needed for a replay.
 
+## Chat in the terminal
+
+From the workspace root on the training machine, start a text-only conversation with the newest assistant (`focus-tool-direct`):
+
+```sh
+uv run --locked python scripts/waltzer_assistant/chat.py
+```
+
+Type one message per line. The model stays loaded on CUDA and remembers completed turns until you type `/reset` or exit with `/quit`. Nothing is saved to disk. If the context fills up, use `/reset`. To chat with the earlier reference instead, pass its checkpoint:
+
+```sh
+uv run --locked python scripts/waltzer_assistant/chat.py \
+  trained-models/waltzer/assistant-think-20261225/route-shuffle/step-6000.pt
+```
+
+For single questions or simulated tool calls, use `reply.py` below.
+
 ## Try the selected local checkpoint
 
 Use `route-shuffle` as the reference assistant. The later `focus-tool-direct` experiment improved some reading and counting tasks but didn't improve general tool use. Neither is safe for automatic dispatch. Run from the workspace root on the training machine with the local fork and CUDA available:
