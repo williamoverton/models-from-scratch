@@ -4022,6 +4022,31 @@ Before the record lessons, `balance-subtotal` requested 85/96 records correctly 
 
 **Final comparison:** start from the common broad-direct parent and alternate two balance batches with one ledger batch for 9K updates. `cf_subtotal.py --mix` uses exactly the same 9,000 distinct batch hashes in each arm as its staged counterpart, verified as multisets. Same 54,000 presentations and public-answer digest `ec600a198a5e…` in both arms. No new samples or hyperparameter sweep. Prefer a model that retains both forms of calculation, can still choose tools and avoids gratuitous calls. If the tradeoff persists, distinguish the specialist from the assistant rather than claiming a universal winner. Freeze selections before independent confirmation.
 
+### 00:30 UTC · Selection before opening the independent panels
+
+| After 17K updates from the fork | Staged direct | Staged subtotal | Mixed direct | Mixed subtotal |
+|---|---:|---:|---:|---:|
+| Familiar two-change quartets /96 | 34 | 90 | 56 | 91 |
+| New wording quartets /96 | 0 | 2 | 0 | 15 |
+| Two-change apple pairs /48 | 24 | 28 | 21 | 39 |
+| Exact lookups /96 | 91 | 87 | 91 | 87 |
+| Returned totals including failed requests /384 | 178 | 258 | 189 | 262 |
+| Exact lookup and all four totals /96 | 15 | 46 | 14 | 46 |
+| Also answered given data /96 | 13 | 35 | 10 | 26 |
+| Unnecessary calls, record supplied /96 ↓ | 0 | 14 | 0 | 30 |
+| First development set /1,728 | 852 | 900 | 822 | 862 |
+| Broader development set /1,152 | 705 | 726 | 732 | 698 |
+| APIGen both orders /96 | 61 | 57 | 59 | 59 |
+| Wrong calls, removed /96 ↓ | 11 | 9 | 27 | 22 |
+| v3 both orders /96 | 35 | 36 | 35 | 34 |
+| SVAMP /96 | 16 | 21 | 16 | 25 |
+
+Both mixed runs finished on the 2080 (694 and 698 seconds; 2,992 MiB). Mixing kept more of the story skill, but paid for that by making too many calls when the question contained the record. Resampling whole scenarios, mixed vs staged subtotal difference in returned totals +1.0 percentage points (95% interval −3.9 to +6.2), joint success −9.4 (−17.7 to −1.0). For staged subtotal vs staged direct, returned totals +20.8 (13.3 to 28.4), joint +22.9 (13.5 to 32.3). Single training seed; sampling intervals don't measure training variance.
+
+**Freeze `ledger-subtotal/step-3000.pt` (`6620a7e51aa2…`) as the research assistant.** The goal is a reliable lookup, calculation and decision not to call, not maximising the arithmetic score. `ledger-direct` is the matched control; `mixed-subtotal` illustrates the retention tradeoff. No change to the released model. No further selection or fitting from the confirmation results.
+
+Confirmation roster for `blind` and `when`: original assistant `8a1567948b9d`, broad direct / THINK `89d5086d7151` / `176ad8ee9ba4`, matched supervised / RLOO `73316e2703d6` / `0e4fcdc926b9`, balance direct / subtotal `9f14e577308e` / `d63a58beb0ca`, ledger direct / subtotal `8177e7cc74b6` / `6620a7e51aa2`, mixed direct / subtotal `c1677cc64cf4` / `c8ec311e0a68`. `receipts` uses the original plus the three numeric pairs and balance-equation `f01025ce4905`. Compare whole scenarios, exact actions and unnecessary calls, not just parseable replies. The older interactive panels are regression checks, not new holdouts.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
