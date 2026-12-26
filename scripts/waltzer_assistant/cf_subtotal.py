@@ -7,7 +7,7 @@ Train each plan from the same broad-direct/step-8000.pt parent.
 import argparse
 import json
 from contextlib import ExitStack
-from itertools import islice, product
+from itertools import batched, islice, product
 from pathlib import Path
 from random import Random
 
@@ -140,9 +140,35 @@ def prepare(lab, *, ledger):
     print('PAIRED', len(used), 'distinct transaction prompts;', len(held), 'held out;', len(pool), 'training triples')
 
 
+def _interleave(lab):
+    """Keep every batch, moving one ledger update after every two story-stage updates."""
+    tokenizer = _sha256(lab / 'base/tokenizer.json')
+    for arm in ('direct', 'subtotal'):
+        with ExitStack() as stack:
+            streams = []
+            for stage in ('balance', 'ledger'):
+                source = lab / f'{stage}-{arm}.jsonl'
+                info = json.loads(source.with_suffix('.json').read_bytes())
+                if _sha256(source) != info['sha256'] or tokenizer != info['tokenizer']:
+                    raise ValueError(f'Changed curriculum or tokenizer: {source}')
+                streams.append(stack.enter_context(source.open()))
+            balance, ledger = streams
+            plan = Plan(lab, f'mixed-{arm}', stack)
+            for pair, other in zip(batched(balance, 2, strict=True), ledger, strict=True):
+                for line in (*pair, other):
+                    name, rows = json.loads(line)
+                    plan.add(name, rows, shared=name != 'balances')
+            plan.finish()
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('lab', type=Path)
-    parser.add_argument('--ledger', action='store_true', help='Continue with lookup and calculation scenes')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--ledger', action='store_true', help='Continue with lookup and calculation scenes')
+    mode.add_argument('--mix', action='store_true', help='Interleave the existing balance and ledger plans')
     args = parser.parse_args()
-    prepare(args.lab, ledger=args.ledger)
+    if args.mix:
+        _interleave(args.lab)
+    else:
+        prepare(args.lab, ledger=args.ledger)

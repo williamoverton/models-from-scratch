@@ -87,6 +87,19 @@ uv run --locked python "$scripts/cf_ledger.py" "$fork" \
 
 A correct name **and** ordered arguments unlock four possible offline records. An incorrect proposal fails all four without providing any response. `correct` is out of 384, not just the number unlocked. `joint` requires all four outcomes plus the answer without a call when the record is in the question. This development panel uses held-out domains and wording but the same task structure as training.
 
+### Compare a staged run with interleaving
+
+The last stage can displace the earlier skill. After preparing both plans above, `--mix` keeps every batch but moves one ledger update after each pair of balance updates. Start again from the common **8,000-update** parent, not either later checkpoint. Both schedules expose the same training material for 9,000 additional updates.
+
+```sh
+uv run --locked python "$scripts/cf_subtotal.py" "$fork" --mix
+for arm in mixed-direct mixed-subtotal; do
+    uv run --locked python "$scripts/posttrain.py" "$fork" "$arm" \
+        --parent "$fork/broad-direct/step-8000.pt" --steps 9000 --rate 2e-5 --save-every 3000
+done
+uv run --locked python "$scripts/cf_ledger.py" "$fork" "$fork"/mixed-{direct,subtotal}/step-9000.pt
+```
+
 ## Measure the reward signal
 
 ```sh

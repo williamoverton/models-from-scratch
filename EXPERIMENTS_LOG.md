@@ -4003,6 +4003,25 @@ These are held-out **number combinations**, not fresh templates in the familiar 
 
 **Next:** is the skill callable after a service lookup? `cf_subtotal.py --ledger` continues the matching direct and subtotal branches, 3K updates, 60% unused broader batches and 40% grouped records. Each group contains an exact request, four returns with both changes varied independently, and the data already in the question. Preserve menus with distractors, use randomized handles, and hold out domains, phrasing and number triples. 7,200 unique new prompts, 576 development cases, no collisions. Both plans share public digest `f0bf1768931d…`; subtotal uses 6,000 operations. `cf_ledger.py` first asks the model for its own proposal, gives the four outcomes only for an exact call and **counts every wrong call as four failures**. The self-contained variant must return the answer without calling. These are still developer-defined tasks, not an independent product benchmark.
 
+### 26 December 00:03 UTC · Learning the handoff, then testing retention
+
+Before the record lessons, `balance-subtotal` requested 85/96 records correctly but got **0/340** returned calculations right. It gave the opening count 337 times and one of the two movements three times, always in the requested numeric format. It never generated a calculation. The ability to copy a value had become a bad shortcut. Train with observations that **cannot** be solved by returning the opening count (unequal movements).
+
+| Offline service development | Original assistant | Balance direct | Balance subtotal | Ledger direct | Ledger subtotal |
+|---|---:|---:|---:|---:|---:|
+| Exact initial call /96 | 72 | 82 | 85 | 91 | 87 |
+| Correct including failures to call /384 | 0 | 1 | 0 | 178 | 258 |
+| Correct on all four outcomes /96 | 0 | 0 | 0 | 15 | 46 |
+| Record supplied: correct /96 | 0 | 0 | 0 | 46 | 63 |
+| Record supplied: unnecessary calls /96 ↓ | 96 | 64 | 20 | 0 | 14 |
+| All four plus correct without calling /96 | 0 | 0 | 0 | 13 | 35 |
+
+`ledger-direct` and `ledger-subtotal`, 3K more steps each, ~234 seconds each, 2,992 MiB, hashes `8177e7cc74b6…` and `6620a7e51aa2…`. The planner used its operation for 348/348 returned records. Compared with direct, it gained 33 complete quartets while losing two, but lost four initial calls. Big variation: the subtotal model solved every variant of 17 class, 17 garden and 12 museum groups but **no account group**. Other development: direct / subtotal 852 / 900 on the first suite, 705 / 726 broader, 61 / 57 APIGen both orders, 11 / 9 false calls on removal, 35 / 36 v3 both orders.
+
+**The cost of training in stages:** the subtotal model kept familiar two-change quartets (92→90) but novel wording fell 21→2, and two-step apple pairs fell 45→28. The model opened THINK just 70/384 times on the differently phrased two-change requests, down from 281. This calls for a scheduling comparison, not another capability.
+
+**Final comparison:** start from the common broad-direct parent and alternate two balance batches with one ledger batch for 9K updates. `cf_subtotal.py --mix` uses exactly the same 9,000 distinct batch hashes in each arm as its staged counterpart, verified as multisets. Same 54,000 presentations and public-answer digest `ec600a198a5e…` in both arms. No new samples or hyperparameter sweep. Prefer a model that retains both forms of calculation, can still choose tools and avoids gratuitous calls. If the tradeoff persists, distinguish the specialist from the assistant rather than claiming a universal winner. Freeze selections before independent confirmation.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
