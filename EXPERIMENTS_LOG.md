@@ -4130,6 +4130,19 @@ On the new development panel, the frozen assistant got 664/1,536 turns and **0/2
 
 Added an independent natural-language check before any candidate scores. [Google Schema-Guided Dialogue](https://github.com/google-research-datasets/dstc8-schema-guided-dialogue/tree/e852981ae34990f4358979625854259302feaa78) (Rastogi et al., AAAI 2020, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), still **evaluation only**. Use `test/`, not the earlier `dev/` panel. Adapt read-only, single-missing-field dialogues to three unrelated menu choices with equal argument counts, literal span values and shuffled argument order. Compare the incomplete context with the original full history. Count premature calls, questions and exact calls separately. The two histories do not measure self-generated dialogue success. Filter SHA-256 `1d055b566df27511c0ff85322ff34638a53f3eb669dd07337b0b85017986a1a5`.
 
+### 10:10 UTC · The first fork is learning, but not all signatures
+
+`route-think` 6K (`820bd5e79ee2…`): 464.8 s, one retried update, 2,959 MiB peak. At 3K → 6K, two-change totals climbed 401 → 467/576, but questions fell 80 → 71/128 and complete paired dialogues fell 48 → 42/128. Previously, 148/192 single changes triggered an operation and only seven answers were right. Now none trigger it and 145 answers are right. So far this does not isolate a benefit from the intermediate label.
+
+On the single-field desks it asked correctly 62/64 times. When one of **two** arguments was absent it asked correctly just 9/64 times. In 53 of those 64 it made a valid but unjustified call, sometimes duplicating the one value it had. The question begins with a space before the parameter, but the declaration begins immediately after a control. `carrier` in the signature uses two IDs, neither of which is the single ID for ` carrier`. The full word sequence with leading space was present in the input in only 9/64 of these harder cases. That does **not** by itself explain why a model starts a call.
+
+New controlled follow-up from exactly this 6K fork:
+
+- For each of 800 lookup situations in 16 training domains, hold the actual sentence constant. When the relevant operation needs only the provided key, call it. When it also needs another, ask for the missing one. Do this for both keys. Include a fully specified call and a call after the missing detail is supplied. Sometimes only a distractor has a usable signature. Avoid all of the current development panel's withheld field names in these new domains.
+- Both arms see the identical 4,000-update schedule at 2e-5. 1,600 unused broad batches (offsets 15,800–17,399), 1,600 fresh strategy batches, 800 signature batches. 14,400 fresh serialized prompts, all distinct and disjoint from the first continuation. Verified all 24,000 inputs and decoded targets agree; replay is byte-identical.
+- `keys-normal` (`b45905b6fe22…` plan) uses standard text tokens. `keys-copy` (`a24e6e6a7ea1…` plan) places the space in its own token in **2,400** new question targets, then uses the exact parameter IDs from the menu. Same visible text, 3,268 additional supervised tokens. No tokenizer, model, prompt or runtime changes.
+- Compare 4K endpoints; keep 2K for learning curves. Reuse the 64 two-key development prompts for two diagnostic pairs each. In uniform menus every operation narrows; in mixed menus switch **which** operation is usable while keeping the number of usable choices constant. Require both a correct question and the exact call. These are not independent test cases.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

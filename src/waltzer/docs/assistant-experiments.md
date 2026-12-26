@@ -144,6 +144,25 @@ After selecting the candidate, use `sealed` and `language` in place of `routing`
 
 For an independent public check, `uv run --locked python "$scripts/cf_route_sgd.py" "$fork" "$parent" "$candidate"` uses the local [Google Schema-Guided Dialogue](https://github.com/google-research-datasets/dstc8-schema-guided-dialogue/tree/e852981ae34990f4358979625854259302feaa78) archive in the original assistant lab's `external/sgd-e852981ae349.zip` ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). It adapts read-only test dialogues to three-option menus, comparing the prefix missing a required field with the original completed exchange. A question mark alone doesn't identify the right field. Exact `Which <field>?` is conservative and misses paraphrases. This is not a benchmark leaderboard score.
 
+### Test which field is missing
+
+These two continuations require the `route-think` endpoint. They change how the **same text** is tokenized in the clarification targets, not how the caller submits tools. Half the new signature exercises switch the usable signature from the intended tool to a distractor. A request's length cannot tell the model whether to call.
+
+```sh
+parent="$fork/route-think/step-6000.pt"
+uv run --locked python "$scripts/cf_route_keys.py" "$fork" prepare
+for arm in keys-normal keys-copy; do
+    uv run --locked python "$scripts/posttrain.py" "$fork" "$arm" \
+        --parent "$parent" --steps 4000 --rate 2e-5 --save-every 2000
+    uv run --locked python "$scripts/cf_route_score.py" "$fork" routing \
+        "$fork/$arm/step-2000.pt" "$fork/$arm/step-4000.pt"
+done
+uv run --locked python "$scripts/cf_route_keys.py" "$fork" score \
+    "$parent" "$fork/keys-normal/step-4000.pt" "$fork/keys-copy/step-4000.pt"
+```
+
+In the `signatures` reports, `complete` counts requests for which **both** the clarification and the narrowed call were exact. Split by `uniform` and `mixed` before interpreting the count. Both reuse development questions.
+
 ## Measure the reward signal
 
 ```sh
