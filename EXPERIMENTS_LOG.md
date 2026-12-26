@@ -4211,6 +4211,49 @@ Two 3K runs, 228.8 and 229.7 s, both with two retries, peak 2,975 MiB. The owner
 
 Keep `owner-full/step-3000.pt` (`7f9f4085a2f0456e631360ee7ad34c7f1bb21a88a4c4980a1423bf02abc43ab9`) as the reasoning specialist, not a second attempt at winning the held-out comparison. Frozen confirmation roster: previous, selective, direct, shuffle, owner-short (`d9f4cfab0637…`), owner-full. Run the two unseen panels and natural SGD, then earlier spent panels as regressions. On the candidate and specialist, change only the permission to start THINK on fresh numeric prompts, never the subsequent decoder. This diagnostic uses no training. No further selection, model fitting or release changes.
 
+### 11:04 UTC · Independent confirmation, no reselection
+
+Selection committed in `50f6109be0a7`. The three evaluation sources still matched their preregistered hashes. Checked assistant turns over **1,182,000** consumed training rows (197K batches: prior recorded lineage, vocabulary fork ancestors, one representative plan for identical-input arms, and both ownership plans). No full serialized confirmation prompt matched a supervised prefix. The scan covers assistant training, not the text of pretraining. It does not rule out learning a template or having seen a word.
+
+**New action panel** `c1c7cd3fdb51…`. 48 scenarios, each held constant across a supplied fact, one change, two changes, missing record, missing input and irrelevant nearby fact. Two possible lookup tools per menu. `Both paths` requires the exact call and final answer both directly and after the model's own clarification question. The nearby-fact column needs an exact call despite a tempting but unrelated count. All six independent rows must be right for a full group.
+
+| Model | Supplied | One | Two | Call | Ask | Nearby | Exact /288 | Both paths /48 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Previous | 10 | 0 | 38 | 31 | 0 | 12 | 91 | 0 |
+| Selective | 30 | 6 | 25 | 34 | 14 | 18 | 127 | 9 |
+| Direct | 25 | 19 | 6 | 33 | 9 | 13 | 105 | 3 |
+| **Shuffle** | 30 | 4 | 29 | 34 | 13 | 16 | 126 | 8 |
+| Short | 28 | 5 | 20 | 34 | 17 | 18 | 122 | 7 |
+| Full | 28 | 4 | 21 | 37 | 17 | 20 | 127 | 5 |
+
+Shuffle gained 53 turns and lost 18, **+12.2 points** (95% paired interval +6.6 to +17.7, 3,000 resamples of 48 groups). Four-way exact rose 33.6%→43.8%, strategy selection 46.4%→64.6%. Just **one** full six-way group vs none before. On incomplete requests, 47→18 premature attempts including malformed calls. It asked 30 questions, named the right field in 13, then made 12 correct calls, then returned nine correct answers. Straight through: 13→19. The unseen service scenarios do reuse three short identifiers from training. On the 28 whose correct aliases (`alder`, `echo`, `flint`) were never offered during the scanned training, plain exact calls went 19→22 and both paths 0→8. That's three new names, not 28 independent APIs.
+
+**New everyday stories** `1c64861a5aa4…`. 48 scenarios × four movement signs, a single movement and an initial-value question. Each appears once in the user's message and once as the observation after a supplied call. There is no explicit digits-only instruction. This table requires the exact bare number; format sensitivity follows below.
+
+| Model | Two, user /192 | Two, observation /192 | One /96 | Initial /96 | All /576 |
+|---|---:|---:|---:|---:|---:|
+| Previous | 4 | 88 | 2 | 0 | 94 |
+| Selective | 6 | 80 | 6 | 19 | 111 |
+| Direct | 4 | 10 | 36 | 27 | 77 |
+| **Shuffle** | 2 | 72 | 12 | 23 | 109 |
+| Short | 5 | 76 | 6 | 22 | 109 |
+| Full | 2 | 70 | 8 | 30 | 110 |
+
+Shuffle vs previous, resampling the 48 underlying stories across both formats: +2.6 points overall (+0.2 to +5.0), **−4.7** on two changes (−7.6 to −1.8). The big ownership advantage did not carry over: full vs short +0.2 overall (−1.6 to +2.1). No model solved all four signs on even one ordinary user story. Shuffle did so on two observations. When accepting a single arithmetically valid `a ± b = c` ending with the right answer, shuffle's single-step user count rose from 0 to 24/48. But two-step user answers rose only from 2 to 3/192. It wrote 169 arithmetically valid equations for those 192 prompts; most solved the wrong problem.
+
+**External clarification** `602c53869ad7…`. 632 Google SGD test dialogues, 10 target method names, none offered in the scanned supervised training. 348 one-, 127 two- and 157 three-argument calls. Public samples have natural wording, but the adapted three-option menus and canonical `Which <field>?` targets are ours. The full history uses the dataset's clarification turn, not the model's question. The two prefixes test distinct decisions, **not** autonomous dialogue success.
+
+| Model | Premature attempts ↓ | Asked a question | Named field | Exact question | Exact supplied call | Both exact |
+|---|---:|---:|---:|---:|---:|---:|
+| Previous | 346 | 221 | 94 | 94 | 274 | 67 |
+| Selective | 319 | 254 | 91 | 71 | 300 | 49 |
+| Direct | 267 | 297 | 106 | 95 | 293 | 67 |
+| **Shuffle** | 285 | 265 | 98 | 75 | 276 | 50 |
+| Short | 409 | 179 | 83 | 81 | 310 | 48 |
+| Full | 408 | 182 | 88 | 87 | 316 | 54 |
+
+Shuffle reduced premature attempts 9.7 points (paired 95% interval −12.5 to −7.0), including a drop in well-formed premature calls from 274 to 246. Exact resolved calls barely moved (+0.3, −2.2 to +3.0); three-argument calls fell 15→9/157. Both exact answers fell 67→50. Requiring just the requested field and no other declared field in a question, followed by the right call, gives 67→66. A post-hoc lenient check also accepting “Which city?” for location or vice versa only when the alternative was not in the menu gives 86→92. This isn't automatic semantic equivalence. 395/632 missing fields are `city` or `location`. No evidence of a broad gain. Removing two duplicate prefixes with identical targets and two potential normalized, number-masked user-history matches leaves 628 pairs, 66→49 both exact, 270→272 exact resolved calls. Don't equate fewer calls with knowing what to ask.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
