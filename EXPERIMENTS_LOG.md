@@ -4674,6 +4674,39 @@ Four development pairs per family, 64 generated tokens per turn. Both children l
 
 Small retention slices, not the complete recipe comparison: first 96 focus development cases 58 → 59 / 59 exact, first 48 subtotal cases 24 for all, first 32 order cases 23 for all. Across those 176 prompts, all three got 34/43 complete requested tool calls. No real services were contacted. The next comparison should use more matched updates and the complete development panels, not judge the teacher by a training-loss decrease or a single chat.
 
+### 26 December · Does LFM3 help beyond the same 1,200 reference answers?
+
+**Keep the parent.** Both continuations improved two-step arithmetic and made fewer calls with missing arguments. Both got worse at following a change of topic and at calling a tool when they actually had enough information. The teacher distributions showed no clear advantage over the same examples with ordinary cross-entropy.
+
+This was **offline, reference-based distillation**. LFM3 saw the supplied histories and final answers, not Waltzer's own rollouts. Scoring the same token paths concurrently with student training would not change the supervision. Only the free-running development comparison fed back Waltzer's own public replies.
+
+- RTX 2080, 21:06–21:11 UTC. `trained-models/waltzer/lfm3-1200-20261226/lessons.jsonl` is the unchanged first 1,200 rows of the 12,000-row file (SHA-256 `edb80ed36122cab189430e27a7ba6a2f0cc8447e7d9565105e1d14d59b5b762a`). 702 had earlier turns, 740 had checked answers and 100 had subtotals. The five 240-row shards covered 92.55% mean explicit teacher mass across 28,875 spans, but only 78.8% on arithmetic. The scorer processed 116,627 input tokens in 23.73 s of shard time, excluding startup. Cache manifest `d256d7d218a9432e9befa50c3c8f3fc7c968f6c7e617d6482f43e582bf17bab3`.
+- Two separate children of `focus-tool-direct/step-6000.pt` at 44,600 cumulative updates, not continuations of the 15-step pilot. Each ran 300 updates at 5e-6: 200 batches of six new examples, 50 batches per rehearsal plan. Same order and initial optimizer; teacher weight 2 versus 0. Saved all 12 scheduled snapshots per child, 25 updates apart. The local `resume.sh` ran all stages in the same stoppable user scope. The job exited successfully without needing to resume.
+- Under `assistant-think-20261225/`: `distill-1200-20261226-kd/step-300.pt` (`95fa4477e0930a23af220c6db93d840671405d12d840b932a6e517a0d84282a2`) and `distill-1200-20261226-ce/step-300.pt` (`68578de013cef2d9f353dd776bcc028930bac75a6ca404c6adda5485d7b3a827`). The 34.95 s and 34.23 s training clocks exclude checkpoint and evaluation time. Adding the teacher cost time here; this is not a throughput win.
+
+| Development measure | Parent | With LFM3 | Same labels only |
+| --- | ---: | ---: | ---: |
+| Direct-answer NLL, fixed reference histories | 2.85553 | 2.70192 | 2.69133 |
+| Exact free-running replies /672 | 209 | 205 | 207 |
+| Correct follow-ups /288 | 77 | 70 | 72 |
+| Repeated replies /288 follow-ups | 98 | 126 | 121 |
+| Both conversations all correct /192 pairs | 27 | 28 | 28 |
+| Roll arithmetic /48 | 30 | 40 | 40 |
+| Subtotal panel exact /1,152 | 650 | 689 | 689 |
+| All arithmetic variants /384 | 140 | 141 | 142 |
+| Focus panel exact /2,304 | 1,291 | 1,246 | 1,243 |
+| Complete direct and clarification paths /96 | 33 | 33 | 32 |
+| Premature calls /96 (lower is better) | 29 | 7 | 7 |
+| Redundant calls /96 (lower is better) | 28 | 29 | 31 |
+| All three evidence variants /96 | 36 | 24 | 23 |
+| Exact calls under all four orderings /203 | 101 | 72 | 72 |
+
+**Where it broke.** Ask for two words, ask for a code, then ask for the last word of the first reply. The parent repeated the correctly supplied code instead of going back 15/48 times. Both children did it 35/48 times. Both passed exactly the same 28 pairs, gaining eight and losing seven relative to the parent. Seven of the gains were arithmetic. On the 48 roll questions every answer with a calculation was right and every direct answer was wrong, for all three models. More frequent use of the calculation coincided with the gain.
+
+The order panel always needed a call. The parent proposed one 774/812 times versus 673 and 671. Requests for unnecessary clarification rose from 4 to 68 and 70. This is a change in **whether to call**, not just how to order the arguments. Both children got 468 exact calls versus 557. No live tools ran.
+
+Evidence: `reports/distill-dev-24-c1ec2feeca505505-6a4413d0b071042b.json` and the matching `focus-dev`, `focus-order` and `subtotal` reports. All checkpoint hashes matched. Development only, no blind evaluation. A more informative next comparison would score student-generated histories, particularly the point where a new instruction makes the last reply wrong. That would change what the teacher sees, not just when it runs.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
