@@ -73,6 +73,8 @@ The model learns from the assistant's target tokens. Menu descriptions, user tex
 
 The trainer carries fused AdamW state, loss scaling and CUDA RNG across stages in each phase. It warms up for 200 updates per phase. After `combined-words`, it expands a copy of **this run's** checkpoint with two planning controls and 62 reserved IDs. Original IDs and EOD stay fixed. Only weights cross that boundary. The first planning stage starts fresh optimizer state. [Why the fork is separate](../../../design-log/2026-12-25-waltzer-assistant-thinking.md).
 
+For a separate experiment on top of a saved planning checkpoint, see [Continue an assistant with LFM3 feedback](assistant-distillation.md). This isn't a required recipe stage.
+
 ## Check transfer
 
 Compare checkpoints on the same questions with normal greedy generation, without a supplied operation, forced call, correct first reply or output repair. After the direct branch finishes:

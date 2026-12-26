@@ -4632,6 +4632,48 @@ Two diagnostics explain what to investigate:
 
 [Reusable recipe](src/waltzer/docs/assistant-recipe.md): replay the data-only pack on compatible weights and keep intermediate snapshots. A second full run on different pretrained weights has **not** been measured. The local pack, checkpoints and per-prompt reports are outside Git. Save the pack privately before removing training artifacts.
 
+## 26 December · Can LFM3 teach the existing assistant?
+
+**Decision: keep the current assistant.** This was a small end-to-end check of distribution training, not a long quality run. The two 15-update copies both missed two more exact turns than their parent. Neither improved follow-ups. No weights were promoted. [Commands and loss](src/waltzer/docs/assistant-distillation.md) · [Decision](design-log/2026-12-26-waltzer-assistant-distillation.md).
+
+### Why score reference replies?
+
+[Common-Support Distillation](https://arxiv.org/abs/2610.28895) retains alternatives even when a token in one model corresponds to several in the other. [ALM](https://proceedings.neurips.cc/paper_files/paper/2025/file/720f9f5dc751eb56952ae4fee2398f73-Paper-Conference.pdf) motivates the simpler observed-path comparison. We use that fallback on many-to-many spans. [Byte-prefix marginalization](https://arxiv.org/abs/2607.22334) is an alternative to comparing particular token paths. We preferred exact matching of the paths we actually evaluated, with a residual bucket for everything else. The published results are on different models, not evidence that a 54M student gains here.
+
+With full answers, causal prefill scores every forced prefix at once. We can reuse those distributions for other loss weights. The cost is that LFM3 never sees the student's own mistakes. [Guided-OPD](https://aclanthology.org/2026.emnlp-main.1424/) is relevant if success on correct histories fails to transfer. For now the evaluation feeds back real model replies. [TurnWise](https://arxiv.org/abs/2603.16759) and [dialogue-level selection](https://aclanthology.org/2026.findings-acl.130/) motivated varying what the user carries forward, replaces or deliberately leaves behind. [Small Model Learnability Gap](https://arxiv.org/abs/2502.12143) cautions against copying lengthy reasoning. Use the existing short subtotal format and score the visible result.
+
+### What the first 60 examples changed
+
+The initial 12,000-row proposal had 1,589/4,400 chat and topic-change requests matching a broad persona or role-play filter. It also included 2,172 responses over 400 characters in those two groups. That risks teaching the assistant to adopt the user's identity or produce a speech for a simple question. The first 60 scored rows exposed a different issue: for “What is Maya holding now? Just the noun.” the checked answer was `key`, but the teacher put about 57% on an initial `M` and almost none on `key`. High explicit coverage isn't correctness. A first disposable continuation ran two updates and resumed to four. It wasn't selected or used as a parent.
+
+Revised the mix, filtered persona cues and capped general replies at 96 Waltzer tokens. Added tasks that need a previous suggestion, an unrelated detour, an edit to a draft or two conditions checked together. Kept LFM3 alternatives at full strength on free prose but reduced the soft term on checked spans and stops in proportion to the teacher's agreement. The hard target is unchanged. This is a local safeguard, not a reproduction of [CaRE-KD](https://arxiv.org/abs/2609.36734).
+
+### Frozen data and local scoring
+
+Prepared **12,000** distinct prompts, **6,901** with earlier turns (883 with two prior exchanges). Of these, 7,400 are generated with computed answers, including 1,000 checked operations. The 4,600 sourced rows are 1,386 short Magpie, 1,375 OpenHermes, 839 Everyday Conversations, 834 Smol-Constraints and 166 Tülu. These are training sources, not new independent evidence. The 324,408 public Waltzer answer tokens exclude stops, private calculations, prompts and old rehearsal. Starting quantities 33–89 exclude the old subtotal panel's 5–32 range.
+
+Local study: `trained-models/waltzer/lfm3-pilot-JNf1IVhE/csd-3/`. `12000.jsonl` SHA-256 `e9d53cbfc4c3bebdb6469a5a93ed9fdbb446cff9e16e89e1c9b09beb2cebfcc9`. All 12,000 answers round-tripped to identical bytes in the two templates: 298,391 teacher answer tokens, 1,176,581 teacher input tokens including history. Only the byte-identical **300-row prefix** was scored for the matched pilot. `300.jsonl` SHA-256 `a648cb8700f554e95a54d068f330206f617de1ad2065b096c5bf1346c25ae9e4`, `lfm3-300/manifest.json` SHA-256 `688f4d222dd78e634d5b1ca900c575f98864c79149acf535b8b23a5e081d0b25`.
+
+- RTX 2080, FP16, PyTorch 2.15.0+cu132, Transformers 5.23.0, [LiquidAI/LFM3-1.7B at f72dfe95](https://huggingface.co/LiquidAI/LFM3-1.7B/tree/f72dfe953f534820b0cbbbff63b003fd2d43ced5), teacher batch four, top 128, temperature one. Used the pinned release implementation and checked half the global rotary frequencies were zero.
+- 29,044 teacher input tokens, 7,433 teacher answer tokens, 8,064 Waltzer answer tokens. Of 7,315 answer spans, 6,581 were one-to-one, 39 one-to-many, 619 many-to-one and 76 many-to-many (Waltzer first). Mean explicit mass **92.69%** before the residual, excluding stops. Exchange and arithmetic coverage was only 81.7% and 77.1%.
+- Two score shards, 8,235,114 bytes. Shard clocks totalled 8.75 s, 3,419 MiB peak PyTorch allocation. The second shard alone scored 1,639 Waltzer answer tokens/s. These timings exclude downloading, preflight hashing and process startup. This isn't a speed comparison with ordinary fine-tuning.
+- Compared five template cases including prior turns, a subtotal, leading spaces and multibyte text. Maximum log-probability difference from the native batched LFM3 forward was 0.007813; against prefix-only forwards at the beginning, middle and end it was 0.02043. CUDA common-support loss and gradient differences against independent double-precision enumeration were below 5e-8 and 1.4e-8. Both post-copy CE paths matched independent formulas to within 0.00008 nats at their own precision. The ordinary tiled path and the selected inference path round differently (mean absolute gap 0.000353 nats over 8,714 active targets). Both pilot arms use the same path on scored rows.
+- Review exposed four hazards: a restored seed file could conceal a stale shard, a prepended conversation could conceal a reserved question, an interrupted save could lose a scheduled snapshot and `-41` could be read as `41`. The final run checks the consumed prefix digest, every user-to-assistant subhistory, missed publication and signed answers. Verified all 1,000 scheduled rehearsal batches against the exclusion set, changed-input and corruption rejection, masks, and cursor recovery across both plans and shard boundaries. No new blind evaluation.
+
+### Matched continuations
+
+Started both children from `assistant-think-20261225/focus-tool-direct/step-6000.pt` (`3f7d22de501c…`), 44,600 updates after vocabulary expansion. Continued AdamW and loss scaling at `5e-6` without restarting warmup. Ten length-bucketed seed updates (60 of 300 scored examples) and five alternating rehearsal updates (30 examples). The distilled copy restarted at step 2 and resumed to 15. Both ended at 44,615 total, zero overflow retries. Original SHA-256 unchanged.
+
+| Frozen checkpoint | Direct-answer NLL | Exact replies /112 | Follow-ups /48 | Complete pairs /32 | Repeated replies | Malformed / blocked |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Parent | 2.85553 | 36 | 14 | 4 | 15 | 1 / 1 |
+| `distill-JNf1IVhE-v3-kd/step-15.pt` (CE + 2 × weighted JS) | 2.86678 | 34 | 14 | 4 | 18 | 0 / 0 |
+| `distill-JNf1IVhE-v3-ce/step-15.pt` (CE only) | 2.86777 | 34 | 14 | 4 | 16 | 1 / 1 |
+
+Four development pairs per family, 64 generated tokens per turn. Both children lost one exact turn in the topic-return family and one in the own-reply family. All three answered four of eight arithmetic turns and twelve of sixteen review turns. Case matters: the parent said `Rose` for `rose`, but it also repeated `Rose` instead of switching to `MINT`. Ignoring case alone gives 40, 39 and 39/112, not a reversal. Report `reports/distill-dev-4-bbde620f7a21db5e-d53c73ae67208059.json` in the same assistant lab. Rebuilding the cache and replaying the pilot after the integrity changes reproduced every public result from the first matched check. This isn't a second independent sample.
+
+Small retention slices, not the complete recipe comparison: first 96 focus development cases 58 → 59 / 59 exact, first 48 subtotal cases 24 for all, first 32 order cases 23 for all. Across those 176 prompts, all three got 34/43 complete requested tool calls. No real services were contacted. The next comparison should use more matched updates and the complete development panels, not judge the teacher by a training-loss decrease or a single chat.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

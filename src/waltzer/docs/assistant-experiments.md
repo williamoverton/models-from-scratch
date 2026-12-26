@@ -6,6 +6,8 @@ These are bounded CUDA experiments on separate copies of frozen Waltzer weights.
 
 Starting from new pretrained weights? Use the [assistant recipe](assistant-recipe.md). The comparisons below reproduce individual research branches and can require older datasets or checkpoints not needed for a replay.
 
+Already have a planning assistant? [Compare LFM3 feedback against hard labels](assistant-distillation.md) on matched continuations without replacing the original.
+
 ## Chat in the terminal
 
 From the workspace root on the training machine, start a text-only conversation with the newest assistant (`focus-tool-direct`):
