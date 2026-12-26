@@ -4342,6 +4342,22 @@ The three continuations took 1,130 s combined, 2,933 MiB peak PyTorch allocation
 
 **Next comparison.** Exclude all 3,168 reserved prompts. The 17,280 strategy-training prompts also have zero exact matches in the three new question curricula. Generate twice, changing only the first-token choice. An exact stopped answer in only one mode selects that mode; prefer direct for ties. On two misses use the same gold lesson as the manual arm. Train on a verified expression or a short task label, not arbitrary text from an accidentally right answer. The preference comparison separately uses the actual stopped continuations only when both were valid and exactly one was right. For these new panels ignore the older `routed` counter: it counts any completed operation as the action “think” even if the subsequent call is correct.
 
+### 12:52 UTC · Almost no new routing information on familiar training language
+
+`focus-many` spent 519 s answering 17,280 new **training** requests twice, once with THINK forced and once blocked. Greedy decoding after that position, no external calculator. Only direct worked on 13,412, only THINK on 1,869, both on 73, neither on 1,926. THINK was particularly brittle when forced on other tasks: 5,385 invalid turns vs 147 without it. These are interventions, not error rates in ordinary use.
+
+The empirical rule requests 1,893 plans instead of 1,920. Just **31/17,280 labels differ**: 29 final-count ties switch to direct; two other-person questions switch to planning. The hand-written rule is already almost a description of what this model learned. Training accuracy on new combinations of the same lesson styles flatters it. Continue the matched intervention, but also mine on *unfamiliar* teacher language before teaching those styles (`focus-cold` versus `focus-teacher`).
+
+There are 9,949 unique, valid strict wins (`8036edc6b35b`); 1,723 favour THINK. None matched a reserved prompt. A direct winner averaged 2.95 tokens versus 16.72 for its rejected continuation. THINK winners averaged 16.70 vs 2.98. Preference training could learn a length prior. Compare identical winner training with and without the relative log-probability objective; don't treat a falling preference loss as better reasoning. Pair supervision verifies final answers, **not** that the private calculation was correct.
+
+### Real follow-up control reserved before training
+
+[Stanford Question Answering Dataset 2.0](https://rajpurkar.github.io/SQuAD-explorer/): reserved 100 validation passages (`c499c699f0ac`), excluding upstream training text and every passage from the earlier validation and confirmation pools after case and whitespace normalization. Each has two distinct non-overlapping short answers and an unanswerable question. Ask all three independently; also ask the latter two as separate follow-ups after the first generated answer. Accept any literal annotated span or `UNKNOWN` as appropriate. Keep incorrect first answers in history; a broken opening cannot pass the dialogue. This is a filtered development measure, not an official SQuAD score or an unseen pretraining guarantee.
+
+The matched interventions draw 3,000 upstream **train** passages (older training text may recur), three targets each and 50% common review. One teaches independent questions and the other teaches two follow-ups after the first gold exchange. Both have 112,555 supervised tokens in the same order (`8ef4204d4e98`), but the follow-up arm sees 10% more input tokens. The two strategy and two passage plans together passed a 93,600-row scan against development, confirmation, the new passages and Schema-Guided Dialogue: no exact prefix, digit-masked user-history or target tool-name match.
+
+Considered adding real SGD training turns. After excluding test services and callable names only one of the eligible training methods remained (284 `GetEventDates` examples). Don't teach that one shortcut. Keep SGD evaluation-only.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
