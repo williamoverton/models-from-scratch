@@ -167,6 +167,18 @@ In the `signatures` reports, `complete` counts requests for which **both** the c
 
 `cf_route_owner.py` compares two short review runs from one signature checkpoint. With three numbers in a story, changing who received an item can remove an operation without removing any numbers. The `short` control drops the unrelated statement; the `full` arm retains it. The operation and output tokens are identical between plans. Use `ownership` reports to compare the three one-change controls, both directions of two changes and the initial value. Keep all six in the same group.
 
+```sh
+parent="$fork/keys-normal/step-4000.pt"
+uv run --locked python "$scripts/cf_route_owner.py" "$fork" prepare keys-normal
+for arm in owner-short owner-full; do
+    uv run --locked python "$scripts/posttrain.py" "$fork" "$arm" \
+        --parent "$parent" --steps 3000 --rate 1e-5 --save-every 3000
+    uv run --locked python "$scripts/cf_route_score.py" "$fork" routing "$fork/$arm/step-3000.pt"
+done
+uv run --locked python "$scripts/cf_route_owner.py" "$fork" score \
+    "$parent" "$fork/owner-short/step-3000.pt" "$fork/owner-full/step-3000.pt"
+```
+
 ## Measure the reward signal
 
 ```sh

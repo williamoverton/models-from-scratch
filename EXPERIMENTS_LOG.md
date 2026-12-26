@@ -4170,6 +4170,23 @@ All three 6K arms finished on the same 2080. Direct `0900ec340031…` took 467.5
 
 Last targeted comparison before independent confirmation: use the better 4K signature model on mixed signature pairs, breaking ties by paired dialogue completion then four-way mean. From that same optimizer take two 3K continuations at 1e-5. Both use 1,500 unused broad batches (offsets 17,400–18,899), 600 sampled signature-stage review batches and 900 new story batches. The **only** change in `owner-full` versus `owner-short` is keeping the irrelevant sentence on single-change items. Most short training stories have the same syntactic form as the old ones. Both versions teach the same two-change operations and final answers. Compare on owner swaps, the old single-change stories, routing and complete episodes. A specialist that loses general assistant or paired dialogue performance need not replace its parent. No more fitting after this comparison.
 
+### 10:44 UTC · Matching the field's tokens did not fix the decision
+
+| Model | Uniform pairs /64 | Mixed pairs /64 | Premature calls, mixed /64 ↓ | Exact narrow call, mixed /64 | Both dialogues /128 | Old two-change apples /96 |
+|---|---:|---:|---:|---:|---:|---:|
+| Previous | 0 | 0 | 56 | 46 | 0 | 75 |
+| Selective 6K | 8 | 3 | 54 | 50 | 42 | 52 |
+| Direct 6K | 9 | 0 | 56 | 52 | 36 | 37 |
+| Shuffle 6K | 11 | 1 | 49 | 49 | 47 | 39 |
+| Normal 4K | 4 | 3 | 56 | 51 | 39 | 35 |
+| Copyable 4K | 6 | 2 | 58 | 52 | 33 | 27 |
+
+Both had just **five** question-shaped replies on the mixed missing-input side. The model often commits to a call before it needs to generate any parameter name. Neither variant solved that. On the ordinary two-field development questions, copyable got three more exact questions, but across the entire panel 67→65/128, paired dialogues 39→33. Earlier 2K snapshots did better (79 and 78 questions, 45 and 49 dialogues). Don't interpret a one-pair advantage as evidence for a superior spelling. Keep the conventional target for review by the declared rule. Neither spelling changes the protocol.
+
+- `keys-normal` (`c79a8484119d…`, 312.9 s): 69.7% four-way mean, 840/1,728 development, 734/1,152 extended, 641/1,152 stories, 246/384 ledger answers, 38/96 joint. On the 192 stories with a second owner: 37 correct, used THINK 134 times, just one of those right.
+- `keys-copy` (`cc7c6df0dae7…`, 307.7 s): 70.4%, 874, 719, 606, 246, 39 on the same metrics. Second owner: 60 correct, used THINK 104 times, one of those right. Both runs needed no retries and peaked at 2,904 MiB.
+- `owner-short` and `owner-full` start at `keys-normal/step-4000.pt`. Prepared `621718c20dad…` and `2aa756bed91b…` respectively. 2,100 unchanged batches, 5,400 distinct new story prompts each. Exactly 2,700 rows differ, by 17,675 input tokens overall. All 147,653 supervised IDs are identical in order, digest `1b32717ff190…`.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
