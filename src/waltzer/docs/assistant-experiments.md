@@ -9,7 +9,8 @@ These are bounded CUDA experiments on separate copies of frozen Waltzer weights.
 From the workspace root on the training machine, with the local fork and CUDA available:
 
 ```sh
-checkpoint=trained-models/waltzer/assistant-think-20261225/ledger-subtotal/step-3000.pt
+fork=trained-models/waltzer/assistant-think-20261225
+checkpoint="$fork/route-shuffle/step-6000.pt"
 uv run --locked python scripts/waltzer_assistant/reply.py "$checkpoint" \
     --ask "Sally has 7 apples. Sally gives away 2 apples. Then Sally gets 3 apples. How many apples does Sally have now? Just the number."
 ```
@@ -18,7 +19,17 @@ This returned `{"role": "assistant", "content": "8"}` on the RTX 2080. The runne
 
 For tools, omit `--ask` and pass one JSON object per line on standard input. Each line is a **complete** conversation. The model proposes calls; it never executes them. To supply a result, append the proposed assistant turn and a `tool` message to the history in the next request.
 
-The model learned to use a subtotal for some two-step questions, especially in tool results. It can also skip the calculation or call without enough information. Do not connect proposals directly to a dispatcher. See the [held-out results and limitations](../../../EXPERIMENTS_LOG.md#0034-utc--independent-confirmation-no-reselection).
+Here is one successful example from the independent check. Run it with the same `checkpoint` variable:
+
+```sh
+uv run --locked python scripts/waltzer_assistant/reply.py "$checkpoint" <<'JSON'
+{"tools":[{"name":"echo","description":"Get the latest count record for hinges.","parameters":["drawer"]},{"name":"alder","description":"Get the latest count record for loose coat hooks.","parameters":["drawer"]}],"messages":[{"role":"user","content":"How many loose coat hooks are there now? Just the number."}]}
+JSON
+```
+
+The candidate asked `Which drawer?`. With `Birch` supplied, it proposed `alder` with that argument. After the stored observation `Current count of loose coat hooks: 14.` it answered `14`. It completed both dialogue paths in only 8 of 48 new scenarios. **Do not dispatch its proposals automatically.**
+
+`route-shuffle` is the latest experiment on choosing whether to answer, calculate, call or ask. Keep `$fork/ledger-subtotal/step-3000.pt` as the earlier comparison. `$fork/owner-full/step-3000.pt` is useful for studying ownership distractions, not a general upgrade. The model still confuses the starting and ending figures and can guess arguments. See the [independent results](../../../EXPERIMENTS_LOG.md#1104-utc--independent-confirmation-no-reselection).
 
 ## Compare direct answers and planning
 
@@ -142,7 +153,7 @@ Use an unused fork with the same ancestors to reproduce this. Plans and reports 
 
 After selecting the candidate, use `sealed` and `language` in place of `routing` on the parent and fixed comparison checkpoints. `sealed` changes the available information or required action. `language` compares the same facts in a user request and a stored observation, with all four sign changes and one-step and reading controls.
 
-For an independent public check, `uv run --locked python "$scripts/cf_route_sgd.py" "$fork" "$parent" "$candidate"` uses the local [Google Schema-Guided Dialogue](https://github.com/google-research-datasets/dstc8-schema-guided-dialogue/tree/e852981ae34990f4358979625854259302feaa78) archive in the original assistant lab's `external/sgd-e852981ae349.zip` ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). It adapts read-only test dialogues to three-option menus, comparing the prefix missing a required field with the original completed exchange. A question mark alone doesn't identify the right field. Exact `Which <field>?` is conservative and misses paraphrases. This is not a benchmark leaderboard score.
+For a public comparison, set `candidate="$fork/route-shuffle/step-6000.pt"` and run `uv run --locked python "$scripts/cf_route_sgd.py" "$fork" "$parent" "$candidate"`. It uses the local [Google Schema-Guided Dialogue](https://github.com/google-research-datasets/dstc8-schema-guided-dialogue/tree/e852981ae34990f4358979625854259302feaa78) archive in the original assistant lab's `external/sgd-e852981ae349.zip` ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). It adapts read-only test dialogues to three-option menus, comparing the prefix missing a required field with the original completed exchange. A question mark alone doesn't identify the right field. Exact `Which <field>?` is conservative and misses paraphrases. This is not a benchmark leaderboard score. All three panels are now regression checks; reserve new examples for any future selection.
 
 ### Test which field is missing
 

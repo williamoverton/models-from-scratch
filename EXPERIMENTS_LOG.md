@@ -4254,6 +4254,38 @@ Shuffle vs previous, resampling the 48 underlying stories across both formats: +
 
 Shuffle reduced premature attempts 9.7 points (paired 95% interval −12.5 to −7.0), including a drop in well-formed premature calls from 274 to 246. Exact resolved calls barely moved (+0.3, −2.2 to +3.0); three-argument calls fell 15→9/157. Both exact answers fell 67→50. Requiring just the requested field and no other declared field in a question, followed by the right call, gives 67→66. A post-hoc lenient check also accepting “Which city?” for location or vice versa only when the alternative was not in the menu gives 86→92. This isn't automatic semantic equivalence. 395/632 missing fields are `city` or `location`. No evidence of a broad gain. Removing two duplicate prefixes with identical targets and two potential normalized, number-masked user-history matches leaves 628 pairs, 66→49 both exact, 270→272 exact resolved calls. Don't equate fewer calls with knowing what to ask.
 
+### 11:12 UTC · What changed in the original failure, and what to keep
+
+**The motivating receipt problem did improve.** On the earlier user-text receipts, shuffle went from 21 to 146/192, 126 gains versus one loss. Paired by 48 receipts: +65.1 points (95% interval +56.8 to +73.4). All four signs correct went 0→24/48. As observations it stayed at 106/192 but complete sign groups improved 12→20/48. These are earlier diagnostics, not a fresh confirmation.
+
+| Frozen model | Receipt in text /192 | As observation /192 | Previous blind /240 | Transfer /928 | APIGen both orders /96 | Wrong if removed /96 ↓ |
+|---|---:|---:|---:|---:|---:|---:|
+| Previous | 21 | 106 | 177 | 464 | 57 | 9 |
+| Selective | 159 | 128 | 189 | 466 | 58 | 11 |
+| Direct | 131 | 124 | 188 | 462 | 61 | 14 |
+| **Shuffle** | 146 | 106 | 183 | 467 | 57 | 7 |
+| Short | 167 | 132 | 186 | 463 | 56 | 26 |
+| Full | 150 | 96 | 186 | 470 | 58 | 26 |
+
+Earlier blind difference vs previous +2.5 points (−2.0 to +7.1). On the previous interactive clarification set, paired successes went 36→41/52, and application answers 11→16/64, but complete application pairs stayed 2/32. On the filtered 41 When2Call triples, exact calls 9→10, premature attempts 34→30, absent-tool attempts unchanged at 18, no fully correct triples for either. Full got 45/52 clarification pairs but only 13/64 application answers, 34 premature When2Call attempts and 25 attempts with the service absent.
+
+**Is it the decision to compute, or the calculation?** Rerun the fresh stories in batches of 32. For one decode prohibit the opening THINK token; for another, force just that first token. Keep all following tokens greedy and compare against the unmodified result. Records in `reports/language-opening-*.json` contain only the public response and outcome. These are diagnostics, not new decoder settings.
+
+| Shuffle, exact bare number | Natural | THINK blocked | THINK forced |
+|---|---:|---:|---:|
+| Two movements in user text /192 | 2 | 0 | 65 |
+| Two movements as a tool result /192 | 72 | 1 | 80 |
+| One movement, both formats /96 | 12 | 18 | 3 |
+| Read the opening figure, both /96 | 23 | 49 | 1 |
+
+Shuffle opened THINK on 5/192 two-change user questions but 172/192 identical stories as observations. Merely choosing the better mode per example would still leave **238/384** two-change prompts wrong under both modes. One single-movement result differed between natural and its matching constrained mode; don't attribute single-case differences to the switch. For full, natural/blocked/forced on two changes were 72/1/138, one change 8/10/3, opening figure 30/47/2.
+
+A separate post-hoc contrast appended only ` Just the number.` to each user turn (`language-digits`). Shuffle returned a number on every user example; two-change correct rose 2→17/192 and THINK starts 5→45. One-change 0→31/48, opening figure unchanged at 2/48. Total across both channels: previous 146, shuffle 149, full 152/576. A formatting hint changes the decision as well as the syntax, and cannot make this a general reasoner.
+
+**Decision:** keep these as local research checkpoints. No release or default decoder change. Use the four-way contrasts and selective subtotals again, but don't force THINK or adopt the new field spelling. Keep the ownership contrast for controlled follow-up, not as a blanket improvement. Next useful comparison: hold the facts fixed and vary the *question* (opening, intermediate, final, different owner) and requested response format independently of the operation. Include naturally worded cases with the same information requirements as the short templates. Measure complete groups, not just correct standalone totals. The two independent panels and public subset are spent for future selection.
+
+Seven training continuations, 32,000 successful updates across branches, 2,479 s reported by the trainers, not counting scoring and preparation. All ran locally on the RTX 2080. Greedy `reply.py` on both frozen examples returned `3` for five apples minus two and `8` for seven minus two plus three. In the first successful sealed dialogue each asked which drawer, proposed `alder` with `Birch` directly and after clarification, and answered `14` from a supplied observation. No real services contacted. [Run the local examples and reproduce the comparisons](src/waltzer/docs/assistant-experiments.md#try-the-selected-local-checkpoint).
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
