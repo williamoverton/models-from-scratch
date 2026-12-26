@@ -116,6 +116,34 @@ done
 uv run --locked python "$scripts/cf_ledger.py" "$fork" "$fork"/mixed-{direct,subtotal}/step-9000.pt
 ```
 
+## Train the decision to answer, compute, call or ask
+
+Start with the completed `ledger-subtotal` run above. The three arms use the same public targets, earlier training batches and optimizer state. They differ only in subtotal supervision and which of the six related requests are seen together. The decoder does **not** force a strategy.
+
+```sh
+scripts=scripts/waltzer_assistant
+fork=trained-models/waltzer/assistant-think-20261225
+parent="$fork/ledger-subtotal/step-3000.pt"
+uv run --locked python "$scripts/cf_route.py" "$fork"
+uv run --locked python "$scripts/cf_route_score.py" "$fork" routing "$parent"
+for arm in route-think route-direct route-shuffle; do
+    uv run --locked python "$scripts/posttrain.py" "$fork" "$arm" \
+        --parent "$parent" --steps 6000 --rate 2e-5 --save-every 3000
+    uv run --locked python "$scripts/cf_route_score.py" "$fork" routing \
+        "$fork/$arm/step-3000.pt" "$fork/$arm/step-6000.pt"
+done
+```
+
+Use an unused fork with the same ancestors to reproduce this. Plans and reports are write-once. The `routing` panel holds out wording, domains and number combinations. In `reports/routing-*.json`:
+
+- `rows` distinguishes `routed` (correct strategy) from `ok` (exact answer or proposal). A correct answer counts even if the model didn't use THINK.
+- `complete` requires all six variants in a group. `sessions` also tests the model's own conversation, not a reference transcript.
+- `straight` requires the exact call and answer. `clarified` additionally requires asking for the missing argument first. The model sees each stored observation only after an exact proposal; nothing is executed. `both` requires both paths for the same request.
+
+After selecting the candidate, use `sealed` and `language` in place of `routing` on the parent and fixed comparison checkpoints. `sealed` changes the available information or required action. `language` compares the same facts in a user request and a stored observation, with all four sign changes and one-step and reading controls.
+
+For an independent public check, `uv run --locked python "$scripts/cf_route_sgd.py" "$fork" "$parent" "$candidate"` uses the local [Google Schema-Guided Dialogue](https://github.com/google-research-datasets/dstc8-schema-guided-dialogue/tree/e852981ae34990f4358979625854259302feaa78) archive in the original assistant lab's `external/sgd-e852981ae349.zip` ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). It adapts read-only test dialogues to three-option menus, comparing the prefix missing a required field with the original completed exchange. A question mark alone doesn't identify the right field. Exact `Which <field>?` is conservative and misses paraphrases. This is not a benchmark leaderboard score.
+
 ## Measure the reward signal
 
 ```sh

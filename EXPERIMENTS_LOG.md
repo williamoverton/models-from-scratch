@@ -4122,6 +4122,14 @@ All three can still decide to use the marker at inference. The direct arm is a c
 
 Independent authors reserved two new panels. Keep their contents and scores closed until selection: `cf_route_sealed.py` SHA-256 `455af2c49b3f6794315abc7e5f05346c0234716928ac3cce0bf286d3f755a1b4`, `cf_route_language.py` `20f2f2ed924f9b722ab84bfaf6d3fdb793bbfcb297e060459371922af63f5bee`. These target new wording and unfamiliar services. Numerical splits hold out whole triples from the new lessons, not individual numbers from pretraining.
 
+### 09:59 UTC · Baseline and natural-language controls
+
+On the new development panel, the frozen assistant got 664/1,536 turns and **0/256 full groups**. 54/448 read or one-change answers, 395/576 two-change totals, 89/192 calls including related-note controls, 0/128 questions. In the missing-key cases it proposed 108 valid calls, attempted 13 more malformed calls, and never asked about the required field. It completed 62/128 straightforward dialogues. This is a development distribution deliberately designed around failures, not an estimate of all user traffic.
+
+[AskToAct](https://arxiv.org/abs/2503.01940) motivates dropping an actual required argument and retaining it for the next turn. [StateAlign](https://arxiv.org/abs/2611.16304) motivates checking paired states rather than rewarding a single plausible action. [CounterRoute](https://arxiv.org/abs/2609.29109) and [AdaptThink](https://arxiv.org/abs/2505.13417) distinguish deciding to think from completing an answer. This study uses verifiable supervised targets rather than copying their RL procedures. Their reported gains on other models do not establish gains at 54M.
+
+Added an independent natural-language check before any candidate scores. [Google Schema-Guided Dialogue](https://github.com/google-research-datasets/dstc8-schema-guided-dialogue/tree/e852981ae34990f4358979625854259302feaa78) (Rastogi et al., AAAI 2020, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), still **evaluation only**. Use `test/`, not the earlier `dev/` panel. Adapt read-only, single-missing-field dialogues to three unrelated menu choices with equal argument counts, literal span values and shuffled argument order. Compare the incomplete context with the original full history. Count premature calls, questions and exact calls separately. The two histories do not measure self-generated dialogue success. Filter SHA-256 `1d055b566df27511c0ff85322ff34638a53f3eb669dd07337b0b85017986a1a5`.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
