@@ -163,6 +163,10 @@ uv run --locked python "$scripts/cf_route_keys.py" "$fork" score \
 
 In the `signatures` reports, `complete` counts requests for which **both** the clarification and the narrowed call were exact. Split by `uniform` and `mixed` before interpreting the count. Both reuse development questions.
 
+### Separate quantities from relevant changes
+
+`cf_route_owner.py` compares two short review runs from one signature checkpoint. With three numbers in a story, changing who received an item can remove an operation without removing any numbers. The `short` control drops the unrelated statement; the `full` arm retains it. The operation and output tokens are identical between plans. Use `ownership` reports to compare the three one-change controls, both directions of two changes and the initial value. Keep all six in the same group.
+
 ## Measure the reward signal
 
 ```sh

@@ -4143,6 +4143,33 @@ New controlled follow-up from exactly this 6K fork:
 - `keys-normal` (`b45905b6fe22…` plan) uses standard text tokens. `keys-copy` (`a24e6e6a7ea1…` plan) places the space in its own token in **2,400** new question targets, then uses the exact parameter IDs from the menu. Same visible text, 3,268 additional supervised tokens. No tokenizer, model, prompt or runtime changes.
 - Compare 4K endpoints; keep 2K for learning curves. Reuse the 64 two-key development prompts for two diagnostic pairs each. In uniform menus every operation narrows; in mixed menus switch **which** operation is usable while keeping the number of usable choices constant. Require both a correct question and the exact call. These are not independent test cases.
 
+### 10:29 UTC · Which part of the training helped?
+
+All three 6K arms finished on the same 2080. Direct `0900ec340031…` took 467.5 s with one retry; shuffle `472ad0a8ecf0…` took 467.7 s without retries. All peaked at 2,959 MiB. The exact columns below score public outputs even if the chosen strategy is unexpected. `Both` requires the proposed call, the answer, and the complete branch starting with a missing argument.
+
+| Routing development | Read or one /448 | Two /576 | Call or detail /192 | Ask /128 | Four-way mean | Both /128 | All six /256 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Previous assistant | 54 | 395 | 89 | 0 | 31.7% | 0 | 0 |
+| Direct, 3K | 322 | 162 | 148 | 80 | 59.9% | 37 | 12 |
+| Direct, 6K | 269 | 268 | 134 | 72 | 58.2% | 36 | 11 |
+| Selective, 3K | 360 | 401 | 141 | 80 | 71.5% | 48 | 88 |
+| Selective, 6K | 345 | 467 | 122 | 71 | 69.3% | 42 | 89 |
+| Shuffle, 3K | 362 | 348 | 139 | 79 | 68.8% | 46 | 73 |
+| Shuffle, 6K | 364 | 430 | 124 | 77 | 70.2% | 47 | 92 |
+
+**Intermediate supervision matters more here than the batch layout.** Selective vs direct gained 34.5 points on two changes (paired 95% interval +28.3 to +40.8), but lost 6.2 points on exact calls (−12.3 to −0.5). One-change answers were essentially tied, 145 vs 146. Direct stopped using THINK entirely. Grouped vs shuffled gained 9.2 points on two changes at 3K, 6.4 at 6K (+1.6 to +11.6), but lost 4.2 points on read/one and finished five paired dialogues behind. Intervals resample whole development scenarios, linking the same numbers across user and tool formats, 3,000 draws, seed 811. They do not include training-seed uncertainty. The selective arm emitted 15,266 tokens vs 7,926 for direct over all independent turns. Equal training updates do not imply equal inference cost.
+
+| Earlier panels | Development /1,728 | Extended /1,152 | Two-change apples /96 | Stories /1,152 | Returned totals /384 | Complete ledgers plus local /96 |
+|---|---:|---:|---:|---:|---:|---:|
+| Previous | 900 | 726 | 75 | 724 | 258 | 35 |
+| Selective | 853 | 733 | 52 | 703 | 248 | 40 |
+| Direct | 845 | 692 | 37 | 494 | 161 | 6 |
+| Shuffle | 881 | 735 | 39 | 708 | 236 | 28 |
+
+**Regression worth isolating:** in earlier one-step stories containing the starting balance of a second person, the selective arm opened an operation 165/192 times. It got **0/165** of those right, 12/192 overall vs 72/192 before this round. The shuffled control got 27/192. A three-number shortcut is plausible. It isn't proof of what a hidden layer represents.
+
+Last targeted comparison before independent confirmation: use the better 4K signature model on mixed signature pairs, breaking ties by paired dialogue completion then four-way mean. From that same optimizer take two 3K continuations at 1e-5. Both use 1,500 unused broad batches (offsets 17,400–18,899), 600 sampled signature-stage review batches and 900 new story batches. The **only** change in `owner-full` versus `owner-short` is keeping the irrelevant sentence on single-change items. Most short training stories have the same syntactic form as the old ones. Both versions teach the same two-change operations and final answers. Compare on owner swaps, the old single-change stories, routing and complete episodes. A specialist that loses general assistant or paired dialogue performance need not replace its parent. No more fitting after this comparison.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
