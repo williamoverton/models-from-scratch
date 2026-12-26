@@ -4099,6 +4099,29 @@ Forcing the marker in plain receipts recovered 95 correct answers and lost three
 
 **Using it.** The [local runner](src/waltzer/docs/assistant-experiments.md#try-the-selected-local-checkpoint) returned `8` on the fresh 7 − 2 + 3 apple question. Replaying a development example in the CLI, it proposed `fn_34("Q7114")` from two garden tools. For 31 starting trees and all four plant/remove combinations of 6 and 5, its visible replies were 42, 32, 30 and 20. Only stored messages were used. The GPU jobs finished; no prior checkpoint was overwritten or published.
 
+## 26 December · When should the assistant start computing?
+
+### 09:55 UTC · Four decisions from one request
+
+Start from yesterday's selected `ledger-subtotal/step-3000.pt` (`6620a7e51aa2…`, 17,000 updates after the vocabulary fork). Forcing the opening marker on a two-change request helped; forcing it on simple questions destroyed performance. Instead, keep the model, loss, runtime and vocabulary fixed. Change **what evidence is available**, not the instruction to think. Training and inference are offline on the RTX 2080. The previous assistant and base remain immutable.
+
+- Present the same story in a user message and as an inert tool result. Change each sign independently; compare with just the first movement and with a question about the initial value despite both movements still being present.
+- With a matched menu available, ask for the same quantity given a final fact, one change, two changes, no record or no lookup key. Teach both the request and the continuation after a clarification or a result.
+- On everyday two-argument services, vary the ordered signature, argument order in prose, missing key, availability, menu order and evidence. A note with the requested field should prevent a call. A note with a related but different field should not.
+- Never score a missing number as a successful guess. A direct call must match the name and ordered arguments before the model sees the result. On the incomplete branch require the exact `Which …?` question, then supply the missing value, then require the exact call. Score both complete conversations with their own generated history; also track questions mentioning the right field separately.
+
+Each arm gets 6,000 AdamW updates at 2e-5, resuming the same optimizer and scaler. 2,400 batches from unused offsets 13,400–15,799 of `broad-direct` (zero-based) and 3,600 groups of six new examples. All **21,600** new prompts distinct, none in the new 1,536-row development panel. Verified identical source schedules, replay hash `5d407c2b3117…`, public prompt/answer multisets, and identical planned-token multisets across the two thinking arms.
+
+| Arm | What changes | Supervised tokens |
+|---|---|---:|
+| `route-direct` | Public reply only | 214,419 |
+| `route-think` | Carry a subtotal on 8,334 two-change answers, otherwise direct | 329,322 |
+| `route-shuffle` | Same planned rows as above, one sibling from each of six scenes in each batch | 329,322 |
+
+All three can still decide to use the marker at inference. The direct arm is a continuation, not an assistant that never learned THINK. Use 3K for learning curves, 6K for the matched comparison. Evaluate the earlier panels as regressions, not new evidence. Prefer a high mean of four equally weighted exact decisions (read/one, two, call/detail, ask), then require that gains survive paired end-to-end dialogues and don't come from sacrificing general assistant ability. Also report full groups, invalid replies and wrong calls. No label or plan enters the inference prompt.
+
+Independent authors reserved two new panels. Keep their contents and scores closed until selection: `cf_route_sealed.py` SHA-256 `455af2c49b3f6794315abc7e5f05346c0234716928ac3cce0bf286d3f755a1b4`, `cf_route_language.py` `20f2f2ed924f9b722ab84bfaf6d3fdb793bbfcb297e060459371922af63f5bee`. These target new wording and unfamiliar services. Numerical splits hold out whole triples from the new lessons, not individual numbers from pretraining.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
