@@ -4315,6 +4315,16 @@ Compared with `route-shuffle`, 665 → 1,127 exact turns out of 2,304 (+20.1 poi
 
 For the service study, froze 1,500 new situations, presented twice with reversed menus and parameter order, including earlier calls in the supplied history. Of the 18,000 new turns, 3,000 each require a call, a clarification, using a supplied fact or ignoring an unrelated one. The remaining turns cover unavailability (1,902), follow-up calls (1,800), returned facts (1,764) and narrower signatures (534). Compare identical prompts and public targets trained directly, preceded by a short action label, or preceded by an ordered key/value map with `?` in place of any missing value. No gold map at inference. A separate development check changes menu and signature order independently for 203 requests with two or three arguments.
 
+### 12:33 UTC · Two controls for the wording problem
+
+The first inventory comparison changes wording on just 20% of updates. Extend this to 60% and make the questions less alike. Three language-model teachers independently wrote original templates for movements in 40 settings, opinions about 64 products and short booking notices for 30 types of event. They didn't see the confirmation data. They wrote the language, **not answers sampled from another model**: the generator picks the quantities, direction, verdict, record and query, then derives the key from that state. This limits label drift, not the risk of simplistic or repetitive English. No external model weights or datasets needed.
+
+`focus-compact` vs `focus-teacher`: identical 223,271 supervised tokens in the same order, 10,800 motion examples, 5,400 each of reviews and bookings, 14,400 old lessons. Reword the context and question together. Motion questions concern the opening, intermediate or final quantity, with the same facts presented first as user text and separately as an offline observation. No distractor quantity on these motion examples. Both arms have the same explicit answer instructions there.
+
+`focus-teacher` vs `focus-format`: keep the richer wording; independently change just the output instruction and public answer on 4,376 motion rows (2,210 `Count: N`, 2,166 compact JSON; the other 6,424 expect digits). Inspired by [multi-format supervision](https://arxiv.org/abs/2606.11643), but testing output contracts, not a reproduction of their QA task. Evaluate the same 576 older user/observation requests with no cue, digits, a short label and JSON. Count exact formatting and right numbers separately. This is a **spent diagnostic**, not the independent test. The 2,304 variants are unique, with no prompt shared with the new locked panels.
+
+Scanned another 144,000 rows across these three plans and the service prompts common to the three tool arms. No exact prefix, digit-masked user-history or correct alias overlap with either new evaluation split.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
