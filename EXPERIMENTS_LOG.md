@@ -4419,6 +4419,23 @@ The issue wasn't just choosing direct replies too often. There were **110 malfor
 
 Keep this specific DPO branch out of further assistant training. These data don't rule out other preference objectives or RL. All four language comparisons start at the manual endpoint, at 1e-5. No DPO optimizer state or outputs cross into those experiments.
 
+### 14:05 UTC · Following a format and calculating its contents are different skills
+
+All three start at `focus-manual`. Compact and varied wording share all supervised tokens (`7370a75f3686`); `focus-format` varies the required surface form of 4,376 requests. Each trained for 6,000 updates in 472–475 s. The cue comparison is a **development diagnostic**: 48 earlier situations × six requests × user or tool evidence × four output contracts. `Right number` allows any of the three well-formed layouts regardless of which was requested; `right shape` ignores numeric correctness.
+
+| Branch | Dev at 3k → 6k /2,304 | Review names /64 | Plain /576 | Digits /576 | Count: N /576 | JSON /576 | Right number /2,304 | Right shape /2,304 | All four exact /576 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Parent | — → 1,171 | 0 | 297 | 308 | 0 | 0 | 1,259 | 1,110 | 0 |
+| `focus-compact` | 1,238 → 1,215 | 0 | 313 | 301 | 0 | 0 | 1,259 | 1,142 | 0 |
+| `focus-teacher` | 1,184 → 1,185 | 7 | 336 | 346 | 0 | 0 | 1,385 | 1,150 | 0 |
+| `focus-format` | 1,170 → 1,202 | 7 | 344 | 354 | 198 | 326 | 1,360 | 2,033 | 162 |
+
+More varied wording was not an across-the-board win. It beat compact phrasing on numeric transfer and picked the right product name more often, but lost 30 ordinary development answers (−1.3 points). A repeated failure was returning a heading or a code instead of a product. The best compact midpoint also lost accuracy with more updates.
+
+Explicit format lessons added 540 exact answers over the varied teacher (+23.4 points, grouped interval +20.4 to +26.4). Bare and digits-only prompts together gained 16, interval −0.9 to +3.7 points. `{"count":N}` was syntactically correct 548/576 times but only 326 contained the right value. The labelled form was particularly sensitive to distance: 227/288 correct layouts with the facts in the request, 108/288 with an intervening simulated tool call and result. One-change stories lost numeric accuracy (156 → 86 of 384), even while two-change answers improved. Use `focus-format` (`b3e882df6b96`) as a common parent for the next core comparisons. Don't attribute these gains to general reasoning.
+
+**Is `count` just memorized?** Locked 1,152 new label requests (`ff14ac99018f`) over the same facts. Substitute six names absent from the format lesson keys, including two made-up words and two compound keys. For the control training plan change only `count`/`Count` to a draw from 16 names on the 4,376 structured requests. Hold 284 at the original name. All 36,000 rows passed the overlap scan. Compare at the same parent, 6,000 updates, learning rate and output protocol.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

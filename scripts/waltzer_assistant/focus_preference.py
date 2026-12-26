@@ -2,6 +2,7 @@
 
 uv run --locked python scripts/waltzer_assistant/focus_preference.py "$parent" focus-wins --epochs 1
 uv run --locked python scripts/waltzer_assistant/focus_preference.py "$parent" focus-dpo --epochs 1 --dpo
+uv run --locked python scripts/waltzer_assistant/focus_preference.py "$parent" focus-opening --epochs 1 --dpo opening
 Each epoch saves a frozen checkpoint. Use a new run name to change the objective.
 """
 
@@ -41,41 +42,50 @@ def _pack(pairs, device, include_losers):
     return inputs, targets
 
 
-def _logp(model, tokenizer, inputs, targets):
-    """Return one sum per sequence under the free policy, including THINK and the stop."""
-    rows, cols = (targets != IGNORE_TARGET).nonzero(as_tuple=True)
+def _scores(model, tokenizer, inputs, targets, batch, objective):
+    """Score every winner token, but restrict the preference to the requested decision."""
+    active = targets != IGNORE_TARGET
+    rows, cols = active.nonzero(as_tuple=True)
+    labels = targets[rows, cols]
     with autocast():
         logits = model.scores(inputs, model.hidden(inputs), (rows, cols))
         mask_runtime_tokens(logits, tokenizer.control_token_ids)
-        losses = F.cross_entropy(logits, targets[rows, cols], reduction='none')
-    return torch.zeros(len(inputs), device=inputs.device).scatter_add_(0, rows, -losses.float())
+        losses = F.cross_entropy(logits, labels, reduction='none')
+    logp = torch.zeros(len(inputs), device=inputs.device).scatter_add_(0, rows, -losses.float())
+    positive = -logp[:len(batch)].sum() / active[:len(batch)].sum()
+    if objective == 'turn':
+        return positive, logp[:len(batch)] - logp[len(batch):]
+    if objective == 'opening':
+        # Prompts match, so the normalizer cancels. No rejected suffix needs a forward pass.
+        lengths = active.sum(1)
+        first = lengths.cumsum(0) - lengths
+        rejected = torch.tensor([pair['rejected'][0] for pair in batch], device=inputs.device)
+        return positive, logits[first, labels[first]].float() - logits[first, rejected].float()
+    return positive, None
 
 
 @torch.no_grad()
-def _reference(model, tokenizer, batches, device):
+def _reference(model, tokenizer, batches, device, objective):
     """Cache frozen log-odds, not another copy of the reference model on the 2080."""
     odds = []
     for batch in batches:
-        chosen, rejected = _logp(model, tokenizer, *_pack(batch, device, True)).chunk(2)
-        odds.append(chosen - rejected)
+        inputs, targets = _pack(batch, device, objective == 'turn')
+        _, margin = _scores(model, tokenizer, inputs, targets, batch, objective)
+        odds.append(margin)
     if not torch.isfinite(torch.cat(odds)).all():
         raise FloatingPointError('Non-finite reference log-odds')
     return odds
 
 
-def _preference_step(model, tokenizer, optimizer, scaler, batch, reference, device):
-    """Anchor both arms on identical winners. Add DPO only to the treatment."""
-    x, y = _pack(batch, device, reference is not None)
-    count = (y[:len(batch)] != IGNORE_TARGET).sum()
+def _preference_step(model, tokenizer, optimizer, scaler, batch, reference, device, objective):
+    """Anchor all arms on identical winners. Add DPO only to the treatments."""
+    x, y = _pack(batch, device, objective == 'turn')
     retries = 0
     while True:
-        logp = _logp(model, tokenizer, x, y)
-        chosen = logp[:len(batch)]
-        positive = -chosen.sum() / count
+        positive, odds = _scores(model, tokenizer, x, y, batch, objective)
         loss = positive
         if reference is not None:
-            margin = chosen - logp[len(batch):] - reference
-            loss = positive - F.logsigmoid(BETA * margin).mean()
+            loss = positive - F.logsigmoid(BETA * (odds - reference)).mean()
         if not torch.isfinite(loss):
             raise FloatingPointError('Non-finite preference objective')
         scale = scaler.get_scale()
@@ -111,7 +121,7 @@ def train(checkpoint, run, epochs, dpo):
     model, tokenizer = load(lab, checkpoint)
     device = next(model.parameters()).device
     started = monotonic()
-    reference = _reference(model, tokenizer, batches, device) if dpo else [None] * len(batches)
+    reference = _reference(model, tokenizer, batches, device, dpo) if dpo else [None] * len(batches)
     setup = monotonic() - started
     # Start both small optimizers afresh, so the only treatment is the relative likelihood term.
     optimizer = torch.optim.AdamW(model.parameters(), lr=RATE, **ADAMW_OPTIONS)
@@ -122,6 +132,8 @@ def train(checkpoint, run, epochs, dpo):
     identity = {'parent': report['parent'], 'pairs': report['sha256'], 'tokenizer': parent['identity']['tokenizer'],
                 'base': parent['identity']['base'], 'review': _sha256(lab / 'route-shuffle.jsonl'),
                 'rate': RATE, 'beta': BETA if dpo else 0., 'batch': 6, 'adamw': ADAMW_OPTIONS}
+    if dpo == 'opening':
+        identity['opening_only'] = True
     del parent
     first, seconds, retries = 0, 0., 0
     if latest.exists():
@@ -145,7 +157,7 @@ def train(checkpoint, run, epochs, dpo):
             policy_loss = anchor_loss = replay_loss = 0.
             for idx in order:
                 positive, preference, skipped = _preference_step(
-                    model, tokenizer, optimizer, scaler, batches[idx], reference[idx], device)
+                    model, tokenizer, optimizer, scaler, batches[idx], reference[idx], device, dpo)
                 retries += skipped
                 anchor_loss += positive
                 policy_loss += preference
@@ -177,7 +189,7 @@ if __name__ == '__main__':
     parser.add_argument('checkpoint', type=Path)
     parser.add_argument('run')
     parser.add_argument('--epochs', type=int, required=True)
-    parser.add_argument('--dpo', action='store_true')
+    parser.add_argument('--dpo', choices=('turn', 'opening'), nargs='?', const='turn')
     args = parser.parse_args()
     directory = args.checkpoint.parents[1] / args.run
     directory.mkdir(exist_ok=True)

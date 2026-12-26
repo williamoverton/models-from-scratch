@@ -213,7 +213,7 @@ done
 
 ### Test when planning helps
 
-Use the same frozen parent for all four branches. Mining asks each **training** question twice, forcing or blocking the opening marker. `--audit` does the same on development after an ordinary `dev` run, without making training data. `possible` is the count where either opening would work with perfect hindsight.
+Use the same frozen parent for every branch. Mining asks each **training** question twice, forcing or blocking the opening marker. `--audit` does the same on development after an ordinary `dev` run, without making training data. `possible` is the count where either opening would work with perfect hindsight.
 
 ```sh
 many="$fork/focus-many/step-4800.pt"
@@ -225,9 +225,10 @@ for arm in focus-manual focus-empirical; do
 done
 uv run --locked python "$scripts/focus_preference.py" "$many" focus-wins --epochs 2
 uv run --locked python "$scripts/focus_preference.py" "$many" focus-dpo --epochs 2 --dpo
+uv run --locked python "$scripts/focus_preference.py" "$many" focus-opening --epochs 2 --dpo opening
 ```
 
-`manual` teaches a subtotal for the two-event ending. `empirical` prefers a correct direct answer, uses a plan for a planning-only success and keeps the manual demonstration when neither works. The last two branches use the model's actual answers where **both** were valid but only one was right. Both learn the winner. `--dpo` also teaches the model to prefer it over the losing answer relative to the parent. Use the step numbers printed after each epoch; they depend on the number of usable pairs.
+`manual` teaches a subtotal for the two-event ending. `empirical` prefers a correct direct answer, uses a plan for a planning-only success and keeps the manual demonstration when neither works. The other branches use the model's actual answers where **both** were valid but only one was right. All learn the full winner. `--dpo` also teaches the model to prefer it over the losing answer relative to the parent. `--dpo opening` applies that preference only to the two different opening tokens. Use the step numbers printed after each epoch; they depend on the number of usable pairs.
 
 ### Test wording, roles, dialogue and tools separately
 
@@ -235,6 +236,7 @@ Prepare only the comparisons you need. `focus_formats.py prepare` is also requir
 
 ```sh
 uv run --locked python "$scripts/focus_formats.py" "$fork" prepare
+uv run --locked python "$scripts/focus_contracts.py" "$fork" prepare
 uv run --locked python "$scripts/focus_cold.py" "$fork/focus-manual/step-4800.pt"
 uv run --locked python "$scripts/focus_roles.py" "$fork" prepare
 uv run --locked python "$scripts/focus_binding.py" "$fork" prepare
@@ -247,6 +249,7 @@ Train each row's arms with `posttrain.py` from one common `--parent` per row. Fo
 | Compare | Plans (all prefixed `focus-`) | Updates | What to look for |
 |---|---|---:|---|
 | Language | `compact`, `teacher`, `format`, `cold` | 6,000 | Correct quantity across plain, digits, label and JSON requests |
+| Field names | `format`, `contracts` | 6,000 | Following an unfamiliar requested key rather than always writing `count` |
 | Transfers | `role-sparse`, `role-trace` | 6,000 | Both answers correct when only the direction of a transfer changes |
 | Services | `tool-direct`, `tool-mode`, `tool-map` | 6,000 | Correct ordered arguments after reversing the menu, fields or both |
 | Passages | `passage-single`, `passage-follow` | 3,000 | Two follow-ups after the model's own first answer, including an unanswerable question |
@@ -256,6 +259,7 @@ With `checkpoint` set to an immutable `step-N.pt`, run `focus_panel.py` on `dev`
 ```sh
 uv run --locked python "$scripts/focus_panel.py" "$fork" dev "$checkpoint"
 uv run --locked python "$scripts/focus_formats.py" "$fork" score "$checkpoint"
+uv run --locked python "$scripts/focus_contracts.py" "$fork" score "$checkpoint"
 uv run --locked python "$scripts/focus_roles.py" "$fork" score "$checkpoint"
 uv run --locked python "$scripts/focus_binding.py" "$fork" order "$checkpoint"
 uv run --locked python "$scripts/focus_passages.py" "$fork" "$old" score "$checkpoint"
