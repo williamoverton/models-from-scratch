@@ -4519,6 +4519,24 @@ The midpoint avoided a lot of premature calls by asking unnecessary questions: d
 
 Teaching the label did not help. It lost 50 dev answers and 10 paired dialogues versus direct. For exact ordered arguments under all four menu/field permutations, it gained 11 groups but lost 25. Direct got 557/812 individual proposals exactly right and picked the right tool name 748 times. On 50 of those named calls it had the correct multiset of arguments in the wrong order. The three-field problem remains: just 1/25 complete two-path episodes for direct, 0/25 for the label.
 
+### 16:48 UTC · Did the ordered argument map fix field swaps? What did tool practice cost?
+
+No. `focus-tool-map` (`84865ef6f36e`, 503 s) used 109,908 inner tokens in the new lessons, versus 30,138 for labels. At 3k it scored 1,247/2,304, 17/96 both paths, 21 premature and only 30/96 exact complete requests. At 6k it scored 1,239, 9 both, 59 premature and 54 exact requests. It made 34 malformed replies overall. Exact order: 406/812 individual proposals, just 51/203 under all four orderings (9 groups gained but 59 lost against direct). Although it scored 381/576 on inventory, it is not the tool choice.
+
+Ran the new `recipe.py compare` on original immutable files. It reused the development reports and produced the missing order and subtotal results on the 2080. `Balance groups` requires all variants correct. The individual two-event columns each cover 384 questions.
+
+| Endpoint | Both paths /96 | All orders /203 | Familiar two-event | Reworded two-event | Subtotals exact /1,152 | Balance groups /384 |
+|---|---:|---:|---:|---:|---:|---:|
+| `route-shuffle` | 8 | 70 | 319 | 111 | 708 | 144 |
+| `focus-format` | 5 | 67 | 301 | 195 | 777 | 166 |
+| `focus-tool-direct` | 33 | 101 | 245 | 122 | 650 | 140 |
+| `focus-tool-mode` | 23 | 87 | 232 | 110 | 623 | 136 |
+| `focus-tool-map` | 9 | 51 | 237 | 107 | 628 | 133 |
+
+Of 768 two-event questions, the fixed-key parent started working on 580 and the direct child on 421. Correct with working: 494/580 and 359/421 respectively. This is a change in **when** it attempts a calculation, not proof it retained the same conditional ability: the subsets differ. One-event accuracy stayed nearly flat. Neither service planning treatment protected arithmetic.
+
+On the exact direct lineage, scanned **208,600 updates / 1,251,600 row presentations**. No exact supervised prompt prefix or matching target service alias from the locked development, confirmation or Schema-Guided Dialogue (SGD) sets. No matching digit-normalized user history for development or confirmation. Two SGD histories match after normalization; exclude their entire pairs in a sensitivity analysis. This is a post-training overlap check, not a pretraining decontamination claim. In the 267,600 post-expansion rows, 37,761 used THINK, 31,374 distinct prompts, 3,772 distinct workings and 444,583 inner tokens. The direct service stage itself contains THINK only in rehearsal.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

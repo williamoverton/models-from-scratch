@@ -199,6 +199,48 @@ def run(data, base, work, through):
             print('READY', parent, flush=True)
 
 
+def compare(checkpoints):
+    """Reuse matching development reports; generate missing predictions without opening confirmation."""
+    import cf_route_score
+    import cf_score
+    import cf_subtotal
+    import focus_binding
+    import focus_panel
+
+    panels = {
+        'focus-dev': list(focus_panel.cases('dev')),
+        'focus-order': list(focus_binding.order_panel()),
+        'subtotal': list(cf_subtotal.cases()),
+    }
+    hashes = {key: focus_panel._digest(rows) for key, rows in panels.items()}
+    for path in checkpoints:
+        lab = path.parents[1]
+        if path.name == 'latest.pt' or focus_panel.locked(lab)['panels']['dev'] != hashes['focus-dev']:
+            raise ValueError(f'Use a frozen planning checkpoint with the same development lock: {path}')
+        digest = _sha256(path)
+        reports = {}
+        for key, rows in panels.items():
+            dest = lab / 'reports' / f'{key}-{path.parent.name}-{path.stem}.json'
+            if not dest.exists():
+                score = cf_score.evaluate if key == 'subtotal' else cf_route_score._score
+                score(lab, path, key, rows)
+            report = _read(dest)
+            if report['sha256'] != digest or report['panel'] != hashes[key]:
+                raise ValueError(f'Checkpoint or questions changed: {dest}')
+            reports[key] = report
+        dev = reports['focus-dev']
+        counts = dev['total']
+        order = reports['focus-order']['total']
+        early = sum(r['called'] for r in dev['rows'] if r['task'] == 'ask')
+        correct, groups = reports['subtotal']['groups']['all']
+        print('COMPARE', path, f"exact={counts['ok']}/{counts['n']}",
+              f"invalid={counts['n'] - counts['valid']}/{counts['n']}",
+              f"both_paths={counts['both']}/{counts['episodes']}",
+              f"premature={early}/{counts['episodes']}",
+              f"all_orders={order['complete']}/{order['groups']}",
+              f'balance_groups={correct}/{groups}', flush=True)
+
+
 def main():
     """Separate offline packing and validation from explicit CUDA training."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -206,6 +248,8 @@ def main():
     collect = commands.add_parser('pack', help='Create a standalone data pack from prepared labs')
     for key in ('plain', 'think', 'destination'):
         collect.add_argument(key, type=Path)
+    measure = commands.add_parser('compare', help='Score development, order and arithmetic retention only')
+    measure.add_argument('checkpoints', type=Path, nargs='+')
     for action in ('verify', 'run'):
         command = commands.add_parser(action)
         command.add_argument('data', type=Path)
@@ -216,6 +260,8 @@ def main():
     args = parser.parse_args()
     if args.command == 'pack':
         pack(args.plain, args.think, args.destination)
+    elif args.command == 'compare':
+        compare(args.checkpoints)
     elif args.command == 'verify':
         _inputs(args.data, args.through)
         for name in _schedule(args.through):
