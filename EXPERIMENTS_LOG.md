@@ -4368,6 +4368,57 @@ Reserved an independently written 768-prompt direction diagnostic (`9426cfcec684
 
 **Expanded audit.** Scanned 1,524,000 rows including 12 ancestors, earlier comparisons and each distinct new prompt plan. No exact serialized or digit-masked user-history matches against either focus split, the 300 fresh passage questions or the 768 direction questions. No matching target tool names in any menu, including those from the public SGD evaluation. Two incomplete SGD requests (`30_00077`, `17_00123`) match normalized user text, though not the full prompts. Report the usual 632 and also exclude both dialogues for a 630-dialogue sensitivity check. Neither appeared in the new strategy or passage plans.
 
+### 13:09 UTC · Would a perfect choice of THINK fix the model?
+
+Both forks started from `focus-many`, AdamW intact, learning rate 1e-5, same update order, 4,800 updates. Only the operation labels differed. Neither had any FP16 retries. The empirical model used half as many plans and 1,040 fewer generated tokens on development. It gained 42 answers and lost 47: −0.22 points (paired interval −1.09 to +0.56).
+
+| Variant | Dev exact /2,304 | All six /384 | Both calls /96 | Planned turns | Final counts /192 | Full timeline /192 | Training s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Parent | 1,127 | 5 | 7 | 64 | 21 | 3 | — |
+| Manual `f152f6bf0269` | 1,171 | 9 | 6 | 154 | 53 | 14 | 377 |
+| Empirical `1fc070592cea` | 1,166 | 6 | 8 | 78 | 39 | 10 | 375 |
+
+Reran each of the 1,152 inventory and two-person development prompts each way. The ordinary choice agreed with the corresponding intervention's correctness on every row. The oracle below gets to inspect the answer key and take whichever worked. It is a **diagnostic ceiling for these two greedy decodes**, not a usable policy.
+
+| Variant | Natural | Block THINK | Force THINK | Oracle | Recover by planning | Recover by going direct | Neither works |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Parent | 495 | 479 | 85 | 563 | 67 | 1 | 589 |
+| Manual | 536 | 496 | 92 | 586 | 38 | 12 | 566 |
+| Empirical | 533 | 502 | 95 | 595 | 57 | 5 | 557 |
+
+Planning helps precisely where there is a learned way of doing the work. On **final counts** the manual policy got 5 right blocked, 85 forced, 53 naturally and 90 with the oracle. On **middle counts** the same figures were 48, 1, 39 and 49. Don't force a plan universally. Even perfect selection would rescue just 50 of its 616 misses across this panel. Use the manual checkpoint as a common ancestor for the wording comparison, not because of the five-answer lead, but because it preserves the taught final calculation and requires no mining.
+
+For the offline comparison return to the **rollout parent**, not either of these fine-tunes. Two epochs × 1,659 pair batches of up to six, alternating with one rehearsal batch per update. Both use fresh AdamW at 3e-6, teacher-forced winners, matched order and replay. The treatment adds DPO (β=0.1) on summed response log probabilities including controls and the true stop, relative to the frozen parent's cached log odds. This is offline preference learning, not live environment RL.
+
+### 13:12 UTC · What was actually inside the THINK examples?
+
+Followed the checkpoint digests back to vocabulary expansion. Checked each plan hash and saved byte cursor and counted only loss-enabled, closed THINK blocks, not rollouts, earlier assistant history, other forks or overflow retries.
+
+| Stage on the `focus-manual` path | Rows shown | With THINK | First presentation of that THINK prompt |
+|---|---:|---:|---:|
+| `broad-direct` | 48,000 | 0 | 0 |
+| `balance-subtotal` | 36,000 | 9,600 | 9,600 |
+| `ledger-subtotal` | 18,000 | 6,000 | 6,000 |
+| `route-shuffle` | 36,000 | 8,334 | 8,334 |
+| `focus-many` | 28,800 | 3,254 | 1,920 |
+| `focus-manual` | 28,800 | 3,251 | 1,920 |
+| **Total** | **195,600** | **30,439** | **27,774** |
+
+All 30,439 operations (15.56% of rows) were two signed changes with a carried subtotal. 358,383 interior tokens, 9–12 per example, 3,749 distinct operations. **None preceded a tool call.** This explains why forcing the marker is not a fair test of general planning. It selects a very specialized skill. The service trial will change what the marker means.
+
+### 13:31 UTC · Reject whole-turn preferences for these pairs
+
+| Same 9,949 pairs | First pass /2,304 | Second pass /2,304 | Invalid | Completed plans | Final counts /192 | Both dialogue paths /96 | Both methods fail /1,152 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Imitate winners `99e9a3cdcb9c` | 1,142 | 1,157 | 14 | 174 | 56 | 11 | 568 |
+| Winners + DPO `1f74a846c065` | 1,067 | 1,071 | 128 | 6 | 3 | 10 | 697 |
+
+DPO gained 44 and lost 130 answers versus the matched control (−3.73 points, paired interval −4.77 to −2.60). Its preference loss fell from 0.133 to 0.022. It took 553 s plus 43 s to cache reference scores, vs 524 s for imitation. Peak allocation 2,960 vs 2,959 MiB. Two DPO retries, none for imitation.
+
+The issue wasn't just choosing direct replies too often. There were **110 malformed or overlong operations** on development. Forced planning still got only 2/192 ending quantities right, vs 85/192 with imitation. The latter changed correctness on one binary prompt when rebatched; don't read small intervention differences too precisely. Whole-turn DPO can lower the chance of a losing sequence by damaging its formatting instead of learning when to begin it. That mechanism is a hypothesis, not established by these two arms.
+
+Keep this specific DPO branch out of further assistant training. These data don't rule out other preference objectives or RL. All four language comparisons start at the manual endpoint, at 1e-5. No DPO optimizer state or outputs cross into those experiments.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

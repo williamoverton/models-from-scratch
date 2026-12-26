@@ -190,6 +190,77 @@ uv run --locked python "$scripts/cf_route_owner.py" "$fork" score \
     "$parent" "$fork/owner-short/step-3000.pt" "$fork/owner-full/step-3000.pt"
 ```
 
+## Does the model answer the question you asked?
+
+Start from `route-shuffle` in a fork that hasn't run these comparisons yet. Keep the original `broad-direct` and `route-shuffle` plans. Run `reserve` **before** making lessons. It locks development and confirmation prompts, answer keys and simulated observations. The trainer gets only exclusion hashes.
+
+```sh
+scripts=scripts/waltzer_assistant
+fork=trained-models/waltzer/assistant-think-20261225
+old=trained-models/waltzer/assistant-rd-20261225
+parent="$fork/route-shuffle/step-6000.pt"
+uv run --locked python "$scripts/focus_panel.py" "$fork" reserve
+uv run --locked python "$scripts/focus_plan.py" "$fork"
+for arm in focus-one focus-many focus-simple; do
+    uv run --locked python "$scripts/posttrain.py" "$fork" "$arm" \
+        --parent "$parent" --steps 4800 --save-every 2400 --rate 1.5e-5
+    uv run --locked python "$scripts/focus_panel.py" "$fork" dev \
+        "$fork/$arm/step-2400.pt" "$fork/$arm/step-4800.pt"
+done
+```
+
+`one` asks one question per story, `many` asks six, and `simple` keeps the six answers but simplifies the inventory wording. Compare `ok` across tasks and `complete` across whole stories. For services, check `both` and count `called` on `ask` rows. Do **not** use `routed` to compare tool strategies: it labels a plan followed by a call as planning, even when the public action is exactly right.
+
+### Test when planning helps
+
+Use the same frozen parent for all four branches. Mining asks each **training** question twice, forcing or blocking the opening marker. `--audit` does the same on development after an ordinary `dev` run, without making training data. `possible` is the count where either opening would work with perfect hindsight.
+
+```sh
+many="$fork/focus-many/step-4800.pt"
+uv run --locked python "$scripts/focus_strategy.py" "$many" --audit
+uv run --locked python "$scripts/focus_strategy.py" "$many" --blocks 80
+for arm in focus-manual focus-empirical; do
+    uv run --locked python "$scripts/posttrain.py" "$fork" "$arm" \
+        --parent "$many" --steps 4800 --save-every 2400 --rate 1e-5
+done
+uv run --locked python "$scripts/focus_preference.py" "$many" focus-wins --epochs 2
+uv run --locked python "$scripts/focus_preference.py" "$many" focus-dpo --epochs 2 --dpo
+```
+
+`manual` teaches a subtotal for the two-event ending. `empirical` prefers a correct direct answer, uses a plan for a planning-only success and keeps the manual demonstration when neither works. The last two branches use the model's actual answers where **both** were valid but only one was right. Both learn the winner. `--dpo` also teaches the model to prefer it over the losing answer relative to the parent. Use the step numbers printed after each epoch; they depend on the number of usable pairs.
+
+### Test wording, roles, dialogue and tools separately
+
+Prepare only the comparisons you need. `focus_formats.py prepare` is also required for roles and passages because they rehearse some of its lessons. Passages require the earlier lab's `sources/squad_v2/`, `pool/` and manifest.
+
+```sh
+uv run --locked python "$scripts/focus_formats.py" "$fork" prepare
+uv run --locked python "$scripts/focus_cold.py" "$fork/focus-manual/step-4800.pt"
+uv run --locked python "$scripts/focus_roles.py" "$fork" prepare
+uv run --locked python "$scripts/focus_binding.py" "$fork" prepare
+uv run --locked python "$scripts/focus_passages.py" "$fork" "$old" reserve
+uv run --locked python "$scripts/focus_passages.py" "$fork" "$old" prepare --groups 3000
+```
+
+Train each row's arms with `posttrain.py` from one common `--parent` per row. For `focus-cold`, use the exact checkpoint used to mine its labels. See the [study log](../../../EXPERIMENTS_LOG.md#26-december-1212-utc--can-the-question-not-the-template-choose-the-action) for checkpoint choices. Always include the parent when interpreting the result.
+
+| Compare | Plans (all prefixed `focus-`) | Updates | What to look for |
+|---|---|---:|---|
+| Language | `compact`, `teacher`, `format`, `cold` | 6,000 | Correct quantity across plain, digits, label and JSON requests |
+| Transfers | `role-sparse`, `role-trace` | 6,000 | Both answers correct when only the direction of a transfer changes |
+| Services | `tool-direct`, `tool-mode`, `tool-map` | 6,000 | Correct ordered arguments after reversing the menu, fields or both |
+| Passages | `passage-single`, `passage-follow` | 3,000 | Two follow-ups after the model's own first answer, including an unanswerable question |
+
+With `checkpoint` set to an immutable `step-N.pt`, run `focus_panel.py` on `dev` and the relevant diagnostic below. Each report is write-once. Only use `confirm` in place of `dev` **after** selecting the candidate and comparison checkpoints.
+
+```sh
+uv run --locked python "$scripts/focus_panel.py" "$fork" dev "$checkpoint"
+uv run --locked python "$scripts/focus_formats.py" "$fork" score "$checkpoint"
+uv run --locked python "$scripts/focus_roles.py" "$fork" score "$checkpoint"
+uv run --locked python "$scripts/focus_binding.py" "$fork" order "$checkpoint"
+uv run --locked python "$scripts/focus_passages.py" "$fork" "$old" score "$checkpoint"
+```
+
 ## Measure the reward signal
 
 ```sh
