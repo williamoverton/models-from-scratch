@@ -80,7 +80,7 @@ def _scored(cache, manifest, skip):
         skip = 0
 
 
-def _schedule(position, *, lab, tokenizer, excluded, cache, manifest, steps, weight):
+def _schedule(position, _model, *, lab, tokenizer, excluded, cache, manifest, steps, weight):
     """Two matched seed batches then one alternating tool/reasoning review. One pass only."""
     reviews = position // 3
     scored = _scored(cache, manifest, position - reviews)

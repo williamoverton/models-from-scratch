@@ -62,7 +62,7 @@ def train(lab, name, steps, parent, run, rate, save_every):
     if not 0 < steps <= sum(x['updates'] for x in info['counts'].values()):
         raise ValueError('Request a positive number of steps within the prepared plan')
 
-    def batches(position):
+    def batches(position, _model):
         """Read one ordinary supervised update at a time; the cursor is the next byte."""
         with plan.open('rb') as stream:
             stream.seek(position)
@@ -73,12 +73,14 @@ def train(lab, name, steps, parent, run, rate, save_every):
     train_batches(base, steps, parent, run, rate, save_every, {'plan': info['sha256']}, batches)
 
 
-def train_batches(base, steps, parent, run, rate, save_every, source, batches, evaluate=None):
-    """Continue AdamW and CUDA state, advancing the source's cursor only on successful updates."""
+def train_batches(base, steps, parent, run, rate, save_every, source, batches, evaluate=None, *, stop=None):
+    """Give each draw the current policy. Save its next cursor only after a successful update."""
     settings = ToolSettings(learning_rate=rate)
     identity = {**source, 'base': _sha256(base.directory / 'model.safetensors'), 'tokenizer': base.tokenizer_sha256,
                 'parent': _sha256(parent) if parent else None, 'rate': rate,
                 'adamw': ADAMW_OPTIONS, 'warmup': settings.warmup_steps, 'batch': settings.batch_size}
+    if stop is not None and stop.is_set():
+        return
     device = torch.device('cuda', torch.cuda.current_device())
     torch.manual_seed(settings.seed)
     model = _base_model(base, device).train()
@@ -115,9 +117,17 @@ def train_batches(base, steps, parent, run, rate, save_every, source, batches, e
     if step > steps:
         raise ValueError(f'Already beyond {steps} updates in {run}')
     print('Training', run, torch.cuda.get_device_name(), 'from', step, 'total', total, 'identity', identity, flush=True)
-    stream = batches(position)
+    def save_latest():
+        """Keep the model, optimizer and next draw together, even on an off-interval pause."""
+        atomic_save(latest, {'identity': identity, 'step': step, 'total': total, 'position': position,
+                             'skips': skips, 'seconds': seconds, 'model': model.state_dict(),
+                             'optimizer': optimizer.state_dict(), 'scaler': scaler.state_dict(),
+                             'cuda_random': torch.cuda.get_rng_state(device)})
+
+    saved = step
+    stream = batches(position, model)
     with (run / 'progress.jsonl').open('a') as log:
-        if evaluate and not step:
+        if evaluate and not step and not (stop is not None and stop.is_set()):
             initial = {'step': 0, 'total': total, **evaluate(model)}
             print(json.dumps(initial), file=log, flush=True)
             print(run.name, initial, flush=True)
@@ -125,6 +135,13 @@ def train_batches(base, steps, parent, run, rate, save_every, source, batches, e
         details = defaultdict(list)
         start = monotonic()
         while step < steps:
+            # A request can arrive during validation or publication, not just during AdamW.
+            if stop is not None and stop.is_set():
+                if step != saved:
+                    seconds += monotonic() - start
+                    save_latest()
+                print('PAUSED', run, 'at', step, 'updates', flush=True)
+                return
             next_position, family, batch, objective = next(stream)
             rows = [Record(torch.tensor(x['tokens']), torch.tensor(x['loss_mask']), family) for x in batch]
             if len(rows) != settings.batch_size or any(len(r.tokens) > base.config.context_length + 1 for r in rows):
@@ -148,9 +165,11 @@ def train_batches(base, steps, parent, run, rate, save_every, source, batches, e
                 average = {k: round(sum(v) / len(v), 5) for k, v in losses.items()}
                 point = {'step': step, 'total': total, 'lr': lr, 'retries': skips, 'seconds': round(seconds, 3),
                              'ms': round(1000 * elapsed / count, 1), 'peak_mib': torch.cuda.max_memory_allocated() // 2**20,
+                             'reserved_mib': torch.cuda.max_memory_reserved(device) // 2**20,
+                             'free_mib': torch.cuda.mem_get_info(device)[0] // 2**20,
                              'mean_loss': round(sum(map(sum, losses.values())) / count, 5), 'loss': average}
                 point.update({k: sum(v) / len(v) for k, v in details.items()})
-                if evaluate and save:
+                if evaluate and save and not (stop is not None and stop.is_set()):
                     point.update(evaluate(model))
                 print(json.dumps(point), file=log, flush=True)
                 print(run.name, step, point, flush=True)
@@ -158,10 +177,8 @@ def train_batches(base, steps, parent, run, rate, save_every, source, batches, e
                 details.clear()
                 start = monotonic()
             if save:
-                atomic_save(latest, {'identity': identity, 'step': step, 'total': total, 'position': position,
-                                         'skips': skips, 'seconds': seconds, 'model': model.state_dict(),
-                                         'optimizer': optimizer.state_dict(), 'scaler': scaler.state_dict(),
-                                         'cuda_random': torch.cuda.get_rng_state(device)})
+                save_latest()
+                saved = step
                 if step % save_every == 0 or step == steps:
                     (run / f'step-{step}.pt').hardlink_to(latest)
     print('FINISHED', run, step, 'updates; total', total, flush=True)

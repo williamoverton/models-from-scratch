@@ -1,4 +1,4 @@
-"""Frozen LFM3 forward pass for distill_cache.py. No sampling penalties or tool execution."""
+"""Frozen LFM3 scoring for supplied answers and live rollouts. No sampling or tool execution."""
 
 import json
 from dataclasses import dataclass
@@ -102,7 +102,7 @@ class LFM3:
         frequencies = model.model.rotary_emb.full_attention_inv_freq
         if frequencies.count_nonzero().item() != frequencies.numel() // 2 or model.config.eos_token_id != self.stop:
             raise ValueError('Wrong LFM3 positional encoding or stop token')
-        self.model = model.eval().to('cuda')
+        self.model = model.eval().requires_grad_(False).to('cuda')
 
     @torch.inference_mode()
     def score(self, turns: list[TeacherTurn], top_k: int) -> list[Predictions]:

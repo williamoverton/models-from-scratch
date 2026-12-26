@@ -6,7 +6,7 @@ requires-python = ">=3.12"
 dependencies = ["hello-world", "doggie-diffusion", "model-tokenizer", "numpy-llm-stories", "tool-calling"]
 
 [dependency-groups]
-# Only the offline LFM3 scoring pass needs Transformers.
+# Only experiments using the LFM3 teacher or its tokenizer need Transformers.
 distillation = ["transformers==5.23.0"]
 
 [tool.uv]
