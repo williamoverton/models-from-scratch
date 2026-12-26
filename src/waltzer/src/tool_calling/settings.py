@@ -1,9 +1,19 @@
 """The tool fine-tuning recipe, independent of the base model architecture."""
 
 from dataclasses import dataclass
+from typing import TypedDict
 
 
-ADAMW_OPTIONS = {"betas": (0.9, 0.999), "eps": 1e-8, "weight_decay": 0.01, "fused": True}
+class _AdamWOptions(TypedDict):
+    """Optimizer arguments shared by the trainer and its saved recipe."""
+
+    betas: tuple[float, float]
+    eps: float
+    weight_decay: float
+    fused: bool
+
+
+ADAMW_OPTIONS: _AdamWOptions = {"betas": (0.9, 0.999), "eps": 1e-8, "weight_decay": 0.01, "fused": True}
 # Split long, padded updates on the 2080 without changing the six sampled conversations.
 MICROBATCH_TOKENS = 2_304
 

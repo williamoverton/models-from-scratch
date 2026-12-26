@@ -24,13 +24,16 @@ from tool_calling.tool_base import ToolBase
 from tool_calling.training import _backward, _base_model
 
 
-def _update(model, optimizer, scaler, rows, device):
+def _update(model, optimizer, scaler, rows, device, objective=None):
     """Retry an overflowing FP16 update with the exact same six conversations."""
     inputs, targets = pack_batch(rows, device)
     retries = 0
     while True:
         prior = scaler.get_scale()
-        _, loss = _backward(model, scaler, inputs, targets)
+        if objective is None:
+            _, loss = _backward(model, scaler, inputs, targets)
+        else:
+            loss = objective.backward(model, scaler, inputs, targets)
         if not isfinite(loss):
             raise FloatingPointError('Non-finite assistant loss')
         scaler.step(optimizer)
@@ -58,10 +61,24 @@ def train(lab, name, steps, parent, run, rate, save_every):
         raise ValueError('Plan or tokenizer changed')
     if not 0 < steps <= sum(x['updates'] for x in info['counts'].values()):
         raise ValueError('Request a positive number of steps within the prepared plan')
+
+    def batches(position):
+        """Read one ordinary supervised update at a time; the cursor is the next byte."""
+        with plan.open('rb') as stream:
+            stream.seek(position)
+            while line := stream.readline():
+                family, batch = json.loads(line)
+                yield stream.tell(), family, batch, None
+
+    train_batches(base, steps, parent, run, rate, save_every, {'plan': info['sha256']}, batches)
+
+
+def train_batches(base, steps, parent, run, rate, save_every, source, batches, evaluate=None):
+    """Continue AdamW and CUDA state, advancing the source's cursor only on successful updates."""
     settings = ToolSettings(learning_rate=rate)
-    identity = {'base': _sha256(base.directory / 'model.safetensors'), 'tokenizer': info['tokenizer'],
-                    'plan': info['sha256'], 'parent': _sha256(parent) if parent else None, 'rate': rate,
-                    'adamw': ADAMW_OPTIONS, 'warmup': settings.warmup_steps, 'batch': settings.batch_size}
+    identity = {**source, 'base': _sha256(base.directory / 'model.safetensors'), 'tokenizer': base.tokenizer_sha256,
+                'parent': _sha256(parent) if parent else None, 'rate': rate,
+                'adamw': ADAMW_OPTIONS, 'warmup': settings.warmup_steps, 'batch': settings.batch_size}
     device = torch.device('cuda', torch.cuda.current_device())
     torch.manual_seed(settings.seed)
     model = _base_model(base, device).train()
@@ -85,21 +102,39 @@ def train(lab, name, steps, parent, run, rate, save_every):
         scaler.load_state_dict(state['scaler'])
         torch.cuda.set_rng_state(state['cuda_random'], device)
         del state
-    if step >= steps:
-        raise ValueError(f'Already at {step} updates in {run}')
+    if step == steps:
+        # The process can be interrupted between replacing latest and publishing its fixed name.
+        target = run / f'step-{step}.pt'
+        if not target.exists():
+            target.hardlink_to(latest)
+        elif not target.samefile(latest):
+            raise ValueError(f'Conflicting snapshot: {target}')
+        print(f'Already at {step} updates in {run}')
+        return
+    if step > steps:
+        raise ValueError(f'Already beyond {steps} updates in {run}')
     print('Training', run, torch.cuda.get_device_name(), 'from', step, 'total', total, 'identity', identity, flush=True)
-    with plan.open('rb') as stream, (run / 'progress.jsonl').open('a') as log:
-        stream.seek(position)
+    stream = batches(position)
+    with (run / 'progress.jsonl').open('a') as log:
+        if evaluate and not step:
+            initial = {'step': 0, 'total': total, **evaluate(model)}
+            print(json.dumps(initial), file=log, flush=True)
+            print(run.name, initial, flush=True)
         losses = defaultdict(list)
+        details = defaultdict(list)
         start = monotonic()
         while step < steps:
-            family, batch = json.loads(stream.readline())
+            next_position, family, batch, objective = next(stream)
             rows = [Record(torch.tensor(x['tokens']), torch.tensor(x['loss_mask']), family) for x in batch]
             if len(rows) != settings.batch_size or any(len(r.tokens) > base.config.context_length + 1 for r in rows):
                 raise ValueError('Plan violates batch size or context limit')
             lr = settings.learning_rate_for_update(total + 1)
             optimizer.param_groups[0]['lr'] = lr
-            loss, retry = _update(model, optimizer, scaler, rows, device)
+            loss, retry = _update(model, optimizer, scaler, rows, device, objective)
+            if objective is not None:
+                for key, value in objective.metrics.items():
+                    details[key].append(value)
+            position = next_position
             losses[family].append(loss)
             step += 1
             total += 1
@@ -113,12 +148,16 @@ def train(lab, name, steps, parent, run, rate, save_every):
                 point = {'step': step, 'total': total, 'lr': lr, 'retries': skips, 'seconds': round(seconds, 3),
                              'ms': round(1000 * elapsed / count, 1), 'peak_mib': torch.cuda.max_memory_allocated() // 2**20,
                              'mean_loss': round(sum(map(sum, losses.values())) / count, 5), 'loss': average}
+                point.update({k: sum(v) / len(v) for k, v in details.items()})
+                if evaluate and save:
+                    point.update(evaluate(model))
                 print(json.dumps(point), file=log, flush=True)
                 print(run.name, step, point, flush=True)
                 losses.clear()
+                details.clear()
                 start = monotonic()
             if save:
-                atomic_save(latest, {'identity': identity, 'step': step, 'total': total, 'position': stream.tell(),
+                atomic_save(latest, {'identity': identity, 'step': step, 'total': total, 'position': position,
                                          'skips': skips, 'seconds': seconds, 'model': model.state_dict(),
                                          'optimizer': optimizer.state_dict(), 'scaler': scaler.state_dict(),
                                          'cuda_random': torch.cuda.get_rng_state(device)})
