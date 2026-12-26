@@ -4297,6 +4297,24 @@ Five-hour local budget, through 17:12 UTC. No architecture, serving, tokenizer o
 - **Interactions:** vary the available functions, their required parameters, field ordering and supplied evidence. Require the missing-field question, correct ordered proposal and grounded answer, not just the right API name. See [AskToAct](https://aclanthology.org/2025.emnlp-main.682/) and [Ask, Answer, or Act](https://aclanthology.org/2026.emnlp-main.1335/).
 - **Selection:** use development only. Compare exact answers by domain, all-six groups, both dialogue paths, premature calls and earlier skill retention. Freeze one candidate before confirmation, then measure transfer without using those results to pick another. Report problems that don't transfer as well as wins.
 
+### 12:29 UTC · More accurate lookups aren't the same as solved problems
+
+Three starting points on the new **development** split, then the first 4,800-update fork. All 384 groups contain six questions. `Both` means the assistant proposed the right call and interpreted the result, both immediately and after *its own* clarification. No correct observation is returned for a wrong proposal.
+
+| Checkpoint | Inventory /576 | People /576 | Grounded text /576 | Services /576 | All six /384 | Both /96 | Called too early /96 ↓ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `ledger-subtotal` | 85 | 77 | 148 | 252 | 0 | 0 | 90 |
+| `owner-full` | 121 | 109 | 150 | 323 | 0 | 7 | 81 |
+| `route-shuffle` | 112 | 87 | 154 | 312 | 4 | 8 | 59 |
+| `focus-many` 2,400 | 292 | 170 | 294 | 302 | 2 | 8 | 72 |
+| `focus-many` 4,800 | 315 | 180 | 333 | 299 | 5 | 7 | 67 |
+
+`focus-many` (`6f200cfe1ea6`) saw 17,280 new prompts and 11,520 rehearsal rows in 378 s. The starting assistant and each branch use the same expanded book of token IDs. All three branches continue the parent's AdamW state at 1.5e-5. In each block of 60 updates, 12 come from each new family, 12 from `broad-direct` and 12 from `route-shuffle`. Across the 12-ancestor assistant, fork comparisons and all three new plans, scanned 1,250,400 rows. No match to either panel's supervised prefix, digit-normalised user history or correct service alias in those menus. Recheck after adding tools.
+
+Compared with `route-shuffle`, 665 → 1,127 exact turns out of 2,304 (+20.1 points, paired descriptive 95% interval +17.7 to +22.5, 3,000 group resamples). But intermediate counts went from 4 to **32/192** and final counts only 15 to **21/192**. In two-person transfers it sometimes gave a name instead of a number. In reviews it could say YES to a question asking for an item name (0/64 exact). The model is learning which fact to copy much faster than how to combine facts. No checkpoints promoted.
+
+For the service study, froze 1,500 new situations, presented twice with reversed menus and parameter order, including earlier calls in the supplied history. Of the 18,000 new turns, 3,000 each require a call, a clarification, using a supplied fact or ignoring an unrelated one. The remaining turns cover unavailability (1,902), follow-up calls (1,800), returned facts (1,764) and narrower signatures (534). Compare identical prompts and public targets trained directly, preceded by a short action label, or preceded by an ordered key/value map with `?` in place of any missing value. No gold map at inference. A separate development check changes menu and signature order independently for 203 requests with two or three arguments.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
