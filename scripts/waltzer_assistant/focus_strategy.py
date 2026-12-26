@@ -3,6 +3,7 @@
 uv run --locked python scripts/waltzer_assistant/focus_strategy.py "$checkpoint" --blocks 80
 uv run --locked python scripts/waltzer_assistant/focus_strategy.py "$checkpoint" --audit
 uv run --locked python scripts/waltzer_assistant/focus_strategy.py "$checkpoint" --audit-direction
+uv run --locked python scripts/waltzer_assistant/focus_strategy.py "$checkpoint" --audit-subtotal
 Mining never uses evaluation results. A block contains 36 six-question scenes and 24 rehearsal batches.
 """
 
@@ -15,6 +16,7 @@ from pathlib import Path
 from random import Random
 from time import monotonic
 
+import cf_subtotal
 import focus_direction
 from cf_plan import _checked, _key, completion, lesson, operation, prefix
 from focus_panel import _digest, cases, check_group, held_out
@@ -174,18 +176,22 @@ def mine(checkpoint, blocks):
     print('MINED', path, totals, report['seconds'], flush=True)
 
 
-def audit(checkpoint, direction):
+def audit(checkpoint, suite):
     """Separate opening mistakes from cases neither greedy continuation can solve."""
     lab = checkpoint.parents[1]
     location = lab / 'reports'
     label = f'{checkpoint.parent.name}-{checkpoint.stem}'
-    suite = 'direction' if direction else 'dev'
-    baseline = json.loads((location / f'focus-{suite}-{label}.json').read_bytes())
-    panel = list(focus_direction.cases() if direction else cases('dev'))
+    baseline = json.loads((location / f'{suite}-{label}.json').read_bytes())
+    if suite == 'focus-dev':
+        panel = list(cases('dev'))
+    elif suite == 'focus-direction':
+        panel = list(focus_direction.cases())
+    else:
+        panel = list(cf_subtotal.cases())
     if baseline['sha256'] != _sha256(checkpoint) or _digest(panel) != baseline['panel']:
         raise ValueError('Use the same checkpoint and development prompts as the unconstrained evaluation')
     items = [(case, row) for case, row in zip(panel, baseline['rows'], strict=True)
-             if direction or case['pair'].startswith(('people-', 'lang-'))]
+             if suite != 'focus-dev' or case['pair'].startswith(('people-', 'lang-'))]
     model, tokenizer = load(lab, checkpoint)
     items.sort(key=lambda item: len(prefix(tokenizer, item[0])))
     stats = defaultdict(Counter)
@@ -198,8 +204,8 @@ def audit(checkpoint, direction):
                                        possible=a or b, neither=not a and not b,
                                        underuse=b and not a and not worked, overuse=a and not b and worked,
                                        inconsistent=(b if worked else a) != ordinary['ok'])
-    name = 'direction-opening' if direction else 'opening'
-    with (location / f'focus-{name}-{label}.json').open('x') as stream:
+    name = 'focus-opening' if suite == 'focus-dev' else f'{suite}-opening'
+    with (location / f'{name}-{label}.json').open('x') as stream:
         json.dump({'sha256': baseline['sha256'], 'panel': baseline['panel'], 'stats': stats}, stream)
     print('OPENINGS', label, sum(stats.values(), Counter()), flush=True)
 
@@ -209,10 +215,11 @@ if __name__ == '__main__':
     parser.add_argument('checkpoint', type=Path)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--blocks', type=int)
-    action.add_argument('--audit', action='store_true')
-    action.add_argument('--audit-direction', action='store_true')
+    action.add_argument('--audit', dest='suite', action='store_const', const='focus-dev')
+    action.add_argument('--audit-direction', dest='suite', action='store_const', const='focus-direction')
+    action.add_argument('--audit-subtotal', dest='suite', action='store_const', const='subtotal')
     args = parser.parse_args()
-    if args.audit or args.audit_direction:
-        audit(args.checkpoint, args.audit_direction)
+    if args.suite:
+        audit(args.checkpoint, args.suite)
     else:
         mine(args.checkpoint, args.blocks)

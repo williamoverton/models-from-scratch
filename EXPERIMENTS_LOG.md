@@ -4571,6 +4571,17 @@ I chose the direct endpoint because it combined 1,291/2,304 exact answers, 21 co
 
 **Regression checks before freezing.** Compared with `route-shuffle` on older development sets, exact general turns 881 → 889/1,728, but unnecessary calls 96 → 147/1,440. Arithmetic 422 → 401/480, entirely on the two-step slice (39 → 18/96). Old routing improved 1,147 → 1,165/1,536 only because one two-event family improved 430 → 543/576. Older dialogues fell from 47 to 26/128 both paths and premature attempts rose from 49 to 69. The new service behavior may depend on the wording. This is a research choice, **not** replacement of the previous model.
 
+### 17:02 UTC · Service training changed the decision more than the calculation
+
+`focus_strategy.py --audit-subtotal` reran the identical 1,152 arithmetic prompts twice per checkpoint. It changed only the first-token choice, without supplying any arithmetic. The natural baselines were the same reports used by `recipe.py compare`.
+
+| Two-event prompts /768 | Natural | Starts THINK | Force direct | Force THINK | Only THINK solves it but answers directly | Neither |
+|---|---:|---:|---:|---:|---:|---:|
+| `focus-format` | 496 | 580 | 14 | 646 | 150 | 121 |
+| `focus-tool-direct` | 367 | 421 | 17 | 616 | 252 | 149 |
+
+The loss is real on both dimensions, but quite different in size. The child lost 129 natural answers vs 30 with THINK supplied. On reworded requests it lost 73 natural answers, 13 forced. The number of two-event problems neither mode could solve grew by 28. One natural/forced consistency mismatch in the child, zero for the parent. Conversely, on 384 **one-event** problems the child got 283 right naturally and one when forced to work. A global increase in planning frequency could easily make the assistant worse. Keep unforced scores as the selection criterion and use the intervention only to diagnose failure.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

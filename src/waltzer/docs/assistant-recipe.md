@@ -88,6 +88,16 @@ uv run --locked python "$recipe" compare "$route" "$prior" "$choice"
 - **Reasoning:** ask for the start, intermediate state and end separately. Swap who gave an item to whom. Require both versions right. Score the final answer whether or not THINK was used.
 - **Instructions and evidence:** score literal syntax separately from the value. Withhold an answer in some passages. Report correct abstentions and missed answerable questions separately. On a second turn feed back the model's actual first reply.
 
+If arithmetic drops, distinguish a missing skill from choosing not to use it. After `compare`, run this diagnostic once per checkpoint:
+
+```sh
+for path in "$prior" "$choice"; do
+    uv run --locked python "$scripts/focus_strategy.py" "$path" --audit-subtotal
+done
+```
+
+The diagnostic changes only whether the first token starts a THINK block. It doesn't give the model the calculation. Inspect `subtotal-opening-*.json` by task. `underuse` counts cases where only working succeeded but the model answered directly. `neither` means both greedy continuations missed. Don't report a forced-mode score as normal model accuracy.
+
 Freeze one checkpoint path and SHA-256 before running `focus_panel.py "$work/think" confirm "$choice"`. Don't pick another model using that report. A previously inspected panel is a regression set for future development, not new independent evidence. Reserve new domains, wording and simulated results for a new claim of generalization. [More diagnostics and their limits](assistant-experiments.md#does-the-model-answer-the-question-you-asked).
 
 ## Resume or change the run
