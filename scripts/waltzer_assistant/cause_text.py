@@ -13,10 +13,11 @@ from random import Random
 
 import torch
 from choice_score import causal
-from score_assistant import answers, load
+from score_assistant import answers
 from shared.precision import autocast
+from tool_calling.framing import spaced_case
 from tool_calling.prepare_data import _sha256
-from word_boundaries import spaced_case
+from tool_calling.tool_base import load_assistant
 
 
 def _cases(root, final):
@@ -43,7 +44,7 @@ def evaluate(checkpoint, final):
     if path.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct immutable checkpoint')
     lab = checkpoint.parent.parent
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     cases = list(_cases(lab / 'external', final))
     with autocast():
         outputs = answers(model, tokenizer, [c[-1] for c in cases], budget=24)

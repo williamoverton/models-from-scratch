@@ -20,10 +20,9 @@ import cf_tools
 import conversation_lessons
 from lesson_plan import BATCH, Plan
 from model_tokenizer import Tokenizer
-from reply import Turn
-from tool_calling.framing import format_prefix, format_record
+from tool_calling.framing import format_prefix, format_record, spaced_case
 from tool_calling.prepare_data import _sha256
-from word_boundaries import spaced_case
+from tool_calling.turn import Turn
 
 FAMILIES = {'tools': cf_tools.group, 'evidence': cf_evidence.group, 'logic': cf_logic.group}
 DEV_GROUPS = 96

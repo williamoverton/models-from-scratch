@@ -82,6 +82,20 @@ def _encode_piece(tokenizer: Tokenizer, value: str) -> Sequence[int]:
     return tokenizer.encode(_ordinary_text(value))
 
 
+def spaced_case(case: dict) -> dict:
+    """Open user text and each argument with a space. Keep names and earlier replies verbatim."""
+    messages = []
+    for msg in case["messages"]:
+        if msg["role"] == "user":
+            msg = {**msg, "content": " " + _ordinary_text(msg["content"])}
+        elif "tool_call" in msg:
+            call = msg["tool_call"]
+            arguments = [" " + _ordinary_text(value) for value in call["arguments"]]
+            msg = {**msg, "tool_call": {**call, "arguments": arguments}}
+        messages.append(msg)
+    return {**case, "messages": messages}
+
+
 def format_prefix(tokenizer: Tokenizer, record: dict) -> list[int]:
     """Frame supplied history and open a new assistant turn for generation."""
     messages = record["messages"]

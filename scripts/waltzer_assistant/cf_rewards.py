@@ -14,10 +14,10 @@ import cf_semantics
 import cf_services
 import torch
 from cf_plan import FAMILIES, completion, operation, prefix
-from reply import Turn
 from rollouts import generate, outcome
-from score_assistant import load
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
+from tool_calling.turn import Turn
 
 GROUPS = {**FAMILIES, 'services': cf_services.group, 'semantics': cf_semantics.group}
 SAMPLES = 4
@@ -75,7 +75,7 @@ def audit(lab, checkpoint, rounds):
     path = directory / f'reward-{checkpoint.parent.name}-{checkpoint.stem}.json'
     if path.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Audit a distinct immutable policy')
-    model, tokenizer = load(checkpoint.parents[1], checkpoint)
+    model, tokenizer = load_assistant(checkpoint.parents[1], checkpoint)
     torch.manual_seed(616)
     stats = defaultdict(Counter)
     integrity = Counter()

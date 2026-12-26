@@ -15,9 +15,11 @@ from zipfile import ZipFile
 
 import torch
 from foundation_data import turns
-from score_assistant import _words, answers, autocast, load, spaced_case
+from score_assistant import _words, answers, autocast
 from support_lessons import exercise, pools
+from tool_calling.framing import spaced_case
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 
 _RENAME = {
     'mary': 'grace', 'sandra': 'eve', 'john': 'ravi', 'daniel': 'henry', 'bill': 'ivan', 'jeff': 'alan',
@@ -93,7 +95,7 @@ def evaluate(checkpoint):
     if path.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct immutable checkpoint')
     lab = checkpoint.parents[1]
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     items = list(panel(lab))
     digest = sha256(json.dumps(items, sort_keys=True).encode()).hexdigest()
     histories = [spaced_case({**c, 'messages': c['messages'][:1]}) for *_, c in items]

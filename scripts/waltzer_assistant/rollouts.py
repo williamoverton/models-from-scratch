@@ -4,8 +4,8 @@ from itertools import batched
 
 import torch
 from cf_plan import prefix
-from reply import Turn, mask_runtime_tokens
 from shared.precision import autocast
+from tool_calling.turn import Turn, mask_runtime_tokens
 from torch.nn.utils.rnn import pad_sequence
 
 

@@ -16,8 +16,10 @@ from random import Random
 from zipfile import ZipFile
 
 import torch
-from score_assistant import autocast, call_scores, load, spaced_case
+from score_assistant import autocast, call_scores
+from tool_calling.framing import spaced_case
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 
 _ARCHIVE = '19da4aa3159d113a073ae1bce75ae46c290323d73e512df7d58c8e616dc776b9'
 _LOCATIONS = {'area', 'city', 'city_of_event', 'location', 'from_location', 'to_location',
@@ -144,7 +146,7 @@ def evaluate(checkpoint):
         raise ValueError('Use a distinct immutable checkpoint')
     lab = checkpoint.parents[1]
     examples = list(panel(lab))
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     swaps = {i: c for i, (_, _, c) in enumerate(examples) if c}
     with autocast():
         front = call_scores(model, tokenizer, [x for _, x, _ in examples])

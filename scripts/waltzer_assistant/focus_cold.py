@@ -20,8 +20,8 @@ from focus_panel import held_out
 from focus_plan import replay
 from focus_strategy import _label, alternatives
 from lesson_plan import Plan
-from score_assistant import load
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 
 
 def _groups():
@@ -57,7 +57,7 @@ def prepare(checkpoint):
     if checkpoint.name == 'latest.pt':
         raise ValueError('Use the teacher study’s frozen starting checkpoint')
     lab = checkpoint.parents[1]
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     held = held_out(lab)
     start = monotonic()
     stats = defaultdict(Counter)

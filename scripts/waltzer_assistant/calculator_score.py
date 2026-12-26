@@ -12,10 +12,11 @@ from random import Random
 
 import torch
 from foundation_data import _rows
-from score_assistant import answers, call_scores, load
+from score_assistant import answers, call_scores
 from shared.precision import autocast
+from tool_calling.framing import spaced_case
 from tool_calling.prepare_data import _sha256
-from word_boundaries import spaced_case
+from tool_calling.tool_base import load_assistant
 
 _TOOLS = {
     '+': ('sum_entries', ['first', 'second'], 'Add the two values together.'),
@@ -107,7 +108,7 @@ def evaluate(checkpoint, final):
     if path.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct frozen checkpoint')
     lab = checkpoint.parent.parent
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     data = list(subset(lab, final))
     report = {'sha256': _sha256(checkpoint), 'final': final}
     with autocast():

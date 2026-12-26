@@ -11,8 +11,8 @@ from pathlib import Path
 
 from blind_applications import applications
 from reply import reply
-from score_assistant import load
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 
 PANEL = 'a96cd864c222f2e27cc8f719bebc801eff18cd09d8fc496b6669b35c66e70edb'
 
@@ -45,7 +45,7 @@ def run(checkpoint, spaced):
     path = checkpoint.with_name(f'applications-{checkpoint.stem}.json')
     if path.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct frozen checkpoint')
-    model, tokenizer = load(checkpoint.parent.parent, checkpoint)
+    model, tokenizer = load_assistant(checkpoint.parent.parent, checkpoint)
     rows = [rollout(model, tokenizer, case, spaced) for case in cases]
     pairs = defaultdict(list)
     for r in rows:

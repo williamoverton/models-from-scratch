@@ -12,8 +12,8 @@ from random import Random
 
 from assistant_panels import NUMBER, tool_lessons
 from reply import reply
-from score_assistant import load
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 
 
 def records():
@@ -75,7 +75,7 @@ def run(checkpoint):
     path = checkpoint.with_name(f'clarification-{checkpoint.stem}.json')
     if path.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct immutable checkpoint')
-    rows = list(assess(*load(checkpoint.parents[1], checkpoint)))
+    rows = list(assess(*load_assistant(checkpoint.parents[1], checkpoint)))
     with path.open('x') as stream:
         json.dump({'sha256': _sha256(checkpoint), 'rows': rows}, stream)
     print('CLARIFICATION', path, len(rows), Counter(k for r in rows for k, v in r.items() if v is True), flush=True)

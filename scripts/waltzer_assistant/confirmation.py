@@ -15,11 +15,12 @@ from basic import PROBE_DATA, normalized, short_dialogues
 from field_assessment import cases
 from foundation_data import turns
 from reply import reply
-from score_assistant import answers, load
+from score_assistant import answers
 from shared.precision import autocast
 from simple_cases import amazon_reviews
+from tool_calling.framing import spaced_case
 from tool_calling.prepare_data import _sha256
-from word_boundaries import spaced_case
+from tool_calling.tool_base import load_assistant
 
 FIELD = '7030060ac3be0e4f646e30daf7bff03c7e77c58d48874edb28093962cd46c7bc'
 
@@ -86,7 +87,7 @@ def run(checkpoint):
     path = checkpoint.with_name(f'independent-{checkpoint.stem}.json')
     if path.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct frozen checkpoint')
-    model, tokenizer = load(checkpoint.parent.parent, checkpoint)
+    model, tokenizer = load_assistant(checkpoint.parent.parent, checkpoint)
     fields = list(_field(model, tokenizer))
     with autocast():
         reviews = list(_amazon(model, tokenizer))

@@ -12,8 +12,8 @@ from pathlib import Path
 from random import Random
 
 from rollouts import observation, outcome, predict
-from score_assistant import load
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 
 _TRAIN = (
     ('player', 'points', 'won', 'lost'), ('student', 'credits', 'earned', 'spent'),
@@ -89,7 +89,7 @@ def evaluate(lab, checkpoint):
     dest = lab / 'reports' / f'ledger-{checkpoint.parent.name}-{checkpoint.stem}.json'
     if dest.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a fresh, frozen checkpoint')
-    model, tokenizer = load(checkpoint.parents[1], checkpoint)
+    model, tokenizer = load_assistant(checkpoint.parents[1], checkpoint)
     data = groups()
     starts = [case for group in data for case in (group[0], group[-1])]
     decisions = predict(model, tokenizer, starts)

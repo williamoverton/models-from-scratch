@@ -2,11 +2,11 @@
 
 from threading import Event
 
-from model_tokenizer import Tokenizer
 import torch
+from model_tokenizer import Tokenizer
 
 from .config import ModelConfig
-from .decoding import GraphDecode
+from .decoding import GraphDecode, Sampling, repetition_mask
 from .precision import amp_dtype
 
 SAMPLE_INTERVAL = 500
@@ -31,8 +31,8 @@ def sample_tokens(model, tokenizer: Tokenizer, prefix: list[int], terminators: s
         generator.seed()
     else:
         generator.manual_seed(_SAMPLE_SEED)
-    decode = GraphDecode(model, ids, vocabulary=tokenizer.vocabulary, autocast_dtype=amp_dtype(),
-                         temperature=temperature, generator=generator,
+    decode = GraphDecode(model, ids, eligible=repetition_mask(tokenizer, device), autocast_dtype=amp_dtype(),
+                         sampling=Sampling(temperature=temperature), generator=generator,
                          forbidden_token=forbidden_token)
     generated = []
     for token_id in decode.tokens(budget, terminators):

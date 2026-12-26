@@ -14,12 +14,11 @@ from xml.etree import ElementTree
 
 import torch
 from foundation_data import _rows
-from score_assistant import load
 from shared.precision import autocast
-from tool_calling.framing import format_prefix
+from tool_calling.framing import format_prefix, spaced_case
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 from torch.nn.utils.rnn import pad_sequence
-from word_boundaries import spaced_case
 
 _COPA = '5145348834d2081ad90da0397d1db3d70fa044e506bd8ce224194d24b04cdbbe'
 _BOOK = '92e5e68e4da7bec7d130d925385abf377c2d82b89a16de502b4e1b9cf3f50a26'
@@ -102,7 +101,7 @@ def run(checkpoint, final):
         raise ValueError('Use a distinct frozen checkpoint')
     lab = checkpoint.parent.parent
     root = lab / 'external'
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     report = {'sha256': _sha256(checkpoint)}
     panels = {'copa': causal(root, final)}
     if not final:

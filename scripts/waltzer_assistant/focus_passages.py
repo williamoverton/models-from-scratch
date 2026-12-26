@@ -21,9 +21,9 @@ from foundation_data import _rows
 from lesson_plan import BATCH, Plan
 from model_tokenizer import Tokenizer
 from rollouts import predict
-from score_assistant import load
 from tool_calling.framing import CONTROL_TOKENS
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 
 LOCK = 'focus-passages-lock.json'
 RULE = 'Give just the answer from the passage, or UNKNOWN if it is missing.'
@@ -231,7 +231,7 @@ def score(fork, checkpoint, groups, digest):
         raise ValueError(f'Use a new immutable checkpoint: {dest}')
     if checkpoint.parents[1].resolve() != fork.resolve():
         raise ValueError('Use a checkpoint from the reserved tokenizer fork')
-    model, tokenizer = load(fork, checkpoint)
+    model, tokenizer = load_assistant(fork, checkpoint)
     prompts = [case for group in groups for case in group]
     direct = [_row(i // 3, case, turn) for i, (case, turn) in enumerate(
         zip(prompts, predict(model, tokenizer, prompts), strict=True))]

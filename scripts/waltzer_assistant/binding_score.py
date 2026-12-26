@@ -11,10 +11,11 @@ from pathlib import Path
 
 import torch
 from assistant_panels import v3_cases
-from score_assistant import call_scores, load
+from score_assistant import call_scores
 from shared.precision import autocast
+from tool_calling.framing import spaced_case
 from tool_calling.prepare_data import _sha256
-from word_boundaries import spaced_case
+from tool_calling.tool_base import load_assistant
 
 
 def _quartets(spaced):
@@ -49,7 +50,7 @@ def run(checkpoint, spaced):
     path = checkpoint.with_name(f'binding-{checkpoint.stem}.json')
     if path.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct frozen checkpoint')
-    model, tokenizer = load(checkpoint.parent.parent, checkpoint)
+    model, tokenizer = load_assistant(checkpoint.parent.parent, checkpoint)
     quartets = list(_quartets(spaced))
     with autocast():
         scores = call_scores(model, tokenizer, [c for _, four in quartets for c in four])

@@ -2,19 +2,19 @@
 
 import argparse
 import codecs
-from collections.abc import Iterator
 import json
 import math
-from pathlib import Path
 import sys
+from collections.abc import Iterator
+from pathlib import Path
 from time import perf_counter
 
+import torch
 from model_tokenizer.tokenizer import Tokenizer
 from quantization import INT8_FORMAT, prepare_int8_model
 from safetensors import safe_open
-import torch
 from waltzer.config import ModelConfig
-from waltzer.decoding import GraphDecode
+from waltzer.decoding import GraphDecode, Sampling, repetition_mask
 from waltzer.model import LanguageModel
 
 
@@ -31,8 +31,9 @@ def _sample_tokens(model: LanguageModel, tokenizer: Tokenizer, prefix: list[int]
         rng.seed()
     else:
         rng.manual_seed(seed)
-    decode = GraphDecode(model, ids, vocabulary=tokenizer.vocabulary, autocast_dtype=None if fp16 else torch.float16,
-                         temperature=temperature, generator=rng)
+    decode = GraphDecode(model, ids, eligible=repetition_mask(tokenizer, device),
+                         autocast_dtype=None if fp16 else torch.float16,
+                         sampling=Sampling(temperature=temperature), generator=rng)
     for token_id in decode.tokens(budget, {eod}):
         if token_id == eod:
             break

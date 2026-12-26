@@ -13,8 +13,8 @@ from pathlib import Path
 from application_final import PANEL
 from blind_applications import applications
 from reply import reply
-from score_assistant import load
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 
 
 def _parts(result):
@@ -61,7 +61,7 @@ def _diagnose(checkpoint, two_fields):
         if case['call'] is not None:
             _, key, value = _parts(case['result'])
             values[case['family'], key].append(value)
-    model, tokenizer = load(checkpoint.parents[1], checkpoint)
+    model, tokenizer = load_assistant(checkpoint.parents[1], checkpoint)
     runs, supplied = [], []
     for i, (case, row) in enumerate(zip(cases, original['rows'], strict=True)):
         user = {'role': 'user', 'content': case['prompt']}

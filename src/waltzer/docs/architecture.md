@@ -52,4 +52,8 @@ The first token streams immediately after prompt processing. The next step warms
 
 Sampling uses temperature 0.9 by default. It penalizes each distinct eligible token from the last 128 generated tokens once by a factor of 1.15. Prompt tokens, control IDs and whitespace-only tokens don't count. It keeps the 50 highest adjusted scores and samples from the shortest prefix covering 95% of their probability mass. This does not change the training objective.
 
+[Assistant chat](assistant-experiments.md#chat-in-the-terminal) uses the same sampler with an extra check for repeated phrases. If the last three tokens match an earlier stretch of assistant text, the token that followed it loses 4 points from its score per occurrence before sampling. The check looks back over 256 positions of assistant text, with separators between replies. It ignores user text, tool calls, results and private operations. The penalty makes copying less likely without banning it.
+
+A separate control mask allows a private operation only at the start of the turn and a tool proposal only when tools were offered. Once the model begins its public answer, only text and its stop token are legal. The caller receives a completed answer, a validated proposal or an error. Research scoring still uses unconstrained greedy choices apart from runtime-owned tokens.
+
 [Waltzer guides](README.md)

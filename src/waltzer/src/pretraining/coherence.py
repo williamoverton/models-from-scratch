@@ -2,15 +2,13 @@
 
 from statistics import fmean
 
-from model_tokenizer import Tokenizer
 import torch
-
-from shared.decoding import GraphDecode
+from model_tokenizer import Tokenizer
+from shared.decoding import GraphDecode, Sampling, repetition_mask
 from shared.model import LanguageModel
 from shared.precision import amp_dtype
 
 from .transfer_probes import pairs as transfer_pairs
-
 
 # Keep the second column of prompts out of checkpoint selection.
 _PROMPTS = (
@@ -47,6 +45,8 @@ _SHORT = 16
 
 def _samples(model, tokenizer, device, final):
     eod = tokenizer.control_token_ids["<END_OF_DOCUMENT>"]
+    eligible = repetition_mask(tokenizer, device)
+    sampling = Sampling(temperature=_TEMPERATURE)
     for category, regular, held_out in _PROMPTS:
         prompt = held_out if final else regular
         ids = torch.tensor([tokenizer.encode(prompt)], device=device)
@@ -55,8 +55,8 @@ def _samples(model, tokenizer, device, final):
             raise ValueError(f"No context left for continuation: {prompt!r}")
         dtype = amp_dtype() if model.embeddings.token_embedding.weight.dtype == torch.float32 else None
         for seed in _SEEDS:
-            decoder = GraphDecode(model, ids, vocabulary=tokenizer.vocabulary, autocast_dtype=dtype,
-                                  temperature=_TEMPERATURE, generator=torch.Generator(device=device).manual_seed(seed))
+            decoder = GraphDecode(model, ids, eligible=eligible, autocast_dtype=dtype, sampling=sampling,
+                                  generator=torch.Generator(device=device).manual_seed(seed))
             tokens = list(decoder.tokens(budget, {eod}))
             del decoder  # Release the capture and KV cache before the next prefill.
             ended = tokens[-1] == eod

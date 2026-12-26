@@ -24,8 +24,8 @@ from focus_plan import NUMBERS, QUESTIONS, replay, scene
 from lesson_plan import Plan
 from posttrain import _state
 from rollouts import generate, outcome
-from score_assistant import load
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 
 
 class Opening:
@@ -135,7 +135,7 @@ def mine(checkpoint, blocks):
         raise ValueError('Mine from a frozen posttrain.py assistant, not a policy-only checkpoint')
     del parent
     lab = checkpoint.parents[1]
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     held = held_out(lab)
     old = replay(lab, tokenizer, held, 'broad-direct', 16760, 12 * blocks)
     recent = replay(lab, tokenizer, held, 'route-shuffle', 960, 12 * blocks)
@@ -192,7 +192,7 @@ def audit(checkpoint, suite):
         raise ValueError('Use the same checkpoint and development prompts as the unconstrained evaluation')
     items = [(case, row) for case, row in zip(panel, baseline['rows'], strict=True)
              if suite != 'focus-dev' or case['pair'].startswith(('people-', 'lang-'))]
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     items.sort(key=lambda item: len(prefix(tokenizer, item[0])))
     stats = defaultdict(Counter)
     for batch in batched(items, 36):

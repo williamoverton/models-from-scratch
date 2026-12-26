@@ -14,15 +14,15 @@ from time import monotonic
 import torch
 from cf_plan import completion, operation, prefix
 from cf_rewards import SAMPLES, draw, sample
-from reply import mask_runtime_tokens
 from rollouts import outcome
-from score_assistant import load
 from shared._checkpoint_io import atomic_save, lock_run
 from shared.precision import autocast, use_bf16
 from tool_calling.batching import IGNORE_TARGET, Record, pack_batch
 from tool_calling.prepare_data import _sha256
 from tool_calling.settings import ADAMW_OPTIONS, MICROBATCH_TOKENS
+from tool_calling.tool_base import load_assistant
 from tool_calling.training import _backward
+from tool_calling.turn import mask_runtime_tokens
 from torch.nn import functional as F
 
 RATE = 2e-6
@@ -121,7 +121,7 @@ def train(checkpoint, run, steps, rloo, planned):
         if evidence['sha256'] != parent or not evidence['overall'].get('mixed'):
             raise ValueError('Audit this checkpoint and check for mixed rewards before training')
     torch.manual_seed(442)
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     device = next(model.parameters()).device
     optimizer = torch.optim.AdamW(model.parameters(), lr=RATE, **ADAMW_OPTIONS)
     scaler = torch.amp.GradScaler('cuda', enabled=not use_bf16(), init_scale=2048.)

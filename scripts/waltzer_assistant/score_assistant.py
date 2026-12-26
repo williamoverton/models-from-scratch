@@ -16,31 +16,12 @@ from time import monotonic
 import torch
 from assess import _call_scores
 from assistant_panels import NUMBER, panels, v3_cases
-from model_tokenizer import Tokenizer
 from shared.precision import autocast
 from tool_calling.batching import IGNORE_TARGET, Record, pack_batch
-from tool_calling.framing import format_prefix, format_record
+from tool_calling.framing import format_prefix, format_record, spaced_case
 from tool_calling.prepare_data import _sha256
-from tool_calling.tool_base import ToolBase
-from tool_calling.training import _base_model
+from tool_calling.tool_base import load_assistant
 from torch.nn.utils.rnn import pad_sequence
-from word_boundaries import spaced_case
-
-
-def load(lab, path):
-    """Load only weights for evaluation, leaving Adam's arrays mapped on disk."""
-    base = ToolBase.load(lab / 'base')
-    tokenizer = Tokenizer.load(base.directory / 'tokenizer.json')
-    if _sha256(base.directory / 'tokenizer.json') != base.tokenizer_sha256:
-        raise ValueError('Tokenizer mismatch')
-    device = torch.device('cuda', torch.cuda.current_device())
-    model = _base_model(base, device)
-    state = torch.load(path, weights_only=True, mmap=True, map_location='cpu')
-    if (state['identity']['base'] != _sha256(base.directory / 'model.safetensors')
-            or state['identity']['tokenizer'] != base.tokenizer_sha256):
-        raise ValueError('Assistant checkpoint belongs to another base')
-    model.load_state_dict(state['model'])
-    return model.eval(), tokenizer
 
 
 def call_scores(model, tokenizer, requests):
@@ -243,7 +224,7 @@ def evaluate(lab, path, split, *, spaced):
     output = path.with_name(f'{split}-{path.stem}.json')
     if output.exists() or path.name == 'latest.pt':
         raise ValueError('Score a distinct immutable snapshot, once per split')
-    model, tokenizer = load(lab, path)
+    model, tokenizer = load_assistant(lab, path)
     examples = list(panels(lab, split))
     digest = sha256(json.dumps(examples, sort_keys=True).encode()).hexdigest()
     if spaced:

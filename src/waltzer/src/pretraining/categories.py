@@ -1,22 +1,20 @@
 """Continue a category with new items. Keep free text separate from word ranking."""
 
 import argparse
+import json
 from hashlib import sha256
 from itertools import batched
-import json
 from pathlib import Path
 
-from model_tokenizer import Tokenizer
 import torch
-
+from model_tokenizer import Tokenizer
 from shared.config import checkpoint_config
-from shared.decoding import GraphDecode
+from shared.decoding import GraphDecode, Sampling, repetition_mask
 from shared.model import LanguageModel
 from shared.precision import amp_dtype, autocast
 
 from .coherence import _scores
 from .train_tokenizer import TOKENIZER
-
 
 # First two examples go into the prompt. The remaining six are for scoring only:
 # they never constrain the words the sampler can produce.
@@ -53,7 +51,8 @@ def _sample(model, tokenizer, prompt, seed, mask):
     if ids.size(1) + _LIMIT > model.embeddings.context_length:
         raise ValueError('List exceeds the context length.')
     eod = tokenizer.control_token_ids['<END_OF_DOCUMENT>']
-    decoder = GraphDecode(model, ids, vocabulary=tokenizer.vocabulary, autocast_dtype=amp_dtype(), temperature=0.9,
+    decoder = GraphDecode(model, ids, eligible=repetition_mask(tokenizer, ids.device), autocast_dtype=amp_dtype(),
+                          sampling=Sampling(),
                           generator=torch.Generator(device='cuda').manual_seed(seed), first_token_mask=mask)
     tokens = list(decoder.tokens(_LIMIT, {eod}))
     text = prefix + tokenizer.decode(tokens, skip_control_tokens=True)

@@ -12,8 +12,10 @@ from pathlib import Path
 
 import torch
 from neighbour_panel import cases
-from score_assistant import answers, autocast, call_scores, load, spaced_case
+from score_assistant import answers, autocast, call_scores
+from tool_calling.framing import spaced_case
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 
 
 def _absence(reply):
@@ -53,7 +55,7 @@ def evaluate(checkpoint):
     output = checkpoint.with_name(f'neighbour-{checkpoint.stem}.json')
     if output.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct immutable checkpoint')
-    model, tokenizer = load(checkpoint.parents[1], checkpoint)
+    model, tokenizer = load_assistant(checkpoint.parents[1], checkpoint)
     trios = [tuple(map(spaced_case, t)) for t in cases()]
     panel = sha256(json.dumps(trios, sort_keys=True).encode()).hexdigest()
     with autocast():

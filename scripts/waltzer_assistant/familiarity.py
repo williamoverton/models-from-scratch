@@ -14,8 +14,9 @@ from random import Random
 import torch
 from call_confidence import _decision
 from neighbour_lessons import group
-from score_assistant import autocast, load
+from score_assistant import autocast
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 
 
 def examples():
@@ -40,7 +41,7 @@ def evaluate(checkpoint):
     path = checkpoint.with_name(f'familiarity-{checkpoint.stem}.json')
     if path.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct immutable checkpoint')
-    model, tokenizer = load(checkpoint.parent.parent, checkpoint)
+    model, tokenizer = load_assistant(checkpoint.parent.parent, checkpoint)
     cases = list(examples())
     report = {'sha256': _sha256(checkpoint)}
     with autocast():

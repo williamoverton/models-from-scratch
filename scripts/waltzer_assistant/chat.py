@@ -6,16 +6,13 @@ uv run --locked python scripts/waltzer_assistant/chat.py [checkpoint.pt]
 import argparse
 from pathlib import Path
 
-from reply import reply
-from score_assistant import load
+from tool_calling.inference import Assistant, ReplySettings
 
 DEFAULT_CHECKPOINT = Path('trained-models/waltzer/assistant-think-20261225/focus-tool-direct/step-6000.pt')
 
 
-def chat(checkpoint: Path) -> None:
-    """Keep the model loaded and retain only completed exchanges in memory."""
-    print(f'Loading {checkpoint} ...')
-    model, tokenizer = load(checkpoint.parent.parent, checkpoint)
+def chat(assistant: Assistant, settings: ReplySettings) -> None:
+    """Own the conversation here, not on the model shared by inference requests."""
     messages = []
     print('Waltzer ready. /reset clears the conversation. /quit exits.')
     while True:
@@ -31,8 +28,8 @@ def chat(checkpoint: Path) -> None:
 
         messages.append({'role': 'user', 'content': text})
         try:
-            response = reply(model, tokenizer, {'tools': [], 'messages': messages}, spaced=False)
-        except ValueError as error:
+            response = assistant.reply(messages, settings=settings)
+        except (ValueError, FloatingPointError) as error:
             response = {'error': str(error)}
 
         # Don't feed a failed generation back as an assistant turn.
@@ -44,10 +41,37 @@ def chat(checkpoint: Path) -> None:
         print('Waltzer:', response['content'].strip())
 
 
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('checkpoint', type=Path, nargs='?', default=DEFAULT_CHECKPOINT)
+def main() -> None:
+    """Validate sampling options before loading the CUDA checkpoint."""
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    parser.add_argument('checkpoint', type=Path, nargs='?', default=DEFAULT_CHECKPOINT, help='Local assistant snapshot')
+    parser.add_argument('--temperature', type=float, default=ReplySettings.temperature,
+                        help='Sampling temperature; 0 picks the highest adjusted score')
+    parser.add_argument('--top-k', type=int, default=ReplySettings.top_k, help='Number of candidate tokens')
+    parser.add_argument('--top-p', type=float, default=ReplySettings.top_p, help='Probability mass to keep after top-k')
+    parser.add_argument('--repetition-penalty', type=float, default=ReplySettings.repetition_penalty,
+                        help='Penalty factor for recent answer tokens; 1 disables it')
+    parser.add_argument('--phrase-penalty', type=float, default=ReplySettings.phrase_penalty,
+                        help='Logit cost per repeated four-token phrase across replies; 0 disables it')
+    parser.add_argument('--max-new-tokens', type=int, default=ReplySettings.max_new_tokens,
+                        help='Token budget including any private operation and stop')
+    parser.add_argument('--seed', type=int, help='Repeatable per-request seed')
+    parser.add_argument('--spaced', action='store_true', help='Use word boundaries for a pre-THINK checkpoint')
+    args = parser.parse_args()
     try:
-        chat(parser.parse_args().checkpoint)
+        settings = ReplySettings(temperature=args.temperature, top_k=args.top_k, top_p=args.top_p,
+                                 repetition_penalty=args.repetition_penalty, phrase_penalty=args.phrase_penalty,
+                                 max_new_tokens=args.max_new_tokens, seed=args.seed)
+    except ValueError as error:
+        parser.error(str(error))
+
+    print(f'Loading {args.checkpoint} ...')
+    assistant = Assistant.from_checkpoint(args.checkpoint, spaced=args.spaced)
+    chat(assistant, settings)
+
+
+if __name__ == '__main__':
+    try:
+        main()
     except (EOFError, KeyboardInterrupt):
         print()

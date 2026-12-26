@@ -27,8 +27,8 @@ from cf_plan import prefix
 from external_transfer import _EXCLUDE
 from model_tokenizer import Tokenizer
 from neighbour_lessons import _REFUSALS
-from score_assistant import load
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 
 _SOURCE = '8c3694e583eeeb8dbc297e6cd90da70efc68efa4b6adb7227523e828c6b7b14c'
 _LABELS = ('tool_call', 'request_for_info', 'cannot_answer')
@@ -179,7 +179,7 @@ def _evaluate(lab, checkpoint, panel, panel_hash, selection):
     output = lab / 'reports' / f'when-{root.name}-{checkpoint.parent.name}-{checkpoint.stem}.json'
     if output.exists():
         raise FileExistsError(output)
-    model, tokenizer = load(root, checkpoint)
+    model, tokenizer = load_assistant(root, checkpoint)
     digest = sha256()
     for group in panel:
         prompts = _render(tokenizer, group)

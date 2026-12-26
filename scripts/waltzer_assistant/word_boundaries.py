@@ -15,19 +15,6 @@ from model_tokenizer import Tokenizer
 from tool_calling.prepare_data import _sha256
 
 
-def spaced_case(case):
-    """Open user text and each argument with a space. Names, roles and expected replies stay intact."""
-    messages = []
-    for msg in case['messages']:
-        if msg['role'] == 'user':
-            msg = {**msg, 'content': ' ' + msg['content']}
-        elif 'tool_call' in msg:
-            call = msg['tool_call']
-            msg = {**msg, 'tool_call': {**call, 'arguments': [' ' + v for v in call['arguments']]}}
-        messages.append(msg)
-    return {**case, 'messages': messages}
-
-
 def spaced_row(tokenizer, family, row, stats):
     """Re-encode complete fields. Never add a role or include a masked token in the loss."""
     ids = tokenizer.control_token_ids

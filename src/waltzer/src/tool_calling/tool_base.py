@@ -1,8 +1,8 @@
-"""Read the artifacts needed to initialize tool training from a Waltzer release."""
+"""Read Waltzer base releases and their assistant checkpoints."""
 
-from dataclasses import dataclass
-from hashlib import sha256
 import json
+from dataclasses import dataclass
+from hashlib import file_digest, sha256
 from pathlib import Path
 
 from shared.config import ModelConfig
@@ -44,3 +44,40 @@ class ToolBase:
             return data
         except (OSError, ValueError) as error:
             raise ValueError(f"Cannot use Waltzer Base tokenizer {path}: {error}") from error
+
+
+def load_assistant(lab: Path, path: Path):
+    """Load a complete assistant for evaluation, leaving optimizer arrays mapped on disk."""
+    import torch
+    from model_tokenizer import Tokenizer
+    from safetensors import safe_open
+    from shared.model import LanguageModel
+
+    base = ToolBase.load(lab / "base")
+    tokenizer_path = base.directory / "tokenizer.json"
+    tokenizer = Tokenizer.load(tokenizer_path)
+    with tokenizer_path.open("rb") as stream:
+        if file_digest(stream, "sha256").hexdigest() != base.tokenizer_sha256:
+            raise ValueError("Tokenizer mismatch")
+
+    device = torch.device("cuda", torch.cuda.current_device())
+    base_path = base.directory / "model.safetensors"
+    with torch.device("meta"):
+        model = LanguageModel(base.vocab_size, base.config)
+    # Check the release header without materializing a second set of weights.
+    with safe_open(str(base_path), framework="pt", device="cpu") as archive:
+        expected = model.state_dict()
+        if ((archive.metadata() or {}).get("weight_format") is not None
+                or set(archive.keys()) != expected.keys()
+                or any(archive.get_slice(key).get_dtype() != "F32"
+                       or archive.get_slice(key).get_shape() != list(value.shape)
+                       for key, value in expected.items())):
+            raise ValueError(f"Expected a matching unquantized FP32 Waltzer Base at {base_path}")
+
+    state = torch.load(path, weights_only=True, mmap=True, map_location="cpu")
+    with base_path.open("rb") as stream:
+        if (state["identity"]["base"] != file_digest(stream, "sha256").hexdigest()
+                or state["identity"]["tokenizer"] != base.tokenizer_sha256):
+            raise ValueError("Assistant checkpoint belongs to another base")
+    model.load_state_dict(state["model"], strict=True, assign=True)
+    return model.to(device=device, dtype=torch.float32).eval(), tokenizer

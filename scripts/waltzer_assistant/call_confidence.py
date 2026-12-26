@@ -12,9 +12,10 @@ from pathlib import Path
 import torch
 from external_transfer import menus
 from neighbour_panel import cases
-from score_assistant import autocast, load, spaced_case
-from tool_calling.framing import format_prefix
+from score_assistant import autocast
+from tool_calling.framing import format_prefix, spaced_case
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 from torch.nn.utils.rnn import pad_sequence
 
 
@@ -44,7 +45,7 @@ def evaluate(checkpoint):
     output = checkpoint.with_name(f'confidence-{checkpoint.stem}.json')
     if output.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct immutable snapshot')
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     api, absent = zip(*menus(lab), strict=True)
     offered, near, far = zip(*cases(), strict=True)
     report = {'sha256': _sha256(checkpoint)}

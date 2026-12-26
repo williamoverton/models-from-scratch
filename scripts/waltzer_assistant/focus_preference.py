@@ -19,13 +19,13 @@ from cf_policy import _record
 from focus_panel import held_out
 from focus_plan import replay
 from posttrain import _state, _update
-from reply import mask_runtime_tokens
-from score_assistant import load
 from shared._checkpoint_io import atomic_save, lock_run
 from shared.precision import autocast, use_bf16
 from tool_calling.batching import IGNORE_TARGET, Record, pack_batch
 from tool_calling.prepare_data import _sha256
 from tool_calling.settings import ADAMW_OPTIONS, MICROBATCH_TOKENS
+from tool_calling.tool_base import load_assistant
+from tool_calling.turn import mask_runtime_tokens
 from torch.nn import functional as F
 
 BETA = 0.1
@@ -118,7 +118,7 @@ def train(checkpoint, run, epochs, dpo):
     batches = list(batched(pairs, 6))
     held = held_out(lab)
     torch.manual_seed(43)
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     device = next(model.parameters()).device
     started = monotonic()
     reference = _reference(model, tokenizer, batches, device, dpo) if dpo else [None] * len(batches)

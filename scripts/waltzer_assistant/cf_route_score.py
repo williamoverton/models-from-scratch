@@ -12,8 +12,8 @@ from hashlib import sha256
 from pathlib import Path
 
 from rollouts import observation, predict
-from score_assistant import load
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 
 
 def _panel(suite):
@@ -102,7 +102,7 @@ def _score(lab, checkpoint, suite, cases):
     dest = lab / 'reports' / f'{suite}-{name}.json'
     if checkpoint.name == 'latest.pt' or dest.exists():
         raise ValueError(f'Use a new immutable checkpoint: {dest}')
-    model, tokenizer = load(checkpoint.parents[1], checkpoint)
+    model, tokenizer = load_assistant(checkpoint.parents[1], checkpoint)
     groups = defaultdict(list)
     rows = []
     for case, turn in zip(cases, predict(model, tokenizer, cases), strict=True):

@@ -14,10 +14,11 @@ from random import Random
 import torch
 from external_transfer import menus
 from neighbour_panel import cases as neighbours
-from score_assistant import answers, call_scores, load
+from score_assistant import answers, call_scores
 from shared.precision import autocast
+from tool_calling.framing import spaced_case
 from tool_calling.prepare_data import _sha256
-from word_boundaries import spaced_case
+from tool_calling.tool_base import load_assistant
 
 
 def _public(lab):
@@ -131,7 +132,7 @@ def _clause_order(checkpoint):
                     for i, tool in enumerate(tools)]
             requests.append({**case, 'tools': menu})
     digest = sha256(json.dumps(requests, sort_keys=True).encode()).hexdigest()
-    model, tokenizer = load(checkpoint.parents[1], checkpoint)
+    model, tokenizer = load_assistant(checkpoint.parents[1], checkpoint)
     with autocast():
         scores = call_scores(model, tokenizer, requests)
     groups = [scores[i:i+8] for i in range(0, len(scores), 8)]
@@ -162,7 +163,7 @@ def evaluate(checkpoint, final):
             tasks.append(task)
     cases, margins = zip(*_requests(tasks, final), strict=True)
     digest = sha256(json.dumps([cases, problems], sort_keys=True).encode()).hexdigest()
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     with autocast():
         scores = call_scores(model, tokenizer, cases)
         replies = answers(model, tokenizer, [x for x, _ in problems], budget=8) if problems else []

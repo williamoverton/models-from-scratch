@@ -12,8 +12,8 @@ from time import monotonic
 
 from cf_plan import DEV_GROUPS, FAMILIES, completion, operation
 from rollouts import observation, predict
-from score_assistant import load
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 
 # Overlapping contrasts deliberately share a denominator, not independent observations.
 CONTRASTS = {
@@ -112,7 +112,7 @@ def evaluate(lab, checkpoint, suite, cases):
     if checkpoint.name == 'latest.pt' or dest.exists():
         raise ValueError(f'Score a distinct immutable checkpoint once per panel: {dest}')
     digest = sha256(json.dumps(cases, sort_keys=True).encode()).hexdigest()
-    model, tokenizer = load(checkpoint.parents[1], checkpoint)
+    model, tokenizer = load_assistant(checkpoint.parents[1], checkpoint)
     turns = predict(model, tokenizer, cases, limit=96)
     rows = []
     for case, turn in zip(cases, turns, strict=True):

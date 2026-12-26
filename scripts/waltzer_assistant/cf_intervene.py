@@ -14,8 +14,8 @@ from pathlib import Path
 from cf_plan import prefix
 from cf_score import panel
 from rollouts import generate, outcome, predict
-from score_assistant import load
 from tool_calling.prepare_data import _sha256
+from tool_calling.tool_base import load_assistant
 
 # Paired requests have different correct final outputs. The model may generate
 # identical operations anyway; this is informative, not grounds for exclusion.
@@ -131,7 +131,7 @@ def run(checkpoint, *, subtotal):
     dest = lab / 'reports' / f'{name}-{checkpoint.parent.name}-{checkpoint.stem}.json'
     if dest.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use an unmeasured, frozen planning checkpoint')
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     if subtotal:
         cases = [case for case in panel(lab, 'subtotal') if 'subtotal' in case]
         by_task = _subtotals(model, tokenizer, cases)

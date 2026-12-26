@@ -12,12 +12,11 @@ from pathlib import Path
 import torch
 from assistant_panels import v3_cases
 from external_transfer import menus
-from score_assistant import load
 from shared.precision import autocast
 from tool_calling.batching import IGNORE_TARGET, Record, pack_batch
-from tool_calling.framing import format_record
+from tool_calling.framing import format_record, spaced_case
 from tool_calling.prepare_data import _sha256
-from word_boundaries import spaced_case
+from tool_calling.tool_base import load_assistant
 
 
 def regions(tokens, ids, space):
@@ -98,7 +97,7 @@ def run(checkpoint):
     if path.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct frozen checkpoint')
     lab = checkpoint.parent.parent
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     with autocast():
         report = {'sha256': _sha256(checkpoint),
                   'v3': _panel(model, tokenizer, (c for group, _, c in v3_cases() if group == 'v3')),

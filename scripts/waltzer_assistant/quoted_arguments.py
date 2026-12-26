@@ -12,10 +12,11 @@ from pathlib import Path
 import torch
 from assistant_panels import v3_cases
 from external_transfer import menus
-from score_assistant import answers, call_scores, load
+from score_assistant import answers, call_scores
 from shared.precision import autocast
+from tool_calling.framing import spaced_case
 from tool_calling.prepare_data import _sha256
-from word_boundaries import spaced_case
+from tool_calling.tool_base import load_assistant
 
 _QUOTE = re.compile(r'''(?<!\w)["'“‘`]''')
 
@@ -77,7 +78,7 @@ def run(checkpoint):
     if path.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct frozen checkpoint')
     lab = checkpoint.parent.parent
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     with autocast():
         results = {'api': _api(model, tokenizer, lab), 'v3': _score(
             model, tokenizer, ((i, c) for group, i, c in v3_cases() if group == 'v3'))}

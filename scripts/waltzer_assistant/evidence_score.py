@@ -11,10 +11,11 @@ from pathlib import Path
 
 import torch
 from qualitative_pairs import quartz, ropes
-from score_assistant import _words, answers, load
+from score_assistant import _words, answers
 from shared.precision import autocast
+from tool_calling.framing import spaced_case
 from tool_calling.prepare_data import _sha256
-from word_boundaries import spaced_case
+from tool_calling.tool_base import load_assistant
 
 
 def _decisions(model, tokenizer, pairs):
@@ -43,7 +44,7 @@ def run(checkpoint):
     if path.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct frozen checkpoint')
     lab = checkpoint.parent.parent
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     report = {'sha256': _sha256(checkpoint)}
     with autocast():
         for name, source in [('quartz', quartz), ('ropes', ropes)]:

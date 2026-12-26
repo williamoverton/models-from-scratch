@@ -14,14 +14,43 @@ From the workspace root on the training machine, start a text-only conversation 
 uv run --locked python scripts/waltzer_assistant/chat.py
 ```
 
-Type one message per line. The model stays loaded on CUDA and remembers completed turns until you type `/reset` or exit with `/quit`. Nothing is saved to disk. If the context fills up, use `/reset`. To chat with the earlier reference instead, pass its checkpoint:
+Type one message per line. The model stays loaded on CUDA and remembers completed turns until you type `/reset` or exit with `/quit`. Nothing is saved to disk. If the context fills up, use `/reset`. A failed or unfinished reply doesn't enter the conversation.
+
+Chat [samples](architecture.md#cached-generation) rather than always taking the most likely token. It also discourages copying phrases from its own recent answers. This can break a loop, but it doesn't teach Waltzer to answer a question it couldn't answer before. For a repeatable comparison, try the same question with and without a greeting first:
+
+```sh
+uv run --locked python scripts/waltzer_assistant/chat.py --seed 42 --temperature 0.8
+```
+
+- `--temperature 0` picks the highest score **after** penalties and control filtering. `--top-k` and `--top-p` only affect sampling.
+- `--repetition-penalty 1` disables the current answer's token penalty. `--phrase-penalty 0` disables the cross-turn phrase penalty. Both penalties are soft, so names and numbers can still repeat.
+- `--max-new-tokens` defaults to 256, including any private operation and the stop token. The request must fit the checkpoint's context. THINK checkpoints use word boundaries automatically. Use `--spaced` for earlier checkpoints trained with them.
+
+To chat with the earlier reference instead, pass its checkpoint:
 
 ```sh
 uv run --locked python scripts/waltzer_assistant/chat.py \
   trained-models/waltzer/assistant-think-20261225/route-shuffle/step-6000.pt
 ```
 
-For single questions or simulated tool calls, use `reply.py` below.
+For the original greedy research protocol, use `reply.py` below. Its scores are not sampled chat results.
+
+### Call the assistant from Python
+
+With the same local checkpoints and workspace environment, load the weights once. Pass a complete conversation to each call. The [inference module](../src/tool_calling/inference.py) has no terminal or network dependency.
+
+```python
+from pathlib import Path
+from tool_calling.inference import Assistant, ReplySettings
+
+lab = Path("trained-models/waltzer/assistant-think-20261225")
+assistant = Assistant.from_checkpoint(lab / "focus-tool-direct/step-6000.pt")
+history = [{"role": "user", "content": "What is 5 plus 6? Just the number."}]
+answer = assistant.reply(history, settings=ReplySettings(seed=42))
+print(answer)
+```
+
+The result is an assistant message or an `error`, not a stream of intermediate tokens. Invalid inputs such as an overlong prompt raise `ValueError`. Keep each conversation's history in the caller and run requests sequentially on a GPU. Pass `tools=` with the declarations shown below to allow a `tool_call` proposal instead of text. The model never runs it.
 
 ## Try the selected local checkpoint
 

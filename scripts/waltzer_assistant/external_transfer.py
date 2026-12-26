@@ -15,10 +15,11 @@ from random import Random
 import pyarrow.parquet as pq
 import torch
 from evidence_lessons import entailment, reviews
-from score_assistant import answers, call_scores, load
+from score_assistant import answers, call_scores
 from shared.precision import autocast
+from tool_calling.framing import spaced_case
 from tool_calling.prepare_data import _sha256
-from word_boundaries import spaced_case
+from tool_calling.tool_base import load_assistant
 
 # Broad categories only: avoid unrelated data and don't silently substitute one
 # API for another with the same purpose when constructing a missing-tool case.
@@ -151,7 +152,7 @@ def score(lab, checkpoint, spaced, final):
     path = checkpoint.with_name(f'{name}-{checkpoint.stem}.json')
     if path.exists() or checkpoint.name == 'latest.pt':
         raise ValueError('Use a distinct frozen checkpoint')
-    model, tokenizer = load(lab, checkpoint)
+    model, tokenizer = load_assistant(lab, checkpoint)
     with autocast():
         results = {'math': list(_math(model, tokenizer, lab, spaced, final))}
         if not final:
