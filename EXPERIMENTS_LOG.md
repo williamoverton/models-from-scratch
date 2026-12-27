@@ -5150,6 +5150,70 @@ ROPES validation contexts. 978 freely decoded answers, no option masking,
 no credit for guessing a fixed position twice. It's a filtered diagnostic,
 not an official benchmark score. The final everyday chats remain sealed.
 
+### 04:54 UTC · Better extraction scores can hide worse answers
+
+`focus-ground-clean-20261227/step-2048.pt` (`47d0ec7abffd`, cumulative
+51,768) completed in 683 s after freezing student histories. 4,083 real
+first replies, 3,178 different from the reference; 13 invalid replies
+used recorded history. Exposure `a9e423c910c2`. 33,434 active reference
+tokens, 1,685,972 LFM3 input tokens, 29,498 aligned events, mean explicit
+mass 95.5%, one recovered overflow, 4,637 MiB peak. No teacher filtering.
+
+**Reject the continuation.** Against its 49,720-update parent, controlled
+exact rose 199 → 211 and complete controlled groups 20 → 25. But everyday
+turns fell 61 → 54 and whole conversations 11 → 9. False `UNKNOWN` on
+answerable questions fell 34 → 22; correct abstention on missing answers
+fell even more, 55 → 36. We taught it to guess. Reading 203 → 178, both
+tool paths 40 → 30, all orders 89 → 81, arithmetic 978 → 971, focus
+1,352 → 1,248 (paired difference −104 [−135, −75]).
+
+The new public development check exposed a problem with comparing literal
+strings alone. Below, **literal / after trimming outer whitespace only**.
+No change to the scorer or model.
+
+| Public validation subset | Original 44,600 | Parent 49,720 | Grounded 51,768 |
+| --- | ---: | ---: | ---: |
+| ARC-Easy letter /200 | 51 / 51 | 50 / 50 | 49 / 49 |
+| ARC-Easy option text /200 | 0 / 46 | 1 / 35 | 8 / 29 |
+| CommonsenseQA letter /200 | 40 / 40 | 44 / 44 | 51 / 51 |
+| CommonsenseQA option text /200 | 0 / 58 | 0 / 37 | 4 / 27 |
+| QuaRTz two-choice /78 | 1 / 46 | 7 / 32 | 30 / 31 |
+| ROPES extraction /100 | 0 / 41 | 13 / 13 | 18 / 19 |
+
+On QuaRTz, answers with extra whitespace fell 46 → 1 between the last
+two columns. Both variants correct after trimming stayed at **3/39**.
+The original often printed a leading space but still chose the better
+answer. Formatting is useful for apps. This is not evidence that the new
+student understands more. Letter results are near chance. Preserve the
+original and test protecting that earlier reading ability explicitly.
+
+### 04:54 UTC · Teach decisions across different tool protocols
+
+[Tool-call drift](https://arxiv.org/abs/2607.07050) shows that even a
+high-mass shortlist can drop the important decision. [Small-model routing
+variance](https://aclanthology.org/2026.findings-emnlp.2063/) is a reason
+to measure wrong names, incomplete calls and lost call recall separately.
+Neither result establishes that this particular student will benefit.
+
+Starting from `b3ab727f6113`, compare identical labels alone, with an
+extra one-hot decision loss, and with an extra LFM3 decision loss. Each
+batch contains two presentations of the **same request** with opposite
+menu and parameter orders, a genuine clarification, an already answered
+request and two older skill examples. The call labels are from the
+original training split, not the held-out domains or aliases. Every text
+and signature matches its archived interaction after reversing the menu.
+No service executes. 768 updates at 6e−6, extra weight 1.5 per decision.
+
+Local plan `actions-native.jsonl` (`e7a274376095`), runner `1d5480b1b594`.
+Use the teacher's [native tool template](https://huggingface.co/LiquidAI/LFM3-1.7B/blob/f72dfe953f534820b0cbbbff63b003fd2d43ced5/chat_template.jinja)
+with named parameters and Waltzer's own positional format. On 3,072 gates,
+match the probability of calling versus the **entire** complement in each
+vocabulary. Then compare the relative probability of leading pieces for
+1,536 menu-name choices and 3,824 argument choices at the correct field
+boundary. Only compare candidates with disjoint openings in both models.
+16 ambiguous fields retain ordinary supervision only. These are local
+preferences, not probabilities of whole names or an execution guarantee.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
