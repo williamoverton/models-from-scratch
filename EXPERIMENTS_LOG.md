@@ -4634,7 +4634,9 @@ Two diagnostics explain what to investigate:
 
 ## 26 December · Can LFM3 teach the existing assistant?
 
-**Decision: keep the current assistant.** This was a small end-to-end check of distribution training, not a long quality run. The two 15-update copies both missed two more exact turns than their parent. Neither improved follow-ups. No weights were promoted. [Commands and loss](src/waltzer/docs/assistant-distillation.md) · [Decision](design-log/2026-12-26-waltzer-assistant-distillation.md).
+**Overnight result, 27 December.** Keep the original as the chat default. The best development candidate is a useful branch for further training, not a general upgrade. It learned familiar calculations and some tool fields, but transferred poorly to new word problems and still lost track of conversations. See [the retained recipe](#1004-utc--selection-locked-before-opening-confirmation-results), [blind chat review](#1009-utc--confirmation-little-evidence-of-better-conversation), [reading and tool checks](#1011-utc--reading-improved-mostly-at-the-opening-the-service-gain-was-concentrated-on-one-question), and [what to change next](#1033-utc--where-the-regression-started-and-what-to-try-next).
+
+**Initial pilot, before the overnight run.** This was a small end-to-end check of distribution training, not a long quality run. The two 15-update copies both missed two more exact turns than their parent. Neither improved follow-ups. No weights were promoted. [Commands and loss](src/waltzer/docs/assistant-distillation.md) · [Decision](design-log/2026-12-26-waltzer-assistant-distillation.md).
 
 ### Why score reference replies?
 
@@ -6020,6 +6022,39 @@ The story regression is real on this set: two gains, 14 losses, paired differenc
 For 50 cases with both required operands at most 20 **plus distractors**, the new model got 50/50 supplied equations, 6/50 stories. With readable calculators it selected the right method 35 times, the right operands in the right order (or a legal commutation) nine times and both six times. Every correct call produced the correct final answer. **The main gap here is turning the story into the right calculation.** Do not mistake the strong in-distribution balance score for general arithmetic reasoning or replace the original default on that basis.
 
 As a retrospective diagnosis, trace the public **development** partition through the six saved stages and the matched label-only or live alternatives. No additional training or selection, no intermediate models on the 300 questions. The equation-only control used a different teacher-side prompt plan but all 2,048 student tasks and 4,096 rehearsal rows were equal. The assignment comparison, unlike the other three, changes batch layout as well as loss; interpret as a recipe contrast.
+
+### 10:33 UTC · Where the regression started and what to try next
+
+Traced all six retained stages and four alternatives on SVAMP **development** (700 stories, 544 eligible for the calculator). The calculator columns require the right method, operands, argument order where relevant, and the correct final answer after receiving a recorded result. A “wrong input number” means the *wrong* answer exactly matches a whole numeral in the story. It does not identify which network component produced it.
+
+| Saved stage | Story /700 | Supplied equation /700 | Wrong input number /700 | Named calculator /544 | Both menu orders /544 |
+|---|---:|---:|---:|---:|---:|
+| Original | 110 | 373 | 102 | 140 | 102 |
+| Mixed supervised review | 99 | 368 | 150 | 134 | 89 |
+| bAbI turns | 107 | 367 | 134 | 139 | 95 |
+| Equation + LFM3 | 109 | 362 | 131 | 138 | 92 |
+| Tool fields + LFM3 | 103 | 366 | 160 | 126 | 85 |
+| Conversation | 97 | 368 | 158 | 129 | 86 |
+| Combined review + LFM3 | 100 | 370 | 141 | 131 | 88 |
+
+The largest increase in wrong numbers already in the question came **before any LFM3 stage on this path** (+48). The field course added another 29, and the final review removed 17 net. Across the path the increase was 39 [23, 56]. On the separate 300 test items it went 52→62. This pattern accounts for six of 14 lost test answers, not all. Whole calculator successes in both orders fell 14 on development [−26, −2].
+
+**Matched controls.** Given the same student examples, adding the LFM3 distribution at the operator, field and combined-review stages shifted story accuracy by −2, 0 and 0 out of 700. Each shifted complete calculator successes in both orders by +1/544. The field-only supervised alternative already made 159 wrong input-number answers vs 160 with LFM3. The assignment recipe with an extra teacher comparison got 91 vs 97 stories, with a different batch layout. These are separate comparisons at the same parents, not a full teacher-free replay. They point to the lesson mix rather than a single damaging teacher update. No change to the locked selection.
+
+**What to try next.** All 2,624 visible equations in the retained operator and combined-review tasks supplied exactly two numbers. Both were needed, neither exceeded 32. Only 158 put the operands of subtraction or division in the opposite order. There was no need to identify an irrelevant quantity. On 112 of the 217 public one-step test problems the reader had to do just that.
+
+1. Teach **which two numbers matter**, not just the sign. Use public stories with extra quantities. Pair the same facts with different questions and different required arguments. Require the right answer on both versions. Keep some previously solved calculator calls in each review.
+2. Balance missing-field names and rename them during training. Score on unseen names, including compound ones. Separate giving a useful clarification from spelling the exact schema key.
+3. Budget for **complete responses** and follow-ups, not just prompt counts. Use real multi-turn prompts with ordinary short explanations, with the teacher seeing the student's previous answer. Compare against identical supervised examples. Keep one-word tasks where the user actually asked for them. Use a new blind set before making any change to the default.
+
+**Local handoff.** The original remains runnable with the usual no-argument chat command. To try the selected branch without changing it:
+
+```sh
+uv run --locked python scripts/waltzer_assistant/chat.py \
+  trained-models/waltzer/assistant-think-20261225/focus-integrate-live-20261227/step-576.pt
+```
+
+Under `trained-models/waltzer/lfm3-live-20261226/continuations/`, `confirmation.json` `d1557320acfb…` links both optimizer checkpoints, chat commands and 20 model-specific result files. `arithmetic-attribution.json` `4b12626c2b5c…` links the 11 frozen development traces, intervals and scorer versions. Raw prompts, weights, optimizer state and per-example outputs stay local. The training and evaluation scope exited; no remote machines or real tool executions were involved.
 
 ## Research notes and hypotheses
 
