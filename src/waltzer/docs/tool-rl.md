@@ -13,7 +13,7 @@ scripts=scripts/waltzer_assistant
 lab=trained-models/waltzer/assistant-think-20261225
 parent="$lab/release-fields-20261227/step-2560.pt"
 course=trained-models/waltzer/tool-rl-20261227
-run="$lab/tool-rl-20261227"
+run="$lab/tool-stop-control-20261227"
 ```
 
 Only for a **new** course directory:
@@ -33,25 +33,35 @@ Preparation reads the complete structured files to check their hashes and record
 
 ## Start a GPU pilot
 
-After preparing the course, use the same variables. This command **starts GPU work**. `--steps` is a cumulative number of successful updates in the new child, not an increment and not a time estimate.
+Start with supervised practice and distillation (`--no-rl`). This command **starts GPU work**. `--steps` is a cumulative number of successful updates in the new child, not an increment and not a time estimate. When the loss changes, keep the same parent and cached lessons but use a fresh run directory. The old optimizer history belongs to the old objective.
 
 ```sh
 HF_HUB_OFFLINE=1 uv run --locked --group distillation python \
-  "$scripts/tool_rl.py" "$parent" "$course" "$run" --steps 128
+  "$scripts/tool_rl.py" "$parent" "$course" "$run" --no-rl --steps 128
 ```
 
 The launcher first obtains 32 complete teacher lessons. LFM3 runs in a separate process and exits before Waltzer takes the GPU. It generates natively, with longer continuations moving to larger caches. Cases that cannot fit a complete reasoning block and action into Waltzer's context are recorded as exclusions, not cut into short targets. See `teacher/journal.jsonl` for teacher generation and scoring time, token counts, alignment and skips. The first student metrics include a baseline on eight single-call and eight chain tasks.
 
 Each cycle has four optimizer updates:
 
-1. **Distil one demonstration.** Teach the opening `<THINK>`, LFM3's reasoning and its transition into the recorded action. The reasoning objective uses 70% forward KL on aligned byte paths and 30% label loss. It retains unmatched probability. The opening, reasoning and action each get one third of the loss. The call or response and its stop use Waltzer's own labels, not Liquid's public syntax.
-2. **Try a whole workflow.** Draw four independent attempts from Waltzer's current policy. It can start thinking or act directly. Each attempt gets only the observations earned by its own decisions.
+1. **Distil one demonstration.** Learn when to start and end thinking, the reasoning itself and the verified next action.
+2. **Practise the first decision** from a user request, without showing any future tool results.
 3. **Rehearse one earlier lesson.** Rotate the four replay families to protect skills that tool-heavy practice can displace.
-4. **Try a later decision.** Start four more attempts at a randomly selected later state of a different recorded task. This gives practice at using results even while opening calls are unreliable. Supplied history earns no credit. Never compare this success rate to whole-task success.
+4. **Practise a later decision** from the recorded history of a different task. This teaches the model to use results even when its opening calls are unreliable.
 
 Stop with Ctrl-C or SIGTERM. Rerun the same command to continue. The teacher stages unfinished draws, then journals complete lessons. The student finishes the current update and saves `latest.pt` with the optimizer, scaler, random state, cursor and consumed teacher receipt. Increase `--steps` to extend the same run. Don't rebuild the course, replace the cache, or use `latest.pt` as a parent. If the teacher runs out of eligible prompts the launcher stops rather than reusing lessons silently. A new rate or changed objective needs a new child.
 
-For the matched comparison, use a different run path with `--no-rl`. This keeps the same teacher cache, next-action labels, rehearsal order and update count. It tests the contribution of reinforcement learning, **not** the contribution of distillation.
+## How Waltzer learns to finish thinking
+
+Each demonstration gives one third of the loss to the reasoning, one third to the recorded call or answer, and one third to the two THINK boundaries together.
+
+- **Reasoning:** 70% forward KL on aligned byte paths and 30% next-token label loss, including the final transition. Unmatched probability stays in the distribution.
+- **Action:** Waltzer's own labels for the entire call or answer and its stop, not Liquid's tool syntax.
+- **Boundaries:** Half this share teaches `<THINK>`. The other half combines LFM3's stop-versus-continue probabilities (70%) with the observed `<END_THINK>` label (30%). Sum the binary losses over matching one-to-one positions and the actual end. A split token with no aligned stop probability isn't a vote to continue. Don't divide this decision loss by the number of reasoning tokens.
+
+In `progress.jsonl`, `open_nll` and `close_nll` are the losses on the actual markers. `stop_continue_ce` includes earlier decisions to keep thinking. These use the teacher's history. On sampled tasks, compare `think_started` with `think_closed`, check `think_empty` for immediate stops, and use `think_correct` to count correct decisions after a closed block. A lower marker loss alone doesn't demonstrate better tool use. The sampler neither forces thinking nor sets a countdown.
+
+To compare RL with the same supervision, omit `--no-rl` and use a separate run directory. Updates 2 and 4 then add four independent attempts each. Only verified calls reveal results. The later state gets no credit for its supplied history. Don't compare success from a later state to success from the original question.
 
 ## What the reward measures
 

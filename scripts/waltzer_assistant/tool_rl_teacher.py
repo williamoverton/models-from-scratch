@@ -12,7 +12,7 @@ from time import monotonic
 import numpy as np
 import torch
 from cf_plan import completion, lesson, prefix
-from conversation_student import _committed, _hidden, _record
+from conversation_student import _committed, _hidden, _record, _stop_cost
 from conversation_teacher import Lessons, draw_group, publish, render
 from distill_alignment import CommonSupport, Predictions, divergence
 from distill_data import TEACHER
@@ -226,7 +226,7 @@ class ToolLessons:
 
 
 class _Objective:
-    """Equal weight to opening THINK, aligned reasoning, and the complete verified action."""
+    """Divide a demonstration between THINK boundaries, reasoning and the verified action."""
 
     def __init__(self, start, length, ends, ids, mass, ordinary, close):
         self.start, self.length = start, length
@@ -245,7 +245,7 @@ class _Objective:
         ids = torch.as_tensor(self.ids, device=device, dtype=torch.long)
         mass = torch.as_tensor(self.mass, device=device, dtype=torch.float32)
         ends = torch.as_tensor(self.ends, device=device)
-        totals = torch.zeros(4, device=device)
+        totals = torch.zeros(7, device=device)
         answer = int(self.ends[-1])
 
         def score(begin, stop):
@@ -263,35 +263,48 @@ class _Objective:
             scores = score(begin, stop)
             last = ends[event:end] - offset - 1
             first = torch.nn.functional.pad(last[:-1] + 1, (1, 0))
-            kl = divergence(scores[offset - begin:], labels[offset:stop], first, last, ids[event:end],
+            aligned = scores[offset - begin:]
+            kl = divergence(aligned, labels[offset:stop], first, last, ids[event:end],
                             mass[event:end], self.ordinary, self.close, forward_kl=True).sum() / len(ends)
+            nll = torch.nn.functional.cross_entropy(scores, labels[begin:stop], reduction='none')
+            hard = nll[offset - begin:].sum() / (answer - 1)
             totals[1] += kl.detach()
-            # KL conditions on text or END_THINK. CE on Waltzer's own pieces also
-            # penalizes unrelated control tokens outside that conditional support.
-            hard = torch.nn.functional.cross_entropy(scores[offset - begin:], labels[offset:stop], reduction='sum')
-            hard = hard / (answer - 1)
             totals[3] += hard.detach()
-            loss = 0.7 * kl + 0.3 * hard
+
+            # Sum stop/continue decisions over shared prefixes. Averaging over the
+            # block would dilute its single ending as the reasoning gets longer.
+            decisions = _stop_cost(aligned, last, ids[event:end], mass[event:end], self.ordinary, self.close)
+            totals[5] += decisions.detach()
+            boundaries = 0.7 * decisions
             if event == 0:
-                opening = torch.nn.functional.cross_entropy(scores[:1], labels[:1])
-                totals[0] = opening.detach()
-                loss = loss + opening
-            scaler.scale(loss / 3).backward()
+                totals[0] = nll[0].detach()
+                boundaries = boundaries + nll[0]
+            if end == len(self.ends):
+                # The last aligned label is END_THINK, before the first action token.
+                totals[4] = nll[-1].detach()
+                boundaries = boundaries + 0.3 * nll[-1]
+
+            # Split the structural third equally between opening and stopping.
+            loss = (0.5 * boundaries + 0.7 * kl + 0.3 * hard) / 3
+            totals[6] += loss.detach()
+            scaler.scale(loss).backward()
             event, offset = end, stop
         for begin in range(answer, self.length, 192):
             stop = min(begin + 192, self.length)
             ce = torch.nn.functional.cross_entropy(score(begin, stop), labels[begin:stop], reduction='sum')
             ce = ce / (self.length - answer)
             totals[2] += ce.detach()
-            scaler.scale(ce / 3).backward()
+            loss = ce / 3
+            totals[6] += loss.detach()
+            scaler.scale(loss).backward()
         # The detached leaf accumulated already-scaled query AND prefix-key gradients from every tile.
         vectors.backward(states.grad)
-        opening, kl, action, hard = totals.tolist()
-        self.metrics = {'open_nll': opening, 'thinking_kl': kl, 'thinking_ce': hard,
-                        'action_ce': action, 'thinking_events': len(ends),
+        opening, kl, action, hard, closing, decisions, total = totals.tolist()
+        self.metrics = {'open_nll': opening, 'close_nll': closing, 'stop_continue_ce': decisions,
+                        'thinking_kl': kl, 'thinking_ce': hard, 'action_ce': action, 'thinking_events': len(ends),
                         'thinking_tokens': answer - 2, 'action_tokens': self.length - answer,
                         'supervised_tokens': self.length}
-        return (opening + 0.7 * kl + 0.3 * hard + action) / 3
+        return total
 
 
 if __name__ == '__main__':

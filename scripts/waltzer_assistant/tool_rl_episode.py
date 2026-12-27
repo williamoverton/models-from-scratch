@@ -88,6 +88,10 @@ class Episode:
                 'correct_calls': self.calls, 'decisions': len(self.steps),
                 'think_started': sum(bool(t.visible_start or t.planning) for _, t in self.steps),
                 'think_closed': sum(bool(t.visible_start) for _, t in self.steps),
+                'think_empty': sum(t.visible_start == 2 for _, t in self.steps),
+                # Only the verified prefix of this trajectory contains correct decisions.
+                'think_correct': sum(bool(t.visible_start) and i < self.correct
+                                     for i, (_, t) in enumerate(self.steps)),
                 'sampled_tokens': sum(len(t.tokens) for _, t in self.steps)}
 
 
