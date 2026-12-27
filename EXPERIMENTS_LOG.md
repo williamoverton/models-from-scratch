@@ -5947,6 +5947,39 @@ Five improvements, three regressions and 72 ties. **All 16 natural follow-ups sc
 
 **Why the mix matters.** Decoded every masked target in the *retained six stages only*, separating calls and removing THINK spans and control tokens. Counts reconciled with the six plans and 334,737 supervised tokens. Of 51,456 presentations, 10,473 were calls. Of the 40,983 visible text answers, **32,091 were one word, 37,843 were one to three words (92.3%), and only 17 exceeded ten words**. Seven of those 17 included a prior user turn. Overall 5,204 targets contained THINK and 12,473 inputs had multiple user turns. Many opportunities to practise a tool, number or short label, almost none to explain an answer. This does not isolate a cause or imply a model-size ceiling. The next comparison needs to measure the full-answer distribution, not just how many chats are in the input.
 
+### 10:11 UTC · Reading improved mostly at the opening. The service gain was concentrated on one question.
+
+**New CoQA confirmation.** 283 validation stories after deduplication (95 CNN, 94 Gutenberg, 94 Wikipedia), first two questions per story, one reference each. For the second turn the model saw its own first answer. Not the official multi-reference benchmark. Resampled whole stories within source. Local panel `cbed324b0b00…`.
+
+| Metric | Original | Integrated | Paired change [95% interval] |
+|---|---:|---:|---:|
+| Literal answers /566 | 22 | 47 | +25 [14, 37] |
+| Outer whitespace ignored /566 | 39 | 54 | +15 |
+| Normalized /566 | 79 | 94 | +15 [−2, 32] |
+| Normalized first /283 | 37 | 54 | +17 |
+| Normalized follow-up /283 | 42 | 40 | −2 [−15, 11] |
+| Normalized both /283 | 7 | 14 | +7 [0, 14] |
+| Mean token F1, points | 22.99 | 25.75 | +2.76 [−0.59, 6.06] |
+
+Ten of the 25 extra exact answers disappear just by trimming the edges. After normalization the new model gained 26 openings and lost nine. On the second question it gained 20 but lost 22. Wrong verbatim echoes on the second turn rose from 50 to 53. A better chance of getting the first detail, not reliable use of the next one.
+
+**Previously frozen retention panels.** The 864-question focus check improved 330→350, but malformed answers rose 15→19. Text 56→67/216, quantities 108→110/216, service decisions 166→173/432. Initial quantity 32→35/36, intermediate 9→3, final 3→2: very different from familiar signed amounts. On 72 simulated services direct calls improved 36→41 and direct end-to-end results 27→30. Premature attempts at missing information fell 69→57; only four correct clarification questions, three complete clarified paths and **3/72 correct on both paths**, up from two. Nothing was dispatched.
+
+**Public Schema-Guided Dialogue, 632 requests.** These are two independently scored decisions. The later call is given the recorded clarification and value, not evidence that the first reply succeeded. Both must be correct for a paired success.
+
+| Measure | Original | Integrated |
+|---|---:|---:|
+| Correct missing-field question | 103 | 155 |
+| Named the correct field, paraphrases allowed | 115 | 155 |
+| Premature attempts, including malformed | 280 | 253 |
+| Correct call with value supplied | 255 | 249 |
+| Both correct | 51 | 87 |
+| Both, excluding two known normalized overlaps /630 | 50 | 86 |
+
+**All 45 newly correct pairs asked “Which location?”** Nine other pairs regressed. Paired change +36 [22, 50], but location accounts for 329/632 items and moves 42→80. On the remaining 303 it goes 9→7. Outside location and city neither assistant asked the correct question even once in 237 attempts. By tool arity, both decisions correct went 41→77/348 for one field, stayed 10/127 for two and 0/157 for three. This is not a general clarification win.
+
+Checked the retained plans, not just the final scores. 10,473 calls used 696 distinct method names. No exact target method overlap with these 632 public calls **in the six added stages**. Among 3,291 visible question targets with menus, “Which location?” occurred three times, “Which city?” six, and the other 11 required strings never occurred. This rules out simply replaying many copies of these two exact questions overnight, not exposure before the handoff or a preference for familiar field words.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
