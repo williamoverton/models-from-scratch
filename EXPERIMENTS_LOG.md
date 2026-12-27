@@ -5610,6 +5610,42 @@ Keep the same 10,602 true labels and 29,133 review positions as the location stu
 
 [Super-NaturalInstructions](https://github.com/allenai/natural-instructions#license) also has paired [MCScript](https://aclanthology.org/L18-1564/) questions, but task 165 lists the instance license as unknown. Do not mix it into these training courses. Don't treat named train files from a reorganization as proof of the original benchmark split.
 
+### 07:47 UTC · More memory conversations didn't make a better conversationalist
+
+`focus-remind-20261227/step-512.pt` `012489fbce09…`, 51,256 cumulative updates, 1,539 s, 4,534 MiB peak and one recovered FP16 retry. 2,048 requests, 1,684 teacher demonstrations, 784 of those naturally stopped. 61,288 Waltzer tokens, 427,995 native teacher inputs, 74,754 supervised demonstration labels and 85,252 aligned distributions. Mean explicit probability 91.4%.
+
+In the first half, 52/1,024 conversations didn't reach the last question. On the longer second half that was **312/1,024**. A block can include running out of the 64-token student budget. The teacher still scores the reached turn, not the intended later one. KL fell from 2.55 to 2.13 across two *different* mixes, not a held-out loss curve.
+
+Against the aligned equation parent:
+
+- Everyday answers 62 → 59, second answers 21 → 22, whole dialogues 11 → 10. Incorrect repeats fell 34 → 29, but two new unexpected controls and two unterminated turns blocked four follow-ups. When asked about Will and Jo it now answered “Jo” for both names.
+- Controlled answers 196 → 193, complete groups 19 → 19, incorrect repeats unchanged at 129. Passage reading 203 → 196. Focus 1,342 → 1,305.
+- Both tool paths 37 → 33, complete menu groups 96 → 76 (one fixed, 21 broken). The same word problem correct with and without the numeric-only instruction fell 442 → 421 (one fixed, 22 broken). Ordinary worked answers only fell 487 → 483.
+
+Reject the continuation. A longer answer and lower divergence are not the same as a useful response. Try the shorter public questions separately, not on this child.
+
+### 07:47 UTC · Some evidence for LFM3 when filling arguments
+
+`focus-slots-{fields,plain}-20261227/step-576.pt` (`c9a33e66805a`, `5c641c334f03`) both started at `050e6ec33cd5`, same 576 updates at 4e-6 to 51,320. First supervised loss 0.01949837 on both. Only fields added 1.5 times the conditional loss at the 2,880 argument decisions using 377,339 native LFM3 inputs. 152 vs 98 seconds, peak 4,637 vs 1,340 MiB, zero retries.
+
+| Development | Original assistant | Equation parent | Labels only | + LFM3 fields |
+|---|---:|---:|---:|---:|
+| Everyday turns; whole chats | 52; 7 | 62; 11 | 61; 11 | 61; 11 |
+| Controlled turns; complete groups | 209; 27 | 196; 19 | 198; 18 | 199; 18 |
+| Complete menus, two fields /103 | 63 | 62 | 58 | 61 |
+| Complete menus, three fields /100 | 38 | 34 | 33 | 41 |
+| Both service paths /96 | 33 | 37 | 36 | 36 |
+| Premature calls /96 ↓ | 29 | 28 | 12 | 12 |
+| Focus /2,304 | 1,291 | 1,342 | 1,339 | 1,352 |
+| Signed balances /1,152 | 650 | 963 | 991 | 990 |
+| Both word-problem formats /512 | 421 | 442 | 440 | 439 |
+
+The teacher recovered 13 complete menus over label training and lost two (+11/203; paired resampling by request +4 to +19). Example: `bulletin(August, Kent, weather)` became `bulletin(August, Kent, Jazz)`. Nine recoveries were radio cases, four were wildlife; both losses were wildlife. **Not 13 independent domains.** On individual proposals, novel wrong values dropped 104 → 90 while pure ordering errors barely moved (59 → 60). There were 564/812 exact proposals with the teacher, 550 with labels but **566** on the equation parent. The tendency to ask instead of calling comes from the shared curriculum, not specifically the teacher.
+
+Try ordinary extra weight at exactly those same positions, then compare on the [Schema-Guided Dialogue](https://github.com/google-research-datasets/dstc8-schema-guided-dialogue/tree/e852981ae34990f4358979625854259302feaa78) **development** conversations. The separate missing-field **test** split stays for after selection.
+
+**Next conversation fork.** Start from the field student and use `turn-assign.jsonl` `05a2bccf8189…` (manifest `8d2797f5f195…`). The earlier 768 authored situations are new to this lineage's 40,320 training presentations since the handoff, though previously tried in siblings. 640 unique situations have two different answers. Show each pair directly and with the frozen earlier student's actual first replies (`f88f9f55d5a4…`, two recorded fallbacks). LFM3 sees the clean information and current question, 255,424 native inputs. Keep the 128 situations where both answers **should** be identical as 512 ordinary supervised turns, not contrasts. Include 4,608 additional reviews, particularly arguments, missing information and arithmetic. 1,280 steps, 7,680 unique prefixes, 9,876 new and 36,930 review targets. These plans are not weights.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
