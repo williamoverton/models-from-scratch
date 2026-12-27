@@ -6513,6 +6513,32 @@ Resumed at 18:32:37 UTC. `release-boundary-20261227/step-3072.pt` (`834663900c37
 
 **Next, try to repair the tradeoff.** Continue two *experimental* copies of the aligned reader because it has the strongest evidence-copy signal to preserve. Require recovery on tools and check conversation, not just reading. `release-fields-20261227` (`dc62ae0a12fc…`) vs `release-punctuation-20261227` (`7f955e1953a8…`), 2,560 steps at `9e-6`, save every 640. Same ordered 413,060 supervised tokens (`0935f8edfb05…`), same shared batches (`724fdda59cf4…`), origin index `1af28133abb6…`. Quoting changes the input total from 2,602,889 to 2,620,823. No duplicate supervised prefixes found outside the 768 old reviews. Do not select either by training loss.
 
+### 19:00 UTC · Tool practice repaired the reading branch. Quoting didn't win.
+
+`release-fields-20261227/step-2560.pt` (`c07bce66a144…`, 257.62 s) and `release-punctuation-20261227/step-2560.pt` (`7769bc3bf465…`, 255.45 s) reached 50,232 cumulative updates. Each peaked at 3,319 MiB with one recovered overflow. Checked plan offsets, parents, tokenizer, snapshots and optimizer configuration. The user quotes are the only change between the two input plans. Comparisons against the original also include reading, everyday conversation and old skill practice.
+
+| Development measure | Original | Reading parent | Ordinary fields | Quote augmentation |
+|---|---:|---:|---:|---:|
+| Unseen names right in both orders /48 | 31 | 29 | 34 | 33 |
+| Whole call right in both orders /48 | 15 | 10 | 20 | 19 |
+| Of those, SGD /24 and APIGen /24 | 9 + 6 | 7 + 3 | 11 + 9 | 11 + 8 |
+| Exact calls over all positive presentations /96 | 39 | 30 | 48 | 47 |
+| Explicit stock refusal when absent /48 | 46 | 44 | 48 | 48 |
+| Free-text reading answers correct /53 | 7 | 10 | 11 | 11 |
+| Total correct including yes/no /80 | 20 | 25 | 25 | 26 |
+| Reading word F1 | 34.6% | 42.2% | 43.6% | 43.8% |
+| Short greedy conversations, both right /96 | 7 | 5 | 6 | 6 |
+
+The ordinary field course repaired 11 and lost one joint menu case against its own reading parent. Against the original it repaired seven and lost two (net +5, approximate 95% interval −1.3 to +11.3 over 27 target-name groups). Both orders matter. For a three-bedroom apartment in San Jose, the reader repeated `3` for both fields on the rotated menu. The new student recovered the city and the number. That does not make it reliable: 11 of its 96 positive proposals still repeated a field and 12 failed to delimit an argument.
+
+Quote augmentation improved quoted **single** arguments 9 → 12 of 16 positive presentations, but quoted **pairs** fell 2 → 1 of 20. Both-order success net −1/48 against ordinary practice (one repair, two losses). The first `apigen:3233` proposal used the full 8,094 remaining tokens without finishing. It did not enter THINK. The original, reader and ordinary field branch had no such failure on this panel. Keep ordinary field practice for the next comparison.
+
+**Don't overinterpret abstention.** The original gave text 47 times when the requested tool was missing but one was the false assertion that UTF-8 is encryption. The aligned reader sometimes answered a locally solvable question correctly without a function (“Is the letter 'b' a consonant?”). All 48 missing-menu responses from each new branch were stock refusals. That's useful for an unavailable hotel search but unnecessarily unhelpful when a fact is obvious. Separate explicit refusal, no call and usefulness.
+
+**What did we gain in instruction following?** On the 24 Smol-Constraints questions, original / ordinary / quotes passed all measured formatting requirements on 15 / 15 / 13. Blind grading **ignoring format** found 3 / 3 / 5 fully useful answers. Only **3 / 1 / 3** got both right. Asked for a pizza recipe, the ordinary student gave bullets about making pizza sauce suitable for smoothies. No exact prompt, reference or complete training question stem in either format panel among the 1,536 newly selected lessons. Templates and topics recur. `formats-fields-grades.json` `6fc49607e101…`. Separate reading review `6a9bc2400627…` gave 26 / 37 / 37 full credits of 80, subject to the same grading limitations as above.
+
+**Control running.** `release-direct-fields-20261227` starts the exact ordinary plan `dc62ae0a12fc…` at `3f7d22de501c…` rather than `834663900c37…`. This skips the 3,072-update reading phase, not the 2,304 reading examples inside the mixed course. Same `9e-6`, 2,560 steps. Test whether the extra phase earns its time after considering ordinary conversations and tools.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
