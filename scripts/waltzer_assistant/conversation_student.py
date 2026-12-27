@@ -19,6 +19,7 @@ import numpy as np
 import posttrain
 import torch
 from distill_alignment import divergence
+from menu_reference import MenuReference
 from model_tokenizer import Tokenizer
 from shared._checkpoint_io import lock_run
 from shared.model import LoopBlock, _read_blocks
@@ -188,11 +189,13 @@ def _conversation(model, scaler, inputs, targets, lesson, ordinary, stops, batch
 class Update:
     """Keep the same teacher records for all retries of one optimizer step."""
 
-    def __init__(self, lessons, tokenizer, boundary_weight, distill_stops, start_weight):
+    def __init__(self, lessons, tokenizer, boundary_weight, distill_stops, start_weight, menu, step):
         self.lessons = lessons
         self.boundary_weight = boundary_weight
         self.distill_stops = distill_stops
         self.start_weight = start_weight
+        self.menu = menu
+        self.step = step
         self.ordinary = len(tokenizer.vocabulary)
         controls = tokenizer.control_token_ids
         self.stops = (controls['<END_THINK>'], controls['<END_OF_DOCUMENT>'])
@@ -225,7 +228,14 @@ class Update:
             self.metrics['start_kl'] = start_kl / count
         stops = decisions if self.distill_stops else closing + eod
         markers = self.boundary_weight * (opening + stops) / (3 * count)
-        return 0.7 * soft + 0.3 * hard + markers + self.start_weight * start_kl / count
+        loss = 0.7 * soft + 0.3 * hard + markers + self.start_weight * start_kl / count
+        if self.menu is not None:
+            # Score the small original prompts after freeing the long lesson activations.
+            drift = self.menu.loss(model, self.step)
+            scaler.scale(self.menu.weight * drift).backward()
+            self.metrics['menu_kl'] = drift.item()
+            loss += self.menu.weight * self.metrics['menu_kl']
+        return loss
 
 
 def _committed(directory, count):
@@ -256,7 +266,8 @@ def _record(directory, index, previous, chains):
     return raw, digest
 
 
-def train(parent, directory, run, steps, rate, batch_size, save_every, boundary_weight, distill_stops, start_weight, stop):
+def train(parent, directory, run, steps, rate, batch_size, save_every,
+          boundary_weight, distill_stops, start_weight, menu_weight, stop):
     """Bind the immutable manifest and the consumed prefix, never the growing suffix."""
     base = ToolBase.load(parent.parents[1] / 'base')
     base.read_tokenizer()
@@ -290,6 +301,9 @@ def train(parent, directory, run, steps, rate, batch_size, save_every, boundary_
         source['distill_stops'] = True
     if start_weight:
         source['start_weight'] = start_weight
+    menu = MenuReference(parent, menu_weight) if menu_weight else None
+    if menu is not None:
+        source['menu_reference'] = menu.identity
 
     def batches(position, _model):
         """Verify each new record before handing it to the optimizer."""
@@ -301,7 +315,8 @@ def train(parent, directory, run, steps, rate, batch_size, save_every, boundary_
                 lessons.append(Lesson.load(data, tokenizer))
                 position += 1
             receipt['prefix'] = previous.hex()
-            update = Update(lessons, tokenizer, boundary_weight, distill_stops, start_weight)
+            update = Update(lessons, tokenizer, boundary_weight, distill_stops, start_weight,
+                            menu, position // batch_size - 1)
             yield position, 'conversation', [x.row() for x in lessons], update
 
     posttrain.train_batches(base, steps, parent, run, rate, save_every, source, batches,
@@ -324,6 +339,8 @@ def main():
                         help='For the two extra stop losses match LFM3 stop/continue probabilities throughout each span')
     parser.add_argument('--start-weight', type=float, default=0.,
                         help='Extra inverse-position teacher KL, shared between thinking and answer text')
+    parser.add_argument('--menu-weight', type=float, default=0.,
+                        help="Match the frozen parent's opening distribution on its original training menus")
     args = parser.parse_args()
     if min(args.steps, args.batch_size, args.save_every) <= 0 or not isfinite(args.rate) or args.rate <= 0:
         parser.error('Require positive steps, batch size, save interval and finite learning rate')
@@ -333,6 +350,8 @@ def main():
         parser.error('Choose a positive --boundary-weight for stop/continue training')
     if not isfinite(args.start_weight) or args.start_weight < 0:
         parser.error('Start weight must be finite and nonnegative')
+    if not isfinite(args.menu_weight) or args.menu_weight < 0:
+        parser.error('Menu weight must be finite and nonnegative')
     if not args.parent.match('step-*.pt') or args.run.resolve() in (args.parent.resolve().parent, args.directory.resolve()):
         parser.error('Use a frozen step-N.pt parent and a separate child directory')
     stop = Event()

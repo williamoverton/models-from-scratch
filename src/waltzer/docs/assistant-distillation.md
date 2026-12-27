@@ -76,6 +76,8 @@ For a **stop versus continue comparison**, add `--distill-stops` with the same b
 
 For a **response-start comparison**, add `--start-weight 0.25` to the marker run in a separate directory. Keep the complete losses above. Add another 0.125 times the teacher KL for each text span, weighted by inverse position and normalized within that span. The first aligned event gets twice the weight of the second, three times the third, and so on. Restart at the first event of the answer. Stops do not receive this bonus. This tests whether learning how to start a response helps when Waltzer has to supply its own history.
 
+For a separate **tool-retention comparison**, `--menu-weight 0.05` adds a penalty for changing the first decision on four tool menus per update. It needs the frozen parent and the matching training plan, e.g. `$lab/focus-tool-direct.jsonl`. Only the original input up to the first assistant marker is used. Match the parent's probability distribution over text tokens, THINK and TOOL_CALL. No earlier answers or evaluation cases are used as targets. The original LFM3 lessons and their order are unchanged. This costs another copy of Waltzer on the training GPU, not at inference. The default weight is zero.
+
 Interrupt either command with Ctrl+C. Rerun it with the same paths and settings. The teacher resumes from the first request not committed to its journal. The student finishes its current update and saves `latest.pt` with the optimizer, scaler, random state and digest of the consumed lessons. Use an immutable `step-N.pt` for comparisons. The teacher never runs during chat.
 
 ### Measure transfer before the next update

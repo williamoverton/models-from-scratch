@@ -6207,6 +6207,34 @@ The three stop/continue failures contained 7,459, 8,185 and 8,157 re-encoded thi
 
 **Next comparisons.** Keep the marker objective as the reference. Explore whether Waltzer needs a stronger signal when almost none of the teacher's answer is present. Inspired by [Ji et al., NeurIPS 2025](https://proceedings.neurips.cc/paper_files/paper/2025/file/0d6da26625f780df1572cf7c8dc3faa6-Paper-Conference.pdf) but **not** adopting prefix-only training. Add 0.25 times the mean of two separately normalized inverse-position KL losses, one per text span. Keep the complete teacher trajectory and all controls. Compare NLL over the first 16 tokens, full texts, and real completions. Separately test preservation of tool routing without mixing old labels into the LFM3 targets. [Distill and Replay](https://aclanthology.org/2020.coling-main.318/) motivates retaining a distribution on earlier inputs. [Welleck et al.](https://arxiv.org/html/2002.02492v1) give another possible explanation for nontermination: top-k and nucleus can remove a stop token. That has **not** been established as the cause here.
 
+### 12:41 UTC · Response starts and preserving the tool decision
+
+**Teacher through request 354.** Another 96 requests, 274,707 tokens in 632.22 s sampling (669.10 s total). 75 finished in the initial allocation, 89 by 8K, 95 by 16K. The last response finished in a 32K cache. One completion was 16,979 native tokens. Ten more context misses archived and verified, 86 new intact turns including 37 follow-ups. Cumulative 312 complete responses out of 354 requests, 129 follow-ups. LFM3 generated 1,080,806 native tokens. Waltzer learned from 475,699 thinking tokens, 320,412 answer tokens and 936 controls. These are **797,047 student targets**, not 1.08M: different tokenizers and 42 unusable turns. 661,870 aligned events with about 93% mean explicit probability mass plus the tail.
+
+**Two separate treatments against the same marker control.** The 226-lesson snapshots were evaluated on the next 40 demonstrations (25 initial requests, 15 follow-ups). Lower NLL is better. The first 16 tokens are a measurement only. `transfer-226-{a,b}` `d95a2edda364…` and `8b1fa97c2458…`.
+
+| Student | Thinking start | Answer start | Full thinking | Full answer |
+|---|---:|---:|---:|---:|
+| Original | 3.461 | 4.241 | 3.107 | 2.806 |
+| Markers | 2.030 | 3.267 | 2.699 | 2.511 |
+| Markers + inverse-position KL, `8ccfb6f33b2e…` | 1.625 | 2.711 | 2.691 | 2.486 |
+| Markers + menu retention, `be0493eaeb8d…` | 2.027 | 3.261 | 2.700 | 2.511 |
+
+**Starts.** `--start-weight 0.25` improved both start losses on 40/40 turns each against markers. Mean change −0.405 nats for thinking (paired 95% interval −0.466 to −0.346), −0.556 for answers (−0.660 to −0.457). Answer start improved by 0.583 on first requests and 0.511 on follow-ups. Beyond the first 16 tokens of each answer, NLL still fell by 0.016 over the remaining 38,574 tokens (38/40 turns improved). No shortening, teacher screening or changed sampling. This measures the ability to predict the teacher, not to answer unaided.
+
+**Menus.** `--menu-weight 0.05` adds a KL penalty on four first decisions per update against the original assistant. The matching `focus-tool-direct.jsonl` digest `7b8ead9a971a…` is recorded in its checkpoint. The first 6,000 plan updates contain 28,438 tool inputs, 22,357 distinct, 25–267 tokens. Take inputs in their original order only through the first ASSISTANT marker. No earlier answer or label, APIGen evaluation input, or tool execution. Compare the entire legal opening distribution, not just its top token. The first KL was zero before the models diverged. The full LFM3 training stream was identical.
+
+| Top first token after 312 lessons | THINK, chat /100 | TOOL_CALL, available /64 | TOOL_CALL, missing /32 |
+|---|---:|---:|---:|
+| Original assistant | 0 | 62 | 7 |
+| Markers `5ab6fa6db4b2…` | 99 | 18 | 2 |
+| Markers + start `0bfd636e91e4…` | 99 | 20 | 1 |
+| Markers + menu `d0564039329b…` | 99 | 61 | 12 |
+
+Unprotected students favored THINK even on 30–31 missing-tool cases. Restoring calls does not guarantee abstention or correct arguments. Report `openings-312` `88474720057c…`. Compared with 142.37 s and 3,259 MiB peak for the markers, menu preservation cost 171.79 s and 3,464 MiB in training. No extra inference model. Resumed from 226 in both treatments. All four students, including stop/continue `76431dd1cebd…`, reached cumulative update 44,912 with the same receipt `939f8b7436b5…`, no overflow retries and all logged loss components reconciling to within 5e-6.
+
+**Interpretation.** The parent midpoint had only 0.005 mean END_THINK probability at the correct transition versus 0.764 for its stop/continue child. Preserving routing in training looks preferable to globally interpolating weights. The combined student will get the same full turns with both bonuses. [Li et al.](https://aclanthology.org/2025.findings-acl.1301.pdf) warn about long reasoning traces for small students. [Kajitsuka et al.](https://aclanthology.org/2026.emnlp-main.2265.pdf) emphasize measuring against the pre-distillation model. Neither establishes what this 54M model can learn in a few hundred demonstrations. Keep the parent as the benchmark and the original default.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
