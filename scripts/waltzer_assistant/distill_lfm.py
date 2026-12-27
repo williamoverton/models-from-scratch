@@ -3,6 +3,7 @@
 import json
 from dataclasses import dataclass
 from hashlib import sha256
+from itertools import accumulate, pairwise
 from pathlib import Path
 
 import torch
@@ -105,8 +106,8 @@ class LFM3:
         self.model = model.eval().requires_grad_(False).to('cuda')
 
     @torch.inference_mode()
-    def score(self, turns: list[TeacherTurn], top_k: int) -> list[Predictions]:
-        """One causal prefill per batch; return only small FP32 tables, not dense teacher logits."""
+    def score(self, turns: list[TeacherTurn], top_k: int, *, include_opening: bool = False) -> list[Predictions]:
+        """One prefill and bounded projections. Optionally keep the full first public choice per reply."""
         if self.model is None:
             self.load()
         model = self.model
@@ -118,23 +119,31 @@ class LFM3:
         labels = torch.tensor([i for t in turns for i in (*t.answer, self.stop)], device='cuda')
         selected = torch.cat([h[len(t.context) - 1:len(t.context) + len(t.answer)]
                               for h, t in zip(hidden, turns, strict=True)])
-        pieces = []
+        offsets = list(accumulate((len(t.answer) + 1 for t in turns), initial=0))
+        pieces, openings = [], []
         # Bound the large projection even on a batch of long replies.
-        for vectors, target in zip(selected.split(96), labels.split(96), strict=True):
+        chunk_size = 96
+        for start, vectors, target in zip(range(0, len(labels), chunk_size), selected.split(chunk_size),
+                                          labels.split(chunk_size), strict=True):
             logits = model.lm_head(vectors)
             logits[:, len(self.vocab):self.stop] = -torch.inf
             logits[:, self.stop + 1:] = -torch.inf
             logp = logits.log_softmax(-1, dtype=torch.float32)
+            if include_opening:
+                for offset in offsets[:-1]:
+                    if start <= offset < start + len(vectors):
+                        row = logp[offset - start]
+                        openings.append(torch.cat((row[:len(self.vocab)], row[self.stop, None])).exp_())
             values, ids = logp.topk(top_k, dim=1)
             known = logp.gather(1, target[:, None])
             pieces.append((ids.int(), torch.cat((values, known, logp[:, self.stop, None]), dim=1)))
         ids, scores = (torch.cat(parts).cpu().numpy() for parts in zip(*pieces, strict=True))
         if not torch.from_numpy(scores).isfinite().all():
             raise FloatingPointError('Non-finite LFM3 scores; no cache shard published')
-        offset = 0
+        first = torch.stack(openings).cpu().numpy() if include_opening else None
         results = []
-        for turn in turns:
-            span = slice(offset, offset + len(turn.answer) + 1)
-            results.append(Predictions(ids[span], scores[span, :-2], scores[span, -2], scores[span, -1]))
-            offset = span.stop
+        for i, (start, end) in enumerate(pairwise(offsets)):
+            span = slice(start, end)
+            results.append(Predictions(ids[span], scores[span, :-2], scores[span, -2], scores[span, -1],
+                                       first[i] if first is not None else None))
         return results

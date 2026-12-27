@@ -4827,6 +4827,18 @@ Two complete new conversations were gained, none lost, but at turn level there w
 
 **Next:** run the targeted mix for 500 updates from the original parent at the same rate and weights. Then test stronger first-choice supervision. A nearly impossible student choice has a small JS gradient, and a long answer dilutes the first decision further. [Generalized KD](https://arxiv.org/abs/2306.13649) motivates comparing divergences. [Byte-prefix marginalization](https://arxiv.org/abs/2607.22334) suggests how to keep more of the teacher's distribution at the start without treating incompatible token IDs as synonyms.
 
+### 01:19 UTC · Targeted control and first-choice comparison
+
+`policy-targeted-20261227/step-500.pt` (`99dab9f6b8e4`) started from `focus-tool-direct/step-6000.pt` with the original live loss. The first 300 updates took 574 s rather than 908 s on broad data. This is a workload difference, not a faster model. In 500 updates (992.04 logged seconds) it generated 65,515 tokens across 2,671 turns, with 1,633/2,000 complete final replies and 146/528 conversations blocked before their last question. 42,090 aligned decisions. No overflows. NLL 2.94331.
+
+Reading rose **190 → 207/384**, but the gain needs qualification. YES/NO went from 126 to 133 correct. It returned UNKNOWN on 74 rather than 64 missing answers and on **40 rather than 26 answerable** passages. Still zero exact spans. Ignoring surrounding whitespace dropped from 33 to 28. Everyday 50/192, follow-ups 19/96, both 8/96. Controlled 197/672, including 74 follow-ups, 94 repeats and seven malformed turns. The child invented customer-service details and repeated them when asked for evidence. Arithmetic 657/1,152, 139 complete trios. Tool order 95/203, both paths 34/96, evidence 34/96 and focus 1,282/2,304. Keep as the matched control, not a replacement.
+
+**Experiment:** add `--opening-weight 0.2` to the same 500-update run under `policy-opening-20261227`. Same parent, data, rehearsal, initial random stream, rate 2e-6 and JS weight 2. No teacher answer generation. Keep the aligned path and add soft cross-entropy against the full first public probability distribution, projected by longest matching byte prefix. This comparison tests the added term as a whole, not the projection in isolation. Later sampled histories can diverge.
+
+At the first real update both children sampled 103 tokens, scored 270 teacher inputs/95 aligned decisions, with identical JS (0.29028), explicit mass (0.83617) and rehearsal CE (0.13249). Opening CE was 6.82780, adding 0.91037 after weighting and averaging. Measured totals 0.43120 and 1.34158. Keep training code pinned for in-place resume: the broad and targeted controls used the code at `894b08ffe3`, before the new objective. Frozen snapshots remain usable as parents.
+
+A further 512 original, two-turn conversations (1,024 distinct user messages) are ready for a separate short course if needed. No generated answers, no held-out user messages and no overlap with the targeted course; all passed the packer's exclusions. They cover everyday logistics, details in notes, editing, quantities, names, cause and effect, opinions and simple choices. Not included in this matched comparison.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

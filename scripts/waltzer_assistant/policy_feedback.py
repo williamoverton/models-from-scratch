@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from itertools import takewhile
 from time import monotonic
 
+import numpy as np
 import rollouts
 import torch
 from cf_plan import _key, lesson, prefix
@@ -85,33 +86,46 @@ def play(model, tokenizer, episodes, held, markers):
 class Tutor:
     """Keep LFM3 resident and align its probabilities to the student's public byte paths."""
 
-    def __init__(self, teacher, tokenizer):
+    def __init__(self, teacher, tokenizer, opening_weight=0.):
         self.teacher = teacher
         self.stop = tokenizer.control_token_ids['<END_OF_DOCUMENT>']
         self.support = CommonSupport(tokenizer.vocabulary, teacher.vocab, self.stop, teacher.stop)
+        self.opening_weight = opening_weight
+        self.destinations = self.support.opening_map() if opening_weight else None
 
     def score(self, attempts):
         """One teacher prefill per group. Even an empty reply has a first-token distribution."""
         turns = [self.teacher.render({'id': i, 'messages': a.messages, 'answer': a.text})
                  for i, a in enumerate(attempts)]
-        predictions = self.teacher.score(turns, top_k=128)
+        predictions = self.teacher.score(turns, top_k=128, include_opening=self.destinations is not None)
         events = [self.support.project(a.text.encode(), a.reply, t.answer, p)
                   for a, t, p in zip(attempts, turns, predictions, strict=True)]
-        return events, sum(len(t.context) + len(t.answer) for t in turns)
+        openings = None
+        if self.destinations is not None:
+            # Merge all next-piece probabilities mapping to the same prefix, not just the shortlist.
+            projected = np.stack([np.bincount(self.destinations, weights=p.opening) for p in predictions])
+            openings = torch.as_tensor(projected, dtype=torch.float32, device='cuda')
+        return events, openings, sum(len(t.context) + len(t.answer) for t in turns)
 
 
-def _soft_loss(model, inputs, targets, events, tokenizer):
-    """Compare all aligned next-token choices, including the final stop-versus-continue choice."""
+def _soft_loss(model, inputs, targets, events, tokenizer, opening):
+    """Return all-decision JS and, when requested, a separate first-choice soft cross-entropy."""
     widths = torch.as_tensor(events.student, device=inputs.device)
     ends = widths.cumsum(0)
     start = inputs.size(1) - int(events.student.sum())
     positions = torch.arange(start, inputs.size(1), device=inputs.device)
     with autocast():
         scores = model.scores(inputs, model.hidden(inputs), (torch.zeros_like(positions), positions))
-    return divergence(scores, targets[0, start:], ends - widths, ends - 1,
-                      torch.as_tensor(events.ids, device=inputs.device, dtype=torch.long),
-                      torch.as_tensor(events.mass, device=inputs.device), len(tokenizer.vocabulary),
-                      tokenizer.control_token_ids['<END_OF_DOCUMENT>']).mean()
+    ordinary = len(tokenizer.vocabulary)
+    stop = tokenizer.control_token_ids['<END_OF_DOCUMENT>']
+    js = divergence(scores, targets[0, start:], ends - widths, ends - 1,
+                    torch.as_tensor(events.ids, device=inputs.device, dtype=torch.long),
+                    torch.as_tensor(events.mass, device=inputs.device), ordinary, stop).mean()
+    if opening is None:
+        return js, None
+    # The first public choice shares an exact byte boundary even when the sampled path diverges.
+    public = torch.cat((scores[0, :ordinary], scores[0, stop, None]))
+    return js, -(opening * public.log_softmax(0)).sum()
 
 
 class Update:
@@ -121,7 +135,8 @@ class Update:
         self.tokenizer = tokenizer
         self.weight = weight
         start = monotonic()
-        self.events, teacher_tokens = tutor.score(attempts)
+        self.opening_weight = tutor.opening_weight
+        self.events, self.openings, teacher_tokens = tutor.score(attempts)
         # Live IDs index paths, not imitation labels. EOD indexes the stop alternative
         # at the last prefix, even when sampling hit the cap instead of stopping.
         self.rows = [lesson(a.prompt, [*a.reply, tutor.stop]) for a in attempts] + review
@@ -143,18 +158,25 @@ class Update:
         """Accumulate one graph at a time. Overflow retries reuse the same paths and scores."""
         hard = torch.zeros((), device=inputs.device)
         soft = torch.zeros_like(hard)
+        first = torch.zeros_like(hard)
         for i, row in enumerate(self.rows):
             length = len(row['tokens']) - 1
             x, y = inputs[i:i + 1, :length], targets[i:i + 1, :length]
             if i < len(self.events):
-                loss = _soft_loss(model, x, y, self.events[i], self.tokenizer)
-                soft += loss.detach()
-                loss = self.weight * loss
+                target = self.openings[i] if self.openings is not None else None
+                js, opening = _soft_loss(model, x, y, self.events[i], self.tokenizer, target)
+                soft += js.detach()
+                loss = self.weight * js
+                if opening is not None:
+                    first += opening.detach()
+                    loss = loss + self.opening_weight * opening
             else:
                 with autocast():
                     loss = model.loss(x, y, reduction='mean', sparse_targets=True)
                 hard += loss.detach()
             scaler.scale(loss / len(self.rows)).backward()
-        ce, js = torch.stack([hard, soft]).tolist()
+        ce, js, opening_ce = torch.stack([hard, soft, first]).tolist()
         self.metrics.update(replay_ce=ce / (len(self.rows) - len(self.events)), live_jsd=js / len(self.events))
-        return (ce + self.weight * js) / len(self.rows)
+        if self.openings is not None:
+            self.metrics['opening_ce'] = opening_ce / len(self.events)
+        return (ce + self.weight * js + self.opening_weight * opening_ce) / len(self.rows)

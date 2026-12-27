@@ -19,6 +19,7 @@ class Predictions:
     logp: np.ndarray
     observed: np.ndarray
     stop: np.ndarray
+    opening: np.ndarray | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,22 @@ class CommonSupport:
         self.common = np.full(max(max(teacher), teacher_stop) + 1, -1, dtype=np.int32)
         for token, piece in teacher.items():
             self.common[token] = self.lookup.get(piece, -1)
+
+    def opening_map(self) -> np.ndarray:
+        """Map each teacher piece to its longest available student prefix at the same byte boundary."""
+        destinations = np.empty(len(self.teacher) + 1, dtype=np.intp)
+        for token, piece in self.teacher.items():
+            # The byte vocabulary has single-byte fallbacks even inside a UTF-8 character.
+            for end in range(len(piece), 0, -1):
+                match = self.lookup.get(piece[:end])
+                if match is not None:
+                    destinations[token] = match
+                    break
+            else:
+                raise ValueError(f'No student prefix for teacher piece {piece!r}')
+        # Both compact probability vectors put semantic stop immediately after ordinary text.
+        destinations[-1] = len(self.student)
+        return destinations
 
     def project(self, text: bytes, student: list[int], teacher: list[int], scores: Predictions) -> Events:
         """Pair equal byte spans; keep probabilities of token paths, not a renormalized top-k."""

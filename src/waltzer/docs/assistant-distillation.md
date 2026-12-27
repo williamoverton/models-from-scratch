@@ -122,6 +122,16 @@ Each live conversation contributes its mean Jensen–Shannon divergence times `-
 
 This is [on-policy distillation](https://arxiv.org/abs/2306.13649). The teacher can be wrong or continue a mistaken premise. Test Waltzer on separate conversations rather than treating closer agreement as proof of better answers.
 
+### Test stronger feedback on the first choice
+
+For a matched trial, run `policy_train.py` twice with the same parent, plan, learning rate and step count. Give the children different names. Leave `--opening-weight` at zero in the first, and try `--opening-weight 0.2` in the second. Resume with the same trainer version and weights for both losses. A changed objective needs a new child.
+
+A long answer can dilute the first decision. An assistant that starts with the wrong name may learn a good continuation of that mistake. The extra term asks what LFM3 would predict **before any of the current answer is visible**. It uses every ordinary teacher piece and the stop probability, not a sampled answer or a chosen label.
+
+At this one shared byte boundary, assign each teacher piece to its longest matching Waltzer prefix, adding probabilities when several pieces map to the same prefix. For instance, if a longer teacher piece starts with `garden` and Waltzer has no longer matching piece, that probability goes to `garden`. This [byte-prefix approximation](https://arxiv.org/abs/2607.22334) can't anticipate student pieces that would span multiple teacher tokens. The original alignment still teaches the full reply.
+
+`opening_ce` is the soft cross-entropy against that distribution after Waltzer's copy head, conditioned on text or stop. Multiply it by `--opening-weight` and add it to the live row before averaging the six rows. This changes the loss scale. Compare actual held-out conversations, not total loss across trials.
+
 ## Score once, then release the teacher
 
 ```sh

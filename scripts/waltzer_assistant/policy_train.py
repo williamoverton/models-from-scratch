@@ -45,13 +45,15 @@ def _schedule(position, model, *, plan, tokenizer, held, markers, tutor, weight)
         yield plan.tell(), 'live', update.rows, update
 
 
-def train(parent, path, run, steps, rate, weight, save_every, stop):
+def train(parent, path, run, steps, rate, weight, save_every, stop, *, opening_weight):
     """Bind the immutable plan, teacher and two native vocabularies to the optimizer state."""
     lab = parent.parents[1]
     if not parent.name.startswith('step-') or parent.suffix != '.pt' or parent.parent == run:
         raise ValueError('Start from a frozen step-N.pt in a different directory')
     if not isfinite(rate) or rate <= 0 or not isfinite(weight) or weight <= 0 or save_every <= 0:
         raise ValueError('Use a positive rate, save interval and live distillation weight')
+    if not isfinite(opening_weight) or opening_weight < 0:
+        raise ValueError('Opening loss weight must be nonnegative and finite')
     base = ToolBase.load(lab / 'base')
     tokenizer = Tokenizer.load(base.directory / 'tokenizer.json')
     held = policy_pack.reserved(lab, tokenizer)
@@ -74,7 +76,7 @@ def train(parent, path, run, steps, rate, weight, save_every, stop):
         return
     markers = (*teacher.controls, *tokenizer.control_token_ids, 'CONTINUE_FINAL_MESSAGE_TAG')
     identity = {'schedule': policy_pack.FORMAT, 'plan': metadata['sha256'], 'excluded': metadata['excluded'],
-                'teacher': TEACHER, 'kd_weight': weight, 'limit': policy_pack.LIMIT,
+                'teacher': TEACHER, 'kd_weight': weight, 'opening_weight': opening_weight, 'limit': policy_pack.LIMIT,
                 'config': _sha256(base.directory / 'config.json'), 'precision': str(amp_dtype()),
                 'torch': str(torch.__version__), 'transformers': version('transformers'),
                 'objective': {name: _sha256(Path(__file__).with_name(name + '.py')) for name in
@@ -82,7 +84,7 @@ def train(parent, path, run, steps, rate, weight, save_every, stop):
                                'distill_data', 'distill_alignment', 'distill_lfm')}}
     # Load before restoring the student's CUDA RNG.
     teacher.load()
-    tutor = Tutor(teacher, tokenizer)
+    tutor = Tutor(teacher, tokenizer, opening_weight)
     if stop.is_set():
         return
     draws = partial(_schedule, plan=BytesIO(raw), tokenizer=tokenizer, held=held, markers=markers,
@@ -100,6 +102,8 @@ def main():
     parser.add_argument('--steps', type=int, required=True, help='Successful updates in this child, including restored ones')
     parser.add_argument('--rate', type=float, default=2e-6)
     parser.add_argument('--kd-weight', type=float, default=2., help='Live distribution loss weight per prompt')
+    parser.add_argument('--opening-weight', type=float, default=0.,
+                        help='Additional soft cross-entropy on the first public piece of each reached reply')
     parser.add_argument('--save-every', type=int, default=1000)
     args = parser.parse_args()
     directory = args.parent.parents[1] / args.run
@@ -119,7 +123,8 @@ def main():
             p.name != 'progress.jsonl' and not p.name.startswith('.latest.pt.') for p in directory.iterdir()
         ):
             parser.error('Refusing to overwrite an unrelated run without a checkpoint')
-        train(args.parent, args.plan, directory, args.steps, args.rate, args.kd_weight, args.save_every, stop)
+        train(args.parent, args.plan, directory, args.steps, args.rate, args.kd_weight, args.save_every, stop,
+              opening_weight=args.opening_weight)
     if stop.is_set():
         raise SystemExit(130)
 
