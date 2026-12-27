@@ -6486,6 +6486,33 @@ Only **one** of the 96 positive-menu mistakes or successes was a plain argument 
 - Planned 2,560 updates: 9,216 field examples, 1,536 [Smol-Constraints](https://huggingface.co/datasets/HuggingFaceTB/smol-smoltalk) examples from the train split, 1,536 additional Everyday turns, 2,304 reading replays and 768 older skill reviews. Seeds 271735–271739. Original questions with whole answers, not requests to produce bullets without a topic. Deduplicate question stems, exclude similar stems to the held-out format cases, check the requested count and screen for missing source documents. 1,032 list, 360 sentence, 96 placeholder and 48 word-count requests. This does not certify every answer as correct.
 - Judge useful content apart from output shape. The 24+24 format panels (`7252f4c1c1b2…` manifest) are heavily skewed toward lists. A well-formed list of irrelevant claims fails the content test. Use ordinary user questions and unfamiliar menus to catch regressions. Reserve the separate confirmation data until after the candidate is fixed.
 
+### 18:46 UTC · Copying a passage is easier than picking the right phrase
+
+Resumed at 18:32:37 UTC. `release-boundary-20261227/step-3072.pt` (`834663900c37…`) reached 47,672 cumulative updates in 562.08 training seconds, 3,007 MiB peak and one recovered overflow. Both reading checkpoints have the original parent, complete cursor, optimizer state and matching saved plan. The slower run shared the desktop GPU under different conditions, so this is not a speed comparison.
+
+| Development measure | Original | Ordinary story answers | Space-aligned story answers |
+|---|---:|---:|---:|
+| Exact free-text answers /53 | 7 | 9 | 10 |
+| Free-text predictions actually found in the passage /53 | 21 | 29 | 42 |
+| Exact yes/no /27 | 13 | 16 | 15 |
+| Opening / follow-up correct, each /40 | 8 / 12 | 9 / 16 | 10 / 15 |
+| Follow-up given the reference first answer /40 | 11 | 15 | 14 |
+| Both correct with own history /40 | 2 | 5 | 3 |
+| Mean token F1 over 80 answers | 34.6% | 37.3% | 42.2% |
+| Blind review fully correct /80 | 26 | 27 | 36 |
+| Both answers correct on earlier greedy control /96 | 7 | 8 | 5 |
+| Unfamiliar calls right in both orders /48 | 15 | 13 | 10 |
+| Unfamiliar names right in both orders /48 | 31 | 29 | 29 |
+| Text when the intended operation was absent /48 | 47 | 47 | 48 |
+
+**Measured, not a diagnosis of comprehension.** All 80 replies per model ended normally. The aligned student copied a passage string twice as often but just three more exact free-text answers than the original. Paired bootstrap over 31 stories, 5,000 resamples: +7.6 F1 points, approximate 95% interval −2.0 to +18.2. The 27 free-text opening questions with the passage removed got **zero** exact matches from each model. Restoring it gave 2, 3 and 4 correct respectively. On “Where is the park?” the original guessed Oakland. The aligned version said “next to the hotel” with the passage and guessed New York City without it.
+
+**Check the judge too.** Each anonymous candidate received its own prior replies. The grader saw both questions, the passage and one reference per question (`reading-one-blind.json` `e4e33ad978b1…`, grades `2c84e5f198c9…`). It allowed valid alternatives such as “in the castle” for “the castle”. It also credited “the beach” where the reference says “summer camp”: Sally went to both, but only met the friend at camp. It sometimes penalized a reference-matching follow-up after the model introduced the wrong person. Don't treat these subjective grades as the main score.
+
+**Costs.** Against the original, the aligned model fixed one joint tool case and lost six. The paired change over 27 target-name groups is −5/48 (approximate 95% interval −9.4 to −1.1 cases). Fewer malformed proposals, but 14 repeated-field failures in 96 positive menus versus nine. Old greedy reasoning follow-ups fell 6 → 2 of 24. This is not a replacement for the parent.
+
+**Next, try to repair the tradeoff.** Continue two *experimental* copies of the aligned reader because it has the strongest evidence-copy signal to preserve. Require recovery on tools and check conversation, not just reading. `release-fields-20261227` (`dc62ae0a12fc…`) vs `release-punctuation-20261227` (`7f955e1953a8…`), 2,560 steps at `9e-6`, save every 640. Same ordered 413,060 supervised tokens (`0935f8edfb05…`), same shared batches (`724fdda59cf4…`), origin index `1af28133abb6…`. Quoting changes the input total from 2,602,889 to 2,620,823. No duplicate supervised prefixes found outside the 768 old reviews. Do not select either by training loss.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
