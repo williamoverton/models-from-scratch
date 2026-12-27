@@ -6418,6 +6418,36 @@ In the actual sampler both the parent and corrected branch finished 24 supplied-
 
 **How we'll tell.** Use paired seeds, normal chat sampling and the full context budget. Judge what the response actually answers, separately from fluency. For [Everyday Conversations](https://huggingface.co/datasets/HuggingFaceTB/everyday-conversations-llama3.1-2k), score the first substantive exchange after the greeting and the follow-up using the model's own replies. Separate development, second-look and sealed files (`5fb8535ef483…`, `bf2cd34d3321…`, `757ed604a2ad…`). Check unseen three-tool menus in original and rotated order, then with the right tool removed. Never dispatch. Short passage questions use a distinct MCTest/RACE subset of CoQA validation, excluding the previous evaluations and any matching training story. Development/confirmation manifests in `release-study-20261227/{menus,reading}` (`f817d387e0e0…`, `2a4271e4acac…`). These are diagnostic slices, not official benchmark results.
 
+### 17:52 UTC · Is the student listening to the latest question?
+
+A blind model grader, with order shuffled independently within each thread, gave the original assistant 1 fully useful and 2 partially useful answers across the first 36 user turns. Corrected turn training got 0 full, 1 partial. These are the first 24 development requests, including both replies for the 12 multi-turn cases. The original's only full credit was “NO” to whether the moon directly affects human emotions. Very low floor, small panel and subjective grading: don't select on this difference. `turn-audit-blind.json` (`ddcdf46dbc44…`) keeps the exact replies, rubric and hidden order for review.
+
+**Simpler exchanges.** [Hugging Face's Everyday Conversations](https://huggingface.co/datasets/HuggingFaceTB/everyday-conversations-llama3.1-2k) was written for small assistants. The four Smol-SmolTalk train shards contain 2,252 such conversations but only five different greetings. Skip incomplete exchanges, held-out user matches and duplicate user sequences. From 1,562 threads, teach 1,500 initial substantive answers and 3,000 follow-ups. Half start at the question, half keep the greeting. Give the greeting itself just 24 targets, not thousands. All responses intact. This is targeted replay of a public source, not a claim that every training example is new to Waltzer.
+
+`release-everyday-20261227.jsonl` (`9c886c433d08…`), labels `8be1a13d1405…`, origins `6030379b8e08…`. Seeds 271730/271731. 1,000 updates with 1,476 earlier-skill reviews; 651,345 inputs and 175,932 targets. Compare ordinary supervised training to `release-information-20261227`, from the same **original** assistant, same order, AdamW state and `1.2e-5` rate.
+
+**Change one loss.** Inspired by [Gu et al., CIG-SFT](https://arxiv.org/abs/2610.12995), equations 7 and 19. Their results are on much larger math and coding models. Here the frozen assistant reads the *same* correct answer twice, with the current request present or blank, leaving the conversation history in place. If seeing the request reduces the surprise of a word, give it more weight than generic filler. Use their temperature 0.3, a detached coefficient and a 25% ordinary-loss floor so unlikely targets and stops still teach. Rehearsal unchanged. This **also changes the average gradient scale**, so any apparent gain merits a scale control. Local driver `cue_loss.py` (`a1b30284e779…`). No changes to generation.
+
+### 18:04 UTC · The teacher changed the opening decision, not reliable completion
+
+**Both branches finished.** `release-dialogue-20261227/step-2816.pt` (`f108dc2e3402…`, 376 s) and `release-mentor-20261227/step-2816.pt` (`e3be97a4adb0…`, 480 s) reached 49,656 cumulative updates. Each peaked at 3,777 MiB and recovered one FP16 overflow. Checked final offset, optimizer checkpoint and parent hashes. The mixed training counters reconcile to 256 teacher turns, 608,555 hard targets including controls, 306,429 aligned reasoning events and 196,377 answer events.
+
+| Development measure | Original | Conversation labels | Labels + LFM3 |
+|---|---:|---:|---:|
+| Short greedy conversations, both correct /96 | 7 | 9 | 9 |
+| Short greedy follow-up /96 | 20 | 23 | 24 |
+| Short greedy repetitions /96 | 31 | 33 | 35 |
+| Everyday own history, full / partial out of 24 replies | 0 / 5 | 2 / 5 | 2 / 4 |
+| Everyday supplied history, full / partial out of 12 | 0 / 2 | 0 / 0 | 0 / 1 |
+| General own history, full / partial out of 36 replies | 1 / 2 | 0 / 3 | 0 / 2 |
+| General supplied history, full / partial out of 24 | 1 / 1 | 0 / 1 | 0 / 1 |
+
+The blind model reviews (`everyday-one`, `everyday-one-given`, `practical-one`, `practical-given`) used paired normal sampling. “Own history” on general chat includes the same 12 single-turn samples plus both turns of the other 12. Do not sum those rows. Individual grades can be generous. On what to wear outside in the cold, the original answered “Eggshells.” The label student suggested warm clothing and then warm socks. The teacher student suggested gloves for the user's feet. Both students still invented facts about dolphins.
+
+**The actual failure is not a short evaluation limit.** On the general panel the teacher student opened THINK on three of 48 sampled turns (including separate supplied-history and replay calls). All three ran out of the **full** 8,192-token context without closing or answering. 24,168 re-encoded thought tokens, no useful reply from those three calls. The other models never opened THINK here. Neither did any model across the 48 everyday generations each. The old 64-token greedy test additionally blocked one follow-up on labels and five with LFM3, including three invalid controls. Don't mix that with the full sampler.
+
+**Retention, same two trained students, 32 groups.** Labels → LFM3: exact calls in both positions 17 → 19, text with the correct tool withdrawn 25 → 24, all three together 12 → 15 (three repairs, no losses). Each had one reversed-menu proposal run to the physical context limit, plus two malformed calls. Both returned 64/64 literal YES/NO strings and got 44/64 answers right. Normalized reading spans 8 → 8 (zero byte-exact), correct `UNKNOWN` 18 → 21. Small evidence for retained tools, not for better reasoning. Even the whole-dialogue result is a trade: one fix and one loss between students. Don't promote either. Keep the two short-conversation forks independent.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
