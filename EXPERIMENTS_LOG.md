@@ -5283,6 +5283,106 @@ update also revisits two prior skills. Exclude evaluation and reserved
 prefixes. Use the same 8,192 requests and 4,096 rehearsal rows in a
 label-only control if this looks useful.
 
+### 05:31 UTC · Natural demonstrations: some better replies, no clear win
+
+`focus-speak-20261227/step-512.pt` (`a2e8fe2273af`, total 50,232).
+867 s of training, zero retries, 4,431 MiB peak. Of 2,048 requests,
+318 reached a follow-up and 62 stopped at an earlier student turn.
+1,986 live teacher paths, 698 with a natural stop within the cap.
+70,222 actual imitation tokens, 68,763 aligned events, 96.25% mean
+explicit probability, 346,960 teacher input tokens. A short demonstration
+was often just the beginning of a reply. Stopping at 36 pieces is not
+evidence of an answer being complete.
+
+Against `b3ab727f6113`, 61 → 62 literal everyday turns (paired difference
++1 [−4, 6]), 21 → 22 follow-ups, 11 → 11 complete dialogues; one blocked
+follow-up at the generation limit. In the food review it correctly said
+NO about the two-hour wait and could now quote the review as evidence.
+It still called itself the user's sister, repeated Friday after the pool
+was rescheduled and suggested a cow for an omelette. Controlled exact
+199 → 185 (−14 [−23, −5]), focus 1,352 → 1,328 (−24 [−47, −2]), complete
+service paths 40 → 36, all tool orders 89 → 87. Public science and
+commonsense option text after trimming 72 → 63 of 400. **Don't extend
+this branch.** The 1,024 remaining batches are unused.
+
+### 05:34 UTC · Check whether the arithmetic improvement transfers
+
+The original 44,600-update assistant and its 49,720-update descendant
+share an architecture and tokenizer but have different strengths. Try
+one FP32 midpoint, no learned weights or grid search. Related:
+[LM-Cocktail](https://aclanthology.org/2024.findings-acl.145/),
+[Merge to Learn](https://aclanthology.org/2024.findings-emnlp.915/).
+`blend-reading-math-20261227/midpoint.pt` (`3fa6def9121b`), local
+`midpoint.py` (`249eb12281cc`). This is one inference model. No invented
+training step, optimizer moments or resumable parent state.
+
+**New independent development measure.** Some SVAMP questions have
+already appeared as unlabeled prompts in the overnight plans, so don't
+call that corpus unseen. Took two new [TinyGSM train shards](https://huggingface.co/datasets/TinyGSM/TinyGSM/tree/5049a7840fa546985eaae4c698d5daf6fdf7b47d/data)
+(696,830 rows each; shard 1 `45c0a71d5a07`, shard 2 `7b9a1e286264`).
+Use `school_problems.py` to recognize a single operation with both
+operands in the text, never execute a dataset program. Exclude prior
+school problems, SVAMP, GSM8K and training/development collisions
+even after masking the digits, folding case and dropping punctuation.
+Keep the source and derived data local. These are simple, filtered
+synthetic stories, not evidence about general maths or a new generator.
+
+Locked `arithmetic-transfer/questions.jsonl` (`c2fe3a8e45f7`) from
+shard 2 before training. 128 each of addition, subtraction, multiplication
+and division. Ask each original question and separately repeat it with
+the existing “Give just the number.” instruction. Score that instruction
+literally. The original question made **no** format demand. On seeing the
+initial model's valid equations, added a diagnostic that accepts either
+the literal answer or a complete equation with the correct operator,
+supplied operands and answer, allowing swapped operands for addition and
+multiplication. No credit for a number merely appearing in the response.
+Freeze both measures for future comparisons.
+
+| Development | Original 44,600 | bAbI 49,720 | Midpoint |
+| --- | ---: | ---: | ---: |
+| Arithmetic in the earlier controlled stories /1,152 | 650 | 978 | 871 |
+| New unconstrained question, literal digits only /512 | 5 | 70 | 18 |
+| New unconstrained, digits or correct equation /512 | 461 | 335 | 444 |
+| Explicit digits-only instruction /512 | 453 | 440 | 451 |
+| Both forms correct /512 | 421 | 308 | 405 |
+| Controlled conversations /672 | 209 | 199 | 218 |
+| Everyday /192 | 52 | 61 | 60 |
+| All tool orders /203 | 101 | 89 | 95 |
+| Both service paths /96 | 33 | 40 | 36 |
+| Public option text after trimming /400 | 104 | 72 | 98 |
+| Answerable spans after trimming /96 | 33 | 18 | 13 |
+| Said UNKNOWN on answerable spans /96 | 26 | 34 | 57 |
+
+The newer continuation lost 113 full question pairs [−133, −93],
+despite a large gain on two-event inventories. Even the midpoint lost
+16 [−28, −4]. The midpoint's higher aggregate passage score (211/384)
+came with **57 false abstentions**. Keep the original in contention.
+The first literal-instruction arm now branches directly from that
+checkpoint, not from bAbI or the midpoint. Frozen plan `7e1366febd30`,
+2,048 steps at 4e−6, 30% forward KL on the four new reference paths.
+
+**Next tests prepared, not results.** Two live teaching opportunities:
+
+- Shard 1: 2,048 other word problems (768 each addition/subtraction,
+  256 each multiplication/division). Public plan `operator-public.jsonl`
+  (`4960899cd56e`), *not* the earlier unrun private-only version
+  `5348767ce5db`. Preserve the useful visible equation. Given the same
+  question, LFM3's native instruction asks which one operation applies.
+  Transfer its relative probabilities of `+ - * /` (IDs 19, 21, 18, 23)
+  to the corresponding operator after Waltzer writes the first number
+  (43, 45, 42, 47). This is a soft auxiliary loss, not an answer filter.
+  At each of 1,024 steps, two problems and four prior skill lessons.
+  Compare LFM3, extra one-hot and label-only supervision.
+- Real multi-turn practice: `memory-mentor.jsonl` (`c97945af274c`),
+  brief `1df39cdd32f8`. Take 448 memory and 480 instruction-following
+  threads from [Forage train](https://huggingface.co/datasets/Emergent-Knowledge/forage).
+  Teach once at an earlier request and once at the final request, each
+  with the student's own newly generated history. The user words remain
+  in source order. No recorded assistant placeholders, rubrics or
+  rewards. Plus 128 short edits and 64 TinyGSM requests. Some prompts
+  appeared on prior sibling experiments, not on the proposed parent.
+  2,048 draws, up to four turns, 1,024 rehearsal rows.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
