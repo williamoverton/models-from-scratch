@@ -6400,6 +6400,24 @@ Both children predicted the teacher's ordinary tokens better in each of the 16 e
 
 **Correction.** Restart the comparison from the untouched chat parent, not the pilot. Use `cf_plan.prefix`, `completion` and `lesson` for every individual reply. Earlier replies are now input only; every target includes exactly its own end marker. Add 11 other complete single-turn examples from the same shard to fill batches. Interleave 560 updates from the filtered `overnight-dataset.jsonl` rehearsal rows (`1fce36f01895…`), not its generated requests. `release-turns-20261227`: 10,080 natural turns, 3,360 review rows, 2,240 updates, same rate, snapshots every 560 updates. Plan `21440e31ec66…`, origin indices `649447ee99ef…`, seed 271726. This comparison changes the rehearsal, framing and update count together; it cannot isolate the effect of spacing.
 
+### 17:44 UTC · More complete replies are not necessarily better replies
+
+`release-turns-20261227/step-2240.pt` (`35a342754cfc…`) reached 46,840 cumulative updates from the original assistant. Each of the 10,080 natural answers now gets exactly one supervised stop. There were 9,779 distinct serialized prompts: repeated greetings explain part of the difference. Of the targets, 3,157 are follow-ups. Another 3,360 rows rehearse earlier skills. 2,972,997 non-padding inputs, 1,597,107 targets, 265 seconds, peak 3,532 MiB, no FP16 retries.
+
+| 96 short diagnostic conversations, greedy | Both right | First right | Follow-up right | Repeated an answer |
+|---|---:|---:|---:|---:|
+| Unchanged assistant | 7 | 32 | 20 | 31 |
+| Rejected pilot | 7 | 34 | 21 | 35 |
+| Corrected turn boundaries | 8 | 33 | 17 | 36 |
+
+In the actual sampler both the parent and corrected branch finished 24 supplied-history requests and 12 own-history replays without errors. Median reply length went from 35 to 63 words (34.5 to 64 in replays). On the editing request with “at there desk”, the corrected model repeated the error. A stop isn't evidence of a useful reply.
+
+**Next, keep the conversational examples fixed and add the teacher to one copy.** Two continuations from `35a342754cfc…` share 2,816 AdamW updates at `1.2e-5`, including inherited optimizer state. `release-dialogue-20261227.jsonl` (`50e05401eebd…`) has 6,000 complete [WildChat](https://huggingface.co/datasets/allenai/WildChat-1M) responses, 2,160 [OASST2](https://huggingface.co/datasets/OpenAssistant/oasst2) human responses and 4,512 [Dolly](https://huggingface.co/datasets/databricks/databricks-dolly-15k) answers including passage questions, extraction and summaries. There are 3,480 follow-ups. Use whole examples fitting the 768-position supervised batch bucket, not truncated completions. Rehearse 4,224 other rows drawn from two earlier tool courses. 4,512,088 inputs, 2,211,120 targets. Labels `dialogue-labels.jsonl` (`668f0d04ec4e…`), coordinates `82ff64de82aa…`, seeds 271727/271728. The small public reading and unfamiliar service panels are separate from these lessons.
+
+`release-mentor-20261227` adds a full LFM3 demonstration to the gradient on every eleventh update. Use exactly the stored distributions and complete reasoning, transition and answer, not a teacher score on the student's answer. The 256 prompt IDs are distinct from the ordinary conversation examples. 88 low-effort and 168 native generations, `distil-order.jsonl` (`cd121124251d…`, seed 271729). That's an additional 362,443 reasoning tokens, 245,344 reply tokens and 768 controls. Apply the 70% forward KL / 30% label mix at 502,806 aligned byte positions with mean retained teacher mass 93.22%. Retain the existing marker and opening losses. Study driver `mix_turns.py` (`a97914be33d9…`). Compare the value of **adding** these examples, not equal compute or soft vs hard targets.
+
+**How we'll tell.** Use paired seeds, normal chat sampling and the full context budget. Judge what the response actually answers, separately from fluency. For [Everyday Conversations](https://huggingface.co/datasets/HuggingFaceTB/everyday-conversations-llama3.1-2k), score the first substantive exchange after the greeting and the follow-up using the model's own replies. Separate development, second-look and sealed files (`5fb8535ef483…`, `bf2cd34d3321…`, `757ed604a2ad…`). Check unseen three-tool menus in original and rotated order, then with the right tool removed. Never dispatch. Short passage questions use a distinct MCTest/RACE subset of CoQA validation, excluding the previous evaluations and any matching training story. Development/confirmation manifests in `release-study-20261227/{menus,reading}` (`f817d387e0e0…`, `2a4271e4acac…`). These are diagnostic slices, not official benchmark results.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
