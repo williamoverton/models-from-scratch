@@ -5559,6 +5559,34 @@ Ask two of the questions separately with their passage, then after a common firs
 
 `open-users/turns.jsonl` `f5f760bc317d…`, 80 user messages, none matching the normalized blocklist. `open_chat.py` `6eafe844cd4e…` runs the real chat settings, starting seed 383001 and separate paired streams per utterance. Compare the original with the **already selected** candidate. Hide model identities and randomize sides by thread. A response must actually answer the question, not just sound plausible. Allow both to fail. Report this as a qualitative check, separate from the exact counts. Neither this nor CoQA, the final everyday split or the focus confirmation will choose the model.
 
+### 07:10 UTC · Better at locating an answer doesn't necessarily mean better at giving it
+
+Ran all three forks from the same 50,744-update equation checkpoint (`050e6ec33cd5…`) for 1,024 updates at 4e-6 to 51,768. Two questions per passage after one common opening reply. Of 1,024 histories, 854 differed from the recorded opener, six had no usable reply and used the recorded opener for **training only**. All three courses used that same exposure (`c5a72cbdaec7…`), 10,602 new and 29,133 review targets. First-step ordinary CE identical (0.70546). Auxiliary location weight 0.75 where enabled. LFM3 processed 455,264 native inputs online for 2,048 soft preferences. No model or sampling changes at inference.
+
+| Development | Original 44,600 | Equation parent | Labels only | + LFM3 location | + Gold location |
+|---|---:|---:|---:|---:|---:|
+| Independent answers /640 | 100 | 129 | 186 | 186 | 186 |
+| Follow-up, correct location vs other answer /640 | 480 | 482 | 514 | 543 | 546 |
+| Follow-up, best location in entire passage /640 | 157 | 129 | 168 | 200 | 201 |
+| Exact follow-up answer /640 | 71 | 113 | **177** | 167 | 165 |
+| Ignoring surrounding spaces /640 | 95 | 120 | 200 | 198 | 198 |
+| Both forked answers exactly right /320 | 4 | 12 | 21 | 17 | 17 |
+| Incorrectly repeated the opening reply /640 ↓ | 62 | 101 | 67 | 67 | 59 |
+| Everyday turns; whole chats /192; /96 | 52; 7 | 62; 11 | 57; 10 | 56; 10 | 57; 10 |
+| Controlled turns /672 | 209 | 196 | 205 | 209 | 206 |
+| All tool orders /203; both paths /96 | 101; 33 | 96; 37 | 87; 36 | 88; 35 | 88; 35 |
+| Both word-problem formats /512 | 421 | 442 | 440 | 439 | 439 |
+
+**What transferred?** The same labeled questions without the auxiliary term did most of the useful work. Adding the teacher improved top position by 32 follow-ups (95% interval +18 to +48, resampling 33 article topics), but **lost 10 exact answers** (−17 to −4). After trimming spaces the difference was −2 (−10 to +6). Direct location labels gave essentially the same result. Compared with the parent the teacher course did find more content too: the reference words appeared without the rival answer in 243 vs 204 follow-ups. Mere mention isn't a correct answer; 152 original replies exceeded ten words, versus three after this course.
+
+**Why the disconnect?** 164 of 640 source tokens already start exactly like the majority answer. In 329 cases removing just the first space makes the same piece; 147 have a different segmentation. For the leading-space group the plain and teacher branches both reached 326 questions. The right position ranked first 36 vs 57 times, yet returned exactly the right string **61 vs 57** times, or 81 each after trimming. The copy head can find “ London” but copying that ID does not emit “London”. In the exact-piece group the teacher got 103 exact replies, in the resegmented group just seven. These groups also differ in content; that is a diagnostic, not proof of cause.
+
+`focus-evidence-{plain,live,sharp}-20261227/step-1024.pt` hashes `3120329eb2d0`, `23a1972b19a4`, `282264ecfe62`; 273 / 339 / 278 s respectively. No retries. Keep these as reading specialists for now. Everyday and tool costs argue against automatically extending them.
+
+**Next tests.** The 2,048 previously prepared user threads/requests are now running on the equation parent, with Waltzer writing intervening replies and LFM3 teaching on the actual thread. 512 updates at 3e-6. Increase the demonstration cap to 48, not a forced stop. The input is ordinary user text, not the benchmark answers.
+
+Also freeze a more direct test: `answer-views.jsonl` `0acdcd8f1858…` (manifest `c37f767fb43a…`). Keep the exact student and teacher sequences above. Transfer the two-way preference to the **public output pieces where the two valid answers first differ**, rather than internal locations. 31 passage pairs share an opening, 50 shared pieces total. None need distinguishing a stop from a word. Verified all labels and native contexts against the previous course. Run the same 0.75 soft and hard comparison; reuse the identical plain control. No forced options, normalization or answer rewriting in the application.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
