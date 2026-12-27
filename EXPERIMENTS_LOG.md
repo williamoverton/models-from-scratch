@@ -5673,6 +5673,28 @@ Additional, separate training source `revision-balanced.jsonl` `fb5d18eccf70…`
 
 The frozen-history builder `revision_views.py` (`a2056a62028f…`) passed Ruff and ty. Use the same frozen histories in matched comparisons. No need to collect new SGD training examples for this: requiring distinct service, method **and** description from the two evaluation splits leaves just three read-only intents in the training archive, two calendar tasks and one event lookup.
 
+### 08:10 UTC · Argument distributions did more than reweighting, especially across two menu orders
+
+The matched sharp control `focus-slots-sharp-20261227/step-576.pt` (`a95f93ecd76e…`, 96.8 s, 1,340 MiB, zero retries) used the same `field-views.jsonl` `aa30c355d8d4…`, manifest `9364398f3709…` and runner `5449b78f6bad…`. At exactly the same 2,880 decisions, give weight 1.5 to a point mass on the labeled field's value instead of LFM3's distribution. This is **extra weight on the relative choice among arguments**, not on the whole answer.
+
+Hard choices got 90 complete menu requests, compared to plain training's 91 and the teacher's 102. Against hard choices, 14 complete requests improved and two regressed (paired resampling +5 to +20). Of 812 presentations, both got the name right 750 times; the complete calls differed 544 → 564. Unseen values 109 → 90, pure order errors 58 → 60. Focus 1,337 → 1,352. Both got 61 everyday answers, 21 follow-ups and 11 whole conversations. Both solved 439 word problems in both formats.
+
+**External check.** Same 1,413 [SGD development](https://github.com/google-research-datasets/dstc8-schema-guided-dialogue) dialogues (`81685ebadbe6…`), 14 services. `dialogue_calls.py` uses the recorded user and assistant history before the first read-only service use. Only literal user arguments, complete operation in order through EXECUTE. Score the next-token argmax at every correct prefix. It must get **all** tokens correct, not just recognize the method. No actual service runs. “Both” reverses the tool menu; “relocated” changes one earlier location but keeps the last exchange fixed and requires *both* calls.
+
+| Development checkpoint | Exact /1,413 | Both menu orders /1,413 | Earlier detail /450 | Relocated /215 | Both orders by arity (1/2/3) |
+|---|---:|---:|---:|---:|---:|
+| Original assistant | 560 | 464 | 130 | 46 | 277 / 178 / 9 |
+| Aligned equations | 555 | 474 | 126 | 41 | 290 / 179 / 5 |
+| Fields, plain | 545 | 469 | 122 | 42 | 280 / 183 / 6 |
+| Fields, hard | 542 | 462 | 124 | 42 | 278 / 178 / 6 |
+| Fields, LFM3 | 553 | 485 | 129 | 44 | 282 / 194 / 9 |
+
+The teacher wins 20 vs loses four **both-orders** examples against plain, 27 vs four against hard. Eight services improve and one declines against either control. Paired resampling of 14 equally weighted services estimates +1.57 percentage points vs plain (95% interval +0.28 to +3.61) and +1.93 vs hard (+0.46 to +4.23). Single-order differences include zero. Against the original, both orders improve by 21 examples but 15 come from Travel, and the service-level interval crosses zero. Only **9/264 three-argument requests** work in both orders. These are development results, not evidence for a reliable general agent. Keep `c9a33e66805a` as the working parent. There is a reason to use LFM3 for argument identity, **not** to let it set when to call.
+
+**Retention experiment to try.** [Task arithmetic](https://arxiv.org/abs/2212.04089) adds a fine-tuning delta to a different checkpoint. [Layer-aware experiments](https://aclanthology.org/2025.findings-emnlp.644/) suggest updates can differ substantially by layer. The field branch and our earlier incorrect-repeat penalty started from the same story student. From that point, the two updates' cosine similarities in the input, shared loop, output and pointer weights are +0.018, +0.001, −0.006 and +0.008. The total including the raw prediction bias looks quite different (+0.862): 62 unused control logits near −9,924 dominate that tensor. Do not treat this as functional similarity.
+
+Try retaining the full field student **plus half the change** made by the earlier penalty relative to the story checkpoint. Compare with simple averaging, keep the 62 reserved rows unchanged on the additive path, and never mix optimizer states. `add_delta.py` (`54dc3172fe61…`) passed Ruff and ty. These are inference candidates, not resumable training checkpoints or evidence that two capabilities automatically add together.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
