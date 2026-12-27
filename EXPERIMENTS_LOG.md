@@ -6695,6 +6695,29 @@ The target is **512 total updates on this branch**, or 384 more. LFM3 first supp
 
 Compare against step 128 on the same development cases. Count correct operations and arguments through the whole chain, whether the answer uses the result, and whether the model stops when evidence or a tool is missing. Check reading and arithmetic before selecting anything. Reconsider RL only when sampled attempts can reliably supply both successful and unsuccessful examples and the reward credits valid paraphrases.
 
+### 23:22 UTC · Waltzer learned to start a reasoning block, not to end one
+
+**Finished the planned no-RL continuation.** `tool-rl-control-20261227` resumed at 128 and stopped at 512, 50,744 updates across the lineage. The three frozen snapshots at 256, 384 and 512 are `fcd3d2c21f98…`, `f37b67a1b3e0…` and `8b61cebda38b…`. The saved cursors and teacher receipts match the 64, 96 and 128 consumed lessons respectively. `latest.pt` is the same snapshot as `step-512.pt`. No change to chat.
+
+The teacher needed 98 requests to add 96 complete demonstrations. Two would have needed 8,879 and 8,604 positions; both were replaced, not truncated. The 96 gave 20 first decisions, 38 later calls and 38 finishes. Waltzer saw 159,370 reasoning tokens, 192 boundary tokens and 2,258 action or answer tokens. It also practised 96 direct opening decisions, 35 further calls, 61 answers and 96 rehearsals. Training took about 45 minutes on the 2080 including generation and evaluation. LFM3 accounted for 567 s; the 384 student updates took only 57.3 s. Most of the time went into evaluating long replies at 256, 384, 500 and 512. Student peak 3,234 MiB, one additional recovered FP16 overflow.
+
+**Same eight single-call and eight chain requests at each snapshot.** Results below are original order, not the larger 128-chain panel above. Mean loss weights each update equally within the preceding 128 updates. These are different training examples in each window, not a held-out loss curve.
+
+| Update | Mean loss | Correct first call /16 | Correct calls across 8 chains | Strictly finished single / chain | THINK started / closed | Tokens sampled |
+|---|---:|---:|---:|---:|---:|---:|
+| 128 | 1.535 | 5 | 2 | 1 / 0 | 0 / 0 | 333 |
+| 256 | 0.885 | 6 | 4 | 0 / 0 | 3 / 0 | 24,328 |
+| 384 | 0.876 | 6 | 5 | 1 / 0 | 3 / 0 | 24,087 |
+| 512 | 0.741 | 7 | 5 | 1 / 0 | 5 / 0 | 40,144 |
+
+At the additional recovery evaluation at 500, one of four THINK blocks closed. No chain was solved there either. From 128 to 512 the exact first call in **both** orders improved from 5 to 6 of 16. With the needed first tool removed, 10/16 still attempted a call or returned an invalid turn. Do not select the new checkpoint on these small samples.
+
+**Isolate starting from stopping.** On the same 219 development states that require another tool, supply the correct history. Mean probability of opening THINK rose from 10.8% at 128 to 62.7%, 81.5% and 83.3%. On 512 states requiring a final answer it went from 3.2% to 46.8%. This measures choices given correct prior decisions, not actual task success.
+
+Then give each snapshot the exact 96 new training demonstrations, stopping just before the expected control. This is a fit diagnostic, not transfer. LFM3 assigned the closing marker median probability 0.990 at the final aligned event. Waltzer's median opening probability went from 0.0129 to 0.878. Its median closing probability barely moved: 1.53e-8 to 1.70e-8. At step 512 the best rank of `<END_THINK>` at any of the 96 demonstrated endings was 16,242. It never made top-50 at any snapshot. Removing the nucleus filter alone would not fix this.
+
+**Why investigate loss weighting next?** The opening label gets one third of the demonstration objective. The closing event shares the reasoning third with the rest of the block. The median ratio of the opening coefficient to the sum of the closing KL and label coefficients is about 1,116:1 on these examples. This is not a measured gradient ratio or proof of causation. The opening loss fell from 11.24 to 1.43 across the first and last windows, while reasoning KL moved only 2.44 to 2.31. Before adding more steps or RL, compare explicit closing supervision with the current objective. Check both the intended stop and premature endings, then require actual answers after thinking. No follow-on run started.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
