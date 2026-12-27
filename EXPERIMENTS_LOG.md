@@ -5587,6 +5587,29 @@ Ran all three forks from the same 50,744-update equation checkpoint (`050e6ec33c
 
 Also freeze a more direct test: `answer-views.jsonl` `0acdcd8f1858…` (manifest `c37f767fb43a…`). Keep the exact student and teacher sequences above. Transfer the two-way preference to the **public output pieces where the two valid answers first differ**, rather than internal locations. 31 passage pairs share an opening, 50 shared pieces total. None need distinguishing a stop from a word. Verified all labels and native contexts against the previous course. Run the same 0.75 soft and hard comparison; reuse the identical plain control. No forced options, normalization or answer rewriting in the application.
 
+### 07:26 UTC · A shorter public teaching course and a whole-answer alternative
+
+The first longer memory run is halfway through. At 256 updates (`c8d42cbf2af9…`) the tutor produced 972 public paths from 1,024 requests; 52 stopped before the planned final exchange. 396 stopped naturally within 48 native tokens. The rest are **prefixes**, not necessarily complete answers. 42,376 aligned distributions, 45,472 actual demonstration targets, 197,480 teacher inputs, 13,522 tokens from Waltzer writing the earlier replies. 607 seconds, zero overflow retries. These are execution counts, not correctness.
+
+**New ordinary requests.** Too many previous questions warranted long answers. Chose prompts that have a reasonable short answer, without looking at teacher output. Added [Dolly 15K](https://huggingface.co/datasets/databricks/databricks-dolly-15k/tree/bdd27f4d94b9c1f951818a7da7fd7aeea5dbff1a), from Databricks contributors ([CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)). The user text is the original instruction, or the supplied context followed by the instruction. No Dolly assistant responses. Source data stay local.
+
+| New live course | Requests |
+|---|---:|
+| SmolTalk and related short questions, edits and follow-ups | 1,584 |
+| Dolly: familiar concepts / simple explanations | 560 / 64 |
+| Dolly: short passage questions / classification | 192 / 320 |
+| TinyGSM: one / two steps | 64 / 288 |
+
+A separate classifier looked only at **user questions** (9,043 Smol, 4,192 Dolly, 542 TinyGSM). Excluded long, specialist, ill-defined and advanced problems; capped repeated opening word patterns and excluded numeric wording duplicates against prior arithmetic families. This is a question screen, not proof of clarity. No teacher answer review, filtering, synthetic Python prompts or answer cache. 2,476 single requests and 596 two-turn exchanges, 3,668 distinct normalized messages. Split each category across thirds. Add 1,536 distinct earlier supervised reviews, one service and one reasoning or language row per update. Keep the 768 steps interruptible at every update with named 256-step snapshots.
+
+`short-mentor.jsonl` `984a53442336…`, manifest `a0a847d96831…`, `short-brief.txt` `5b0da4555708…`. Try 3e-6, 48 tokens, 0.6 per live example vs 1 per review, 45% actual public demonstration and 55% aligned forward KL. No loss on a fabricated answer end. This compares a practical recipe, not an isolated change in teacher strength.
+
+**Can Waltzer match a question to a whole reply?** Related: [preference-aligned distillation](https://aclanthology.org/2025.findings-acl.822/), [contrastive prompt-response matching](https://arxiv.org/abs/2603.19294). We have two genuine continuations after an identical opening. Compare the total log probability of assigning both replies to the right questions against swapping them. Divide the difference by two. Compute the teacher's soft preference the same way using its native A/B scores. A fixed bias for a particular answer, length or punctuation cancels; it must respond differently to the questions. This is an auxiliary binary loss, not DPO or a new decoding rule.
+
+Keep the same 10,602 true labels and 29,133 review positions as the location study. The 10,602 pieces of deliberately swapped replies never become imitation targets. All 2,048 switches are distinct and fit within 282 tokens including the answer. Activation checkpointing recomputes one passage at a time during backward to bound memory. Local `match_answers.py` `b3831c77d25e…`, Ruff and ty clean. The question is whether the next-piece experiment leaves enough room to justify this more expensive objective.
+
+[Super-NaturalInstructions](https://github.com/allenai/natural-instructions#license) also has paired [MCScript](https://aclanthology.org/L18-1564/) questions, but task 165 lists the instance license as unknown. Do not mix it into these training courses. Don't treat named train files from a reorganization as proof of the original benchmark split.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
