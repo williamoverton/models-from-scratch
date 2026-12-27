@@ -4802,6 +4802,31 @@ Prefer gains in everyday and controlled conversations, particularly on follow-up
 
 The mix includes 1,348 instruction and 1,156 memory conversations from the training split of [Forage](https://huggingface.co/datasets/Emergent-Knowledge/forage) (Apache-2.0, `bf82ba4aba92`). No answers, rubrics, reward functions or dataset code. In 790 memory examples adjacent user statements were joined with a newline so the full conversation fit, retaining the original words, order and final question. Two were too long and two collided with reserved requests. Its document chats did not fit intact. Plan `lfm3-live-20261226/targeted/course.jsonl`, SHA-256 `c2942c0640736e71781f04447406e85d59cf79350bc2fc5d1647a36a2029e3c2`.
 
+### 01:00 UTC · Broad on-policy trial: no reason to replace the parent
+
+`policy-dataset-20261227/step-300.pt` (`253d8fd0c839`) took 908.45 logged seconds. 1,200 draws, 1,711 of 2,007 possible turns, 65,756 generated tokens, 42,283 aligned decisions and 600 supervised rehearsal rows. A complete reply at the last reached turn in 783 draws. In 204 of the 515 multi-turn draws training stopped before reaching the last question. The 64-token cap is part of that number, not necessarily a failure of syntax. Zero retries. Mean live JS divergence over the final 100 updates was 0.2296, down from 0.2503 in updates 13–100. Direct-answer NLL went **up** to 2.88346.
+
+| Greedy development measure | Parent | Broad 300 |
+|---|---:|---:|
+| Everyday turns /192 | 52 | 52 |
+| Everyday second turn /96 | 20 | 20 |
+| Everyday both correct /96 | 7 | 9 |
+| Controlled turns /672 | 209 | 203 |
+| Controlled follow-ups /288 | 77 | 76 |
+| Repeated replies /288 | 98 | 106 |
+| Both counterfactual chats correct /192 | 27 | 27 |
+| Passage reading /384 | 190 | 190 |
+| Arithmetic in all three variants /384 | 140 | 138 |
+| Focus panel /2,304 | 1,291 | 1,290 |
+| Direct and clarification paths /96 | 33 | 32 |
+| Call correct in all four orders /203 | 101 | 97 |
+
+Two complete new conversations were gained, none lost, but at turn level there were only two gains and two losses. On the informal examples the child still calls Will “Jo” and changed a correct answer about the food into an invented hotel story. Both models scored 0/96 literal passage spans. Ignoring **only** surrounding whitespace gave 33 and 32. The copy head often emits the leading space from the passage. Keep strict scores and show this diagnostic separately.
+
+**Where is the corrective signal?** On a separate draw from the first 256 *training* openings, the teacher's top 128 choices carried 99.73% probability on average. 94.68% lay on exactly representable single pieces or stop. Only 85.56% was individually distinguished at the opening by the current alignment, with the rest correctly grouped into “other”. The models share 28,584 ordinary pieces. Mapping each teacher token to its longest available student byte prefix, 89 prompts assigned at least 75% to one opening. On 33 of those, the child assigned that choice under 1%. In 26 of these 33 the choice was **already** explicit in the alignment. This is a training-signal measurement, not a check of the teacher's answers or an independent performance score.
+
+**Next:** run the targeted mix for 500 updates from the original parent at the same rate and weights. Then test stronger first-choice supervision. A nearly impossible student choice has a small JS gradient, and a long answer dilutes the first decision further. [Generalized KD](https://arxiv.org/abs/2306.13649) motivates comparing divergences. [Byte-prefix marginalization](https://arxiv.org/abs/2607.22334) suggests how to keep more of the teacher's distribution at the start without treating incompatible token IDs as synonyms.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
