@@ -25,9 +25,6 @@ def _proposal(tokenizer, tools, ids, spaced):
     return {'role': 'assistant', 'tool_call': {'name': name, 'arguments': args}}
 
 
-MAX_PLAN = 24
-
-
 def mask_runtime_tokens(logits, controls):
     """The host opens the turn. Spare vocabulary rows are never actions."""
     logits[:, controls['<ASSISTANT>']] = -torch.inf
@@ -36,7 +33,7 @@ def mask_runtime_tokens(logits, controls):
 
 
 class Turn:
-    """Read one optional bounded operation followed by one answer or tool proposal."""
+    """Read one optional THINK block followed by one answer or tool proposal."""
 
     def __init__(self, tokenizer, tools, *, spaced):
         self.tokenizer = tokenizer
@@ -68,11 +65,11 @@ class Turn:
         if len(self.tokens) == 1 and token == ids.get('<THINK>'):
             self.planning = True
         elif self.planning:
-            if token == ids['<END_THINK>'] and len(self.tokens) > 2:
+            if token == ids['<END_THINK>']:
                 self.visible_start = len(self.tokens)
                 self.planning = False
-            elif token not in self.tokenizer.vocabulary or len(self.tokens) > MAX_PLAN + 1:
-                self.fail('invalid or overlong operation')
+            elif token not in self.tokenizer.vocabulary:
+                self.fail('unexpected control in THINK block')
         elif token == ids['<EXECUTE>'] and self.called:
             fields = self.tokens[self.visible_start + 1:-1]
             self.response = _proposal(self.tokenizer, self.tools, fields, self.spaced)

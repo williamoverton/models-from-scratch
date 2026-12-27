@@ -18,15 +18,15 @@ from .turn import Turn
 
 @dataclass(frozen=True)
 class ReplySettings(Sampling):
-    """Sampling controls for a single request, including the private operation and stop token."""
+    """Optional request limit covers thinking, the answer or proposal and the stop token."""
 
-    max_new_tokens: int = 256
+    max_new_tokens: int | None = None
     phrase_penalty: float = 4.0
     seed: int | None = None
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        if type(self.max_new_tokens) is not int or self.max_new_tokens < 1:
+        if self.max_new_tokens is not None and (type(self.max_new_tokens) is not int or self.max_new_tokens < 1):
             raise ValueError("Max new tokens must be a positive integer.")
         if not isfinite(self.phrase_penalty) or self.phrase_penalty < 0:
             raise ValueError("Phrase penalty must be finite and non-negative.")
@@ -35,13 +35,13 @@ class ReplySettings(Sampling):
 
 
 # Each row describes the next phase for a byte piece, then for each control ID.
-_OPEN, _PLAN_START, _PLAN, _AFTER_PLAN, _TEXT, _CALL = range(6)
+_OPEN, _PLAN, _AFTER_PLAN, _TEXT, _CALL = range(5)
 
 
 def _transitions(tokenizer: Tokenizer, tools: bool, device: torch.device) -> torch.Tensor:
     """Limit control tokens to legal positions without forcing a plan, answer, call or stop."""
     ids = tokenizer.control_token_ids
-    rules = [[_TEXT] + [-1] * len(ids) for _ in range(6)]
+    rules = [[_TEXT] + [-1] * len(ids) for _ in range(5)]
 
     def allow(phase: int, marker: str, destination: int) -> None:
         """Leave unrelated controls, including every reserved row, forbidden."""
@@ -49,8 +49,8 @@ def _transitions(tokenizer: Tokenizer, tools: bool, device: torch.device) -> tor
 
     allow(_TEXT, "<END_OF_DOCUMENT>", _TEXT)
     if "<THINK>" in ids:
-        allow(_OPEN, "<THINK>", _PLAN_START)
-        rules[_PLAN_START][0] = rules[_PLAN][0] = _PLAN
+        allow(_OPEN, "<THINK>", _PLAN)
+        rules[_PLAN][0] = _PLAN
         allow(_PLAN, "<END_THINK>", _AFTER_PLAN)
     if tools:
         allow(_OPEN, "<TOOL_CALL>", _CALL)
@@ -141,7 +141,9 @@ class Assistant:
         request = {"tools": menu, "messages": messages}
         prefix = format_prefix(self.tokenizer, spaced_case(request) if self.spaced else request)
         # Prefill scores the first new token; only its successors consume more cache slots.
-        budget = min(settings.max_new_tokens, self.model.embeddings.context_length + 1 - len(prefix))
+        budget = self.model.embeddings.context_length + 1 - len(prefix)
+        if settings.max_new_tokens is not None:
+            budget = min(budget, settings.max_new_tokens)
         if budget < 1:
             raise ValueError("No room to generate in this context")
         generator = torch.Generator(device=self.device)
@@ -159,5 +161,14 @@ class Assistant:
         for token in decoder.tokens(budget, stops):
             turn.accept(token)
             if turn.response is not None:
-                return turn.response
-        return turn.fail("incomplete turn at token limit")
+                break
+        response = turn.response if turn.response is not None else turn.fail("incomplete turn at token limit")
+        if not turn.planning and not turn.visible_start:
+            return response
+        # Keep scoring responses unchanged and expose only length and completion on errors.
+        end = None if turn.planning else turn.visible_start - 1
+        thinking = self.tokenizer.decode(turn.tokens[1:end])
+        if "error" in response:
+            return {**response, "thinking_complete": not turn.planning,
+                    "thinking_tokens_reencoded": len(self.tokenizer.encode(thinking))}
+        return {**response, "thinking": thinking}

@@ -16,12 +16,13 @@ def chat(assistant: Assistant, settings: ReplySettings) -> None:
     messages = []
     print('Waltzer ready. /reset clears the conversation. /quit exits.')
     while True:
-        text = input('You: ').strip()
-        if not text:
+        text = input('You: ')
+        command = text.strip()
+        if not command:
             continue
-        if text == '/quit':
+        if command == '/quit':
             return
-        if text == '/reset':
+        if command == '/reset':
             messages.clear()
             print('Conversation cleared.')
             continue
@@ -37,8 +38,11 @@ def chat(assistant: Assistant, settings: ReplySettings) -> None:
             messages.pop()
             print(f"No reply: {response['error']}. Try again or /reset.")
             continue
-        messages.append(response)
-        print('Waltzer:', response['content'].strip())
+        messages.append({'role': 'assistant', 'content': response['content']})
+        if 'thinking' in response:
+            print(f"Waltzer: <THINK>{response['thinking']}<END_THINK>{response['content']}")
+        else:
+            print('Waltzer:', response['content'])
 
 
 def main() -> None:
@@ -53,8 +57,8 @@ def main() -> None:
                         help='Penalty factor for recent answer tokens; 1 disables it')
     parser.add_argument('--phrase-penalty', type=float, default=ReplySettings.phrase_penalty,
                         help='Logit cost per repeated four-token phrase across replies; 0 disables it')
-    parser.add_argument('--max-new-tokens', type=int, default=ReplySettings.max_new_tokens,
-                        help='Token budget including any private operation and stop')
+    parser.add_argument('--max-new-tokens', type=int,
+                        help='Optional shorter limit including thinking and stop; otherwise use the remaining context')
     parser.add_argument('--seed', type=int, help='Repeatable per-request seed')
     parser.add_argument('--spaced', action='store_true', help='Use word boundaries for a pre-THINK checkpoint')
     args = parser.parse_args()
