@@ -5383,6 +5383,69 @@ checkpoint, not from bAbI or the midpoint. Frozen plan `7e1366febd30`,
   appeared on prior sibling experiments, not on the proposed parent.
   2,048 draws, up to four turns, 1,024 rehearsal rows.
 
+### 05:59 UTC · Better at letters, worse at reading the options
+
+Trained the matched control too. Both branches start at `3f7d22de501c`
+and reach total 46,648. Control `focus-literal-hard-20261227`
+(`6e180ac3a392`, 405 s, two recovered FP16 overflows); LFM3
+`focus-literal-live-20261227` (`26477712ebef`, 643 s, one recovery,
+4,637 MiB peak). The latter used 1,531,402 native teacher tokens, 27,540
+aligned decisions with mean explicit mass 94.7%. Below, *paired* options
+require the same correct answer under both orderings. The open question
+in the word problems accepts a complete correct equation too.
+
+| Development | Original | Labels | Labels + LFM3 |
+| --- | ---: | ---: | ---: |
+| Public letter /400 | 91 | 108 | 121 |
+| Public option text, literal /400 | 0 | 50 | 42 |
+| Same, stripping outer whitespace /400 | 104 | 55 | 45 |
+| Paired option text, trimmed /200 | 21 | 14 | 14 |
+| Correct missing answers /96 | 64 | 82 | 86 |
+| False UNKNOWN /96 | 26 | 70 | 74 |
+| Everyday /192, then follow-up /96 | 52, 20 | 53, 22 | 52, 22 |
+| Controlled /672, then wrong repeats /288 | 209, 97 | 201, 116 | 202, 137 |
+| Tool orders /203 | 101 | 70 | 80 |
+| Both service paths /96 | 33 | 32 | 33 |
+| Inventory arithmetic /1,152 | 650 | 979 | 983 |
+| Both word-problem forms /512 | 421 | 335 | 318 |
+| Invalid or overlong word problems /1,024 | 12 | 105 | 124 |
+
+The teacher recovered ten all-order menus relative to labels alone
+[+4, +17], but cost 17 word-problem pairs [−27, −8]. No net everyday
+gain. The high abstention rate was present by step 1,024 in the teacher
+arm (77 false UNKNOWN). **Keep neither.** The same answer can be correct
+when named by letter but wrong when written out. Related evidence:
+[Task Competence Is Not Instruction Following](https://aclanthology.org/2026.luhme-1.9/).
+
+**Next forks.** Run the public math plan against the 49,720 story parent.
+Alongside that investigation, prepare a different way to preserve old
+skills. [Lu et al.](https://aclanthology.org/2026.findings-emnlp.1299/)
+studied old-model soft targets during continual pretraining. Test whether
+that also helps a small assistant. Return to the original assistant for
+both the starting weights and the *old-skill* reference. Use **live LFM3**
+only on new questions, not for teaching Waltzer-specific action syntax.
+
+- `preserve-source.jsonl` `348db71f0fd6`, source map `048e452cdff1`,
+  metadata `587c7f325f5d`. 1,536 updates. Each has two turns from the
+  fixed 768-situation corpus, one story or private skill and three
+  rehearsal rows. Keep the student's actual first reply for the
+  follow-ups; show LFM3 the corresponding standalone question with
+  the original context.
+- 9,876 public answer tokens with 30% forward KL, 9,585 hard targets
+  from bAbI, balances and account events. Rehearsal has 32,876 targets
+  covering one-step word problems, reading, tool calls, results,
+  clarification, roles and conversation. Compare labels against 85%
+  original-model KL + 15% labels on precisely those rehearsal tokens.
+- Local `retain_course.py` `16bb0a5ac7e5`. Cache the original **Waltzer**
+  probability vectors in FP32 on disk to avoid loading three models on
+  an 8 GB card. No top-k loss of original vocabulary mass. LFM3 and
+  student share the GPU. Use the same optimizer, per-update token
+  denominator and cursor across treatments. No change to inference.
+- Audited [Unnatural Instructions](https://huggingface.co/datasets/mrm8488/unnatural-instructions-core/tree/7791769bbc6675c142b5f81cc8e2de0ce44de7ab)
+  train as a source of short commands. Even after screening, requests
+  included “output the opposite” of a question without a given answer,
+  or finding the odd one out with no criterion. Don't use it here.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
