@@ -5446,6 +5446,85 @@ only on new questions, not for teaching Waltzer-specific action syntax.
   included “output the opposite” of a question without a given answer,
   or finding the odd one out with no criterion. Don't use it here.
 
+### 06:22 UTC · The teacher and student need the same unfinished calculation
+
+Four forks from `b3ab727f6113`, 1,024 updates each at 5e−6, total
+50,744. Same 25,384 equation targets and 29,617 old-skill targets, no
+FP16 retries. The first three use `operator-public.jsonl`. Ordinary
+CE takes 171 s. Add 1.5 times the loss at the operator, conditioned
+on the four symbols, for each other run. No teacher rating or filtering.
+
+| Development | Equations only | Extra one-hot | LFM3 sign | LFM3 equation prefix |
+| --- | ---: | ---: | ---: | ---: |
+| Training seconds | 171 | 172 | 200 | 204 |
+| Original wording, correct /512 | 487 | 489 | 334 | 487 |
+| Explicit digits only /512 | 458 | 462 | 454 | 456 |
+| Both /512 | 445 | 450 | 304 | 442 |
+| Used addition /512 (128 correct labels) | 128 | 127 | 300 | 127 |
+| Inventory arithmetic /1,152 | 966 | 957 | 972 | 963 |
+| Everyday turns /192 | 62 | 62 | 63 | 62 |
+| Whole conversations /96 | 11 | 11 | 12 | 11 |
+| Controlled /672 | 195 | 196 | 195 | 196 |
+| Both tool paths /96 | 37 | 36 | 37 | 37 |
+| All tool orders /203 | 96 | 96 | 96 | 96 |
+
+`focus-arithmetic-{plain,sharp,live}-20261227`: `fe9f066bf50f`,
+`401517cf09e9`, `ae897c0dae01`. `focus-equation-live-20261227`:
+`050e6ec33cd5`. All produced 512 complete equations on the bare
+questions and zero invalid turns across the 1,024 attempts. Grammatical
+shape alone hid a serious failure. On a question about 12 pots with
+8 flowers apiece the sign-only student wrote `12 + 8 = 20.`.
+
+**Intervention.** Keep the student side exactly the same. In the
+last column ask LFM3 to write a normal equation and provide the first
+operand, just as on Waltzer's teacher-forced path. Check that the four
+native continuations encode ` +`, ` -`, ` *`, ` /` as individual tokens
+1510, 640, 767, 1406 after the number. Waltzer already wrote the shared
+space. `equation-public.jsonl` `3d403224ab8b`, metadata `0d7fa45bf8ae`,
+179,012 native tokens (isolated signs 183,108). The framed student
+wrote `12 * 8 = 96.`. Both-form accuracy gained 138 pairs [120, 156]
+against isolated signs, but **not** against ordinary equation training
+(−3 [−8, 2]). The instruction and prefix changed together. Don't
+attribute the benefit of the examples to LFM3. Keep the aligned
+and extra one-hot runs as candidate parents, not the sign-only branch.
+
+**Retention now running.** Exposure `c77e9d59464d`: 1,533 actual first
+answers (1,145 different from the reference), three recorded fallbacks.
+Original-model reference `67a83a358a9b`, 32,876 × 32,832 probabilities.
+The same input and optimizer history are used in each retention arm.
+
+**Additional final-only test frozen.** [CoQA validation](https://huggingface.co/datasets/stanfordnlp/coqa/tree/0d9e9952f1ef6e5415492d3d84b5873259137e3c/data)
+`d66f4811dd13`, [sources and licenses](https://stanfordnlp.github.io/coqa/).
+Use the first two human questions in each CNN, Wikipedia and Gutenberg
+story, with the whole passage on turn one, and Waltzer's own answer
+on turn two. Dropped 17 of 300 passages whose normalized text appeared
+in train. 283 left, 566 questions. `coqa-confirm/pairs.jsonl`
+`cbed324b0b00`, `coqa_confirm.py` `544e1c50f0f6`. Keep literal, normalized
+and token-overlap F1 separate. One reference and two turns, **not** the
+official CoQA score. No student scored here until selection is locked.
+
+**Next grounded teaching experiment prepared.** `evidence-user.jsonl`
+`0cc472b751cd`, teacher-side roots `4f4e456eb5be`, manifest
+`c499885c469c`. From [SQuAD v2 train](https://huggingface.co/datasets/rajpurkar/squad_v2)
+select 1,024 passages with three different real questions. Generate
+one opening reply and fork that exact history. Each follow-up has a
+different, unique answer location in the original passage. 61 roots
+also have one legitimately repeated reference answer. LFM3 sees both
+possible spans in one randomized order for both questions. The
+student sees **neither option list nor position labels as inputs**.
+
+Only 486 of 2,048 first answer tokens have the same ID as their
+source token. A leading space is part of 1,562 source tokens. Can
+we teach *where to look* even if the spelling doesn't tokenize the
+same? Compare the existing copy head's two relative query/key scores
+at the answer opening. The shared sink and gate cancel. Keep all answer
+CE and four matched replay examples per update. Compare LFM3 soft
+A/B targets, hard span targets and no auxiliary term. Related:
+[attention-guided answer distillation](https://arxiv.org/abs/1808.07644)
+and [copy-augmented QA](https://aclanthology.org/2022.acl-short.47/).
+Our approach needs no attention matrices from LFM3 or new parameters
+at inference. Local runner `evidence_transfer.py` `92f8455d9452`.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
