@@ -64,9 +64,22 @@ uv run --locked python "$scripts/conversation_student.py" \
 
 For exact comparisons, `--until 100` prepares 100 usable lessons. For sustained generation use `--source-rows 192 --batch-size 64` instead. Starting from an empty directory, that processes three full groups of requests without running extra small groups to replace over-context turns. Both counts are cumulative on resume. Use the actual number of **usable lessons** printed by `READY` when choosing how many student updates to run.
 
-`--lanes` is the number of simultaneous generations. Lower it to save memory, or use `0` for unpadded Transformers generation. The batch size groups requests for scoring. For example, `--lanes 16 --lane-tokens 4096` starts with room for 16 separate contexts of 4,096 positions. For unfinished turns it switches to eight slots twice as long, then four, and so on. Each lane uses LFM3's native layers and its own position, convolution history and repetition state. Any remaining turns continue in the native generator. No setting shortens an answer.
+`--lanes` is the number of simultaneous generations. Lower it to save memory, or use `0` for unpadded Transformers generation. The batch size groups requests for scoring. For example, `--lanes 16 --lane-tokens 4096` starts with room for 16 separate contexts of 4,096 positions. For unfinished turns it switches to eight slots twice as long, then four, and so on. Each lane uses LFM3's native layers and its own position, convolution history and repetition state. At one slot, switch to the native generator so prefill and graph caches don't have to coexist. No setting shortens an answer.
 
-The teacher uses its own chat template, temperature 0.1, top-k 50 and repetition penalty 1.1. No extra system instruction or answer key. `journal.jsonl` records each request, including complete turns that exceed Waltzer's 8,192-position context. `over-context/` stores those native output IDs as little-endian 32-bit integers keyed by source row, not as usable lessons. Only an intact training example that fits advances the lesson count.
+Each expansion saves generated IDs and scores under `drawing/` before allocating the larger cache. Restart in the same lesson directory after an interruption. Completed draws await scoring; unfinished ones continue from their saved prefix. A partial draw never counts as a lesson. Sampling after an interruption need not reproduce the same suffix. If the machine cannot hold even one long context, resume on a larger card rather than cutting off the turn.
+
+The teacher uses its own chat template, temperature 0.1, top-k 50 and repetition penalty 1.1. By default it receives no extra instruction or answer key. `journal.jsonl` records each request, including complete turns that exceed Waltzer's 8,192-position context. `over-context/` stores those native output IDs as little-endian 32-bit integers keyed by source row, not as usable lessons. Only an intact training example that fits advances the lesson count.
+
+For a **low-effort prompt**, use a separate lesson directory. [LFM3-1.7B](https://docs.liquid.ai/lfm/key-concepts/thinking) has a thinking switch, not a native effort scale. A teacher-only instruction can encourage brevity without forcing a transition. Measure thinking and answer lengths separately: a shorter answer need not mean less reasoning.
+
+```sh
+effort='Use low reasoning effort. For straightforward requests, think briefly and answer immediately. For harder ones, use terse notes for just the essential steps. Do not rehearse the answer in your thoughts. Give the user a complete answer at the requested level of detail.'
+uv run --locked --group distillation python "$scripts/conversation_teacher.py" \
+  "$lab" "$course/train.jsonl" "$course/low-effort" \
+  --instruction "$effort" --source-rows 32 --batch-size 32 --lanes 16 --lane-tokens 4096
+```
+
+The exact instruction is part of the lesson manifest. Repeat it on resume. It conditions both generation and distribution scoring. Waltzer still sees the original conversation and learns from the entire response, including thinking. Use the new lesson directory and a separate child when training.
 
 Waltzer learns `<THINK>…<END_THINK>` followed by the answer and EOD. The supplied history is context, not a target. Score the sampled path again under the teacher's unmodified logits. Align each span by bytes and map the end of thinking and the end of the answer separately. One conversation contributes 30% mean hard cross-entropy over target tokens and 70% mean forward KL over aligned events. Only hard labels cover the initial THINK because LFM3's template inserts it. The top 128 candidates are a probability shortlist, **not** a generation limit. Unmatched alternatives share one remainder. `explicit_mass` measures how much the alignment distinguishes.
 
@@ -114,6 +127,17 @@ uv run --locked python "$scripts/conversation_openings.py" \
 ```
 
 `top_think` and `top_call` count prompts where each marker outranks every other legal first token, before sampling. The remaining prompts favor text. A thought can still lead to a correct call or a wrong answer. Use these counts to explain behavior, **not** as a success rate.
+
+### Diagnose a conversation that never answers
+
+If a sampled turn runs out of context while thinking, trace the same one-based development case with the same seed. The diagnostic uses the normal chat sampler and records statistics on the GPU, not the thinking text.
+
+```sh
+uv run --locked python "$scripts/conversation_trace.py" \
+  "$child/step-25.pt" "$course/dev.jsonl" "$course/stop.jsonl" --cases 2 4
+```
+
+Compare END_THINK probability before filtering, after temperature and top-k, and after nucleus sampling. `raw_excluded` sums the unfiltered probability at positions where the final sampler assigns zero. It is not a probability that the reply would have completed. A low raw value even before filtering points to the model rather than a missing candidate. `repeated_16` counts 16-token windows already seen in the same thought.
 
 ### Compare actual conversations
 

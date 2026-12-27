@@ -6235,6 +6235,42 @@ Unprotected students favored THINK even on 30–31 missing-tool cases. Restoring
 
 **Interpretation.** The parent midpoint had only 0.005 mean END_THINK probability at the correct transition versus 0.764 for its stop/continue child. Preserving routing in training looks preferable to globally interpolating weights. The combined student will get the same full turns with both bonuses. [Li et al.](https://aclanthology.org/2025.findings-acl.1301.pdf) warn about long reasoning traces for small students. [Kajitsuka et al.](https://aclanthology.org/2026.emnlp-main.2265.pdf) emphasize measuring against the pre-distillation model. Neither establishes what this 54M model can learn in a few hundred demonstrations. Keep the parent as the benchmark and the original default.
 
+### 2026-12-27 13:15 UTC — Stronger beginnings did not make a chat assistant
+
+**Model.** `conversation-starts-menus-20261227/step-312.pt` (`4dbb45c5fb96…`) completed 44,912 cumulative updates. Exactly the same 797,047 targets and `939f8b7436b5…` receipt as the three comparison students. Zero retries, 170.85 s, 3,464 MiB peak allocation. The recomputed logged objective differed by at most 0.000003. Neither additional loss replaced any of the teacher's reasoning or answer labels.
+
+**What went wrong.** On developer prompts this model preferred THINK on 49/50 initial requests and 50/50 follow-ups. Its first decision preferred a call on 62/64 tool-present inputs but also on 13/32 absent ones. The first four actual chat samples (`dev-both312.json`, `6f72e4f04776…`) all ran out of context *before ending thinking*. They spent 280 seconds generating no usable answers. The marker-only student had completed four at step 226. Those are different steps, not an isolated comparison of the two extra losses. Do not select by teacher-forced scores or first decisions.
+
+**Failure while collecting.** In a group of 128 additional native requests, 88, 118, 126 and 127 finished by KV capacities of 4,096, 8,192, 16,384 and 32,768 positions respectively. The 64K graph allocation and native prefill coexisted when the 2080 ran out of memory. None of those 417,949 generated pieces were committed. The initial 354 requests (312 lessons) remain intact. Don't count these attempts as training or report a million supervised targets.
+
+**Why try shorter thoughts?** [Liquid's documentation](https://docs.liquid.ai/lfm/key-concepts/thinking) describes a thinking switch, not effort levels. On pinned revision `f72dfe95…`, passing `reasoning_effort='low'` produced identical input to default on 48/48 actual prompts (19 follow-ups). Turning thinking off would defeat the experiment. Keep it enabled, steer the teacher with a system message and use that same context when scoring the complete response. Keep Waltzer's prompts unchanged.
+
+**First instruction.** “Think briefly. Work through only the essential steps, then give a concise, complete answer. Respect the user's requested format and level of detail.” On the same first 32 training requests, native output fell from 83,878 to 68,840 pieces (−17.9%, shorter in 26/32). This was mostly **shorter answers**, not less thinking. Mean answer length fell from 988 to 509; mean thinking rose from 1,631 to 1,641 despite median thinking falling from 1,011 to 825. Two long thoughts alone used 8,906 and 7,587 pieces. Paired bootstrap 95% interval for mean thinking change: −281 to +349. Same source IDs, not identical sampling streams: the early natural pilot used several different batch sizes. No grading or retrying teacher responses.
+
+**Result.** `brief-turns` (`fc42674740fb…`) supplied 30 intact lessons, including 12 follow-ups. The child `conversation-brief-20261227/step-30.pt` (`624a37bffd84…`) learned 40,900 thinking + 16,785 answer + 90 control targets with the combined settings, no overflow. All four diagnostic requests returned something, but none opened a thought and the answers were still weak. Thirty updates are too few to attribute this to the instruction. Next, target the reasoning effort itself rather than asking for a shorter answer.
+
+### 13:20 UTC · Ask for low reasoning effort, not a short answer
+
+**Protocol.** `conversation_teacher.py --instruction` places the exact text of the request for effort in the teacher's system role and the lesson manifest. The reproducible [command](src/waltzer/docs/assistant-distillation.md#generate-and-learn) leaves LFM3's native thinking, sampling, final answer, stops and both student losses intact. The original conversation still conditions Waltzer. Different instructions require separate directories. These are instructions, not a native effort switch or a guarantee of length.
+
+| Same first 32 requests, native tokens | Ordinary | Brief across both spans | Low reasoning effort |
+|---|---:|---:|---:|
+| Median thinking | 1,011 | 825 | 648.5 |
+| Mean thinking | 1,631 | 1,641 | 1,405 |
+| Mean answer | 988 | 509 | 689 |
+| Total generation | 83,878 | 68,840 | 67,079 |
+| Whole records fitting Waltzer | 29 | 30 | 29 |
+
+**Interpretation.** Targeting effort reduced total output by 20.0% and shortened thinking on 20/32 against ordinary and 24/32 against the brief instruction. A paired bootstrap gives −834 to −201 tokens per request overall versus ordinary; the thinking-only interval (−574 to +155) still includes no change. Outliers matter: one thought ran for 10,570 tokens. The same 29 original cases fit, including 11 follow-ups. All 30,118 thinking, 19,580 answer and 87 marker targets were consumed at `conversation-low-effort-20261227/step-29.pt` (`ceabe47f59d3…`), no retries. This is a separate continuation from the original assistant rather than a second showing of the same prompts to the long-turn student.
+
+**Recovery tested on the 2080.** Write teacher token IDs and their incremental scores by source row before each cache expansion. Switch to native single-context generation rather than pairing a 64K graph cache with a second 32K prefill cache. Interrupting after two expansions committed seven rows and staged 25. On restart with `--lanes 1`, the 24 complete draws kept their original generation times and lengths. The last unfinished one continued from 8,097 pieces; its intact archived bytes begin with exactly that prefix. All 32 source IDs accounted for once. The parallel decode path and separate scoring prefill agreed to mean absolute log-probability difference 0.00202 on usable examples. This tests single-cache continuation, not a promise that a 262K teacher context fits in 8 GB.
+
+### 13:21 UTC · Did sampling hide the end of thinking?
+
+`conversation_trace.py` observed the original first-draw and replay path without another random draw. On development case 2, the combined step-312 child's observed result matched its uninstrumented report except for timing. No END_THINK in 8,185 thinking pieces. Of 8,170 overlapping 16-token windows, **8,010 (98.0%)** repeated a previous window, even though no identical tokens were adjacent. This is a phrase loop, not a single repeated token.
+
+END_THINK was outside the top 50 on every draw. Even before temperature or filtering, its **peak** probability was 0.000177 and its summed probability along this particular path was 0.000232. Top-k did remove it, but the model was already assigning almost no probability to closing. This does not estimate an unfiltered rollout: different draws would change the future prefix. Do not force a stop or claim that increasing top-k will fix it. Report `trace-both312.jsonl`, `6c70db77c0ea…`.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
