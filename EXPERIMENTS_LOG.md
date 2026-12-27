@@ -6084,6 +6084,16 @@ The first six WildChat requests (two follow-ups) took 107.84 s to sample with na
 - **Real versus artificial bounds.** Cached prefill, projection tiling, student score tiling and activation recomputation manage memory without clipping text. Native teacher context and Waltzer's 8,192 input positions are real bounds. Count untrainable turns, never present an arbitrary cutoff as a natural stop.
 - **Measurement.** Short-format `score_assistant` stops on the opening THINK marker and can call it a blank reply. Its literal-answer scores are not an open chat evaluation. Use the actual runtime and record the decoding policy. Cross-turn repetition penalties can hurt exact copying. Do not equate programmatic control filtering with reasoning ability.
 
+### 11:08 UTC · First complete student updates
+
+`conversation-lfm3-20261227/step-4.pt` `a9e46cf784b7…` is an optimizer checkpoint at 44,604 cumulative updates. The checkpoint's receipt matches lesson 16. The teacher sampled 48,519 tokens on 7,384 prompt tokens in 561.08 s. Two of 18 naturally completed turns needed 14,390 and 8,500 student input positions. The 16 intact ones (12 WildChat, three OpenAssistant, one Dolly, six follow-ups) contributed **21,584 thinking tokens, 16,240 answer tokens and 48 markers**. All 16 thoughts were longer than the old limit. No quality filter.
+
+The [complete-turn recipe](src/waltzer/docs/assistant-distillation.md#learn-from-complete-lfm3-turns) uses 70% forward KL and 30% hard cross-entropy, averaging each reply separately. LFM3 scores both transitions. Waltzer learns the opening THINK with a hard target because it was in LFM3's prompt. Four conversations per AdamW update at 5e-6. Across 31,119 aligned events, 92.4% of teacher mass was individually represented. Student time 6.91 s, peak 3,361 MiB, no overflow retries. These are training statistics on different questions, not evidence of better replies.
+
+**Next measurement.** The teacher spent over 80 times as long generating as Waltzer did learning. Speed up the teacher by filling a free slot with another request, not by ending an answer early. Check incremental token log probabilities against an independent native forward pass. Measure the cost of long examples separately.
+
+**Why measure free generation?** [Li et al.](https://aclanthology.org/2023.acl-long.150/) reported gains for 125M–1.3B students on symbolic reasoning. [Luo et al.](https://aclanthology.org/2025.emnlp-main.251/) found that small models can deteriorate when they learn long solutions and accumulate their own errors. [Boizard et al.](https://aclanthology.org/2026.emnlp-main.776/) compared the extra cost of reasoning and direct instruction tuning at 0.5B–14B. None establishes what will happen on this smaller model. Keep the requested full traces, measure how often the student starts and completes them, and judge the answers separately.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

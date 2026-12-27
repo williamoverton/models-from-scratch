@@ -1,7 +1,7 @@
 """Common-support distillation for two byte BPEs (https://arxiv.org/abs/2610.28895).
 
-Only the final public reply is shared. Each model sees its own complete history,
-role markers and optional operation. Stops correspond by meaning, not spelling.
+Each text span has one semantic stop. Use separate spans for thinking and answers
+when teaching a full turn. Each model keeps its own history and control vocabulary.
 """
 
 from collections.abc import Mapping
@@ -147,7 +147,7 @@ def divergence(scores, labels, first, last, ids, mass, ordinary, eod, *, forward
 
     Scores are [active targets, vocab], after mixing the vocabulary and copy heads.
     `first` and `last` are inclusive indices into the row-major active targets.
-    Only the hard loss trains non-public decisions like whether to open THINK.
+    Opening THINK is a hard target, not a byte event shared by the two tokenizers.
     """
     # Condition both sides on text or stop. Never compare unrelated control languages.
     norm = torch.logaddexp(scores[:, :ordinary].logsumexp(1), scores[:, eod])

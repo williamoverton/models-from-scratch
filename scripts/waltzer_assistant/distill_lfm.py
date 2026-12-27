@@ -1,4 +1,4 @@
-"""Frozen LFM3 scoring and short public continuations. No tool execution."""
+"""Frozen LFM3 scoring for complete turns and answer-only experiments. No tool execution."""
 
 import json
 from dataclasses import dataclass
@@ -46,14 +46,14 @@ def byte_vocabulary(path: Path) -> dict[int, bytes]:
 
 @dataclass(frozen=True)
 class TeacherTurn:
-    """The last context ID predicts the first public byte piece. Stop is not an input."""
+    """The last context ID predicts the first generated piece. Terminal EOS is not an input."""
 
     context: list[int]
     answer: list[int]
 
 
 class LFM3:
-    """Render Liquid's own template and project only answer states through the 128K head."""
+    """Render Liquid's own template and project only supervised states through the 128K head."""
 
     def __init__(self):
         from transformers import AutoTokenizer
@@ -65,8 +65,9 @@ class LFM3:
         self.tokenizer = tokenizer
         self.vocab = byte_vocabulary(self.root / 'tokenizer.json')
         self.stop = self.tokenizer.eos_token_id
-        self.close = self.tokenizer.convert_tokens_to_ids('</think>')
-        self.controls = tuple(self.tokenizer.get_added_vocab())
+        markers = self.tokenizer.get_added_vocab()
+        self.close = markers['</think>']
+        self.controls = tuple(markers)
         self.model = None
 
     def render(self, row) -> TeacherTurn:
@@ -126,8 +127,9 @@ class LFM3:
         return [s[:s.index(self.stop) + 1] if self.stop in s else s for s in output[:, batch.size(1):].tolist()]
 
     @torch.inference_mode()
-    def score(self, turns: list[TeacherTurn], top_k: int, *, include_opening: bool = False) -> list[Predictions]:
-        """One prefill and bounded projections. Optionally keep the full first public choice per reply."""
+    def score(self, turns: list[TeacherTurn], top_k: int, *, include_opening: bool = False,
+              full_turn: bool = False) -> list[Predictions]:
+        """Score every path position, including the end of thinking when present in the target."""
         if self.model is None:
             self.load()
         model = self.model
@@ -135,8 +137,26 @@ class LFM3:
         inputs = pad_sequence([torch.tensor(t.context + t.answer) for t in turns], batch_first=True,
                               padding_value=self.tokenizer.pad_token_id).to('cuda')
         # Right padding is strictly in the future of every selected position.
-        hidden = model.model(inputs, use_cache=False).last_hidden_state
+        if full_turn and inputs.size(1) > 1024:
+            # Bound prefill workspace, not context. Every chunk sees all cached prior positions.
+            cache = None
+            chunks = []
+            for part in inputs.split(1024, dim=1):
+                output = model.model(part, past_key_values=cache, use_cache=True)
+                chunks.append(output.last_hidden_state)
+                cache = output.past_key_values
+            hidden = torch.cat(chunks, dim=1)
+            del chunks, cache, output
+        else:
+            hidden = model.model(inputs, use_cache=False).last_hidden_state
         labels = torch.tensor([i for t in turns for i in (*t.answer, self.stop)], device='cuda')
+        if full_turn:
+            # A boundary is a choice competing with ordinary text, not an ordinary byte piece.
+            boundaries = []
+            for turn in turns:
+                count = turn.answer.index(self.close) + 1
+                boundaries.extend([self.close] * count + [self.stop] * (len(turn.answer) + 1 - count))
+            stops = torch.tensor(boundaries, device='cuda')
         selected = torch.cat([h[len(t.context) - 1:len(t.context) + len(t.answer)]
                               for h, t in zip(hidden, turns, strict=True)])
         offsets = list(accumulate((len(t.answer) + 1 for t in turns), initial=0))
@@ -146,8 +166,14 @@ class LFM3:
         for start, vectors, target in zip(range(0, len(labels), chunk_size), selected.split(chunk_size),
                                           labels.split(chunk_size), strict=True):
             logits = model.lm_head(vectors)
-            logits[:, len(self.vocab):self.stop] = -torch.inf
-            logits[:, self.stop + 1:] = -torch.inf
+            if full_turn:
+                boundary = stops[start:start + len(target), None]
+                choice = logits.gather(1, boundary)
+                logits[:, len(self.vocab):] = -torch.inf
+                logits.scatter_(1, boundary, choice)
+            else:
+                logits[:, len(self.vocab):self.stop] = -torch.inf
+                logits[:, self.stop + 1:] = -torch.inf
             logp = logits.log_softmax(-1, dtype=torch.float32)
             if include_opening:
                 for offset in offsets[:-1]:
@@ -156,7 +182,8 @@ class LFM3:
                         openings.append(torch.cat((row[:len(self.vocab)], row[self.stop, None])).exp_())
             values, ids = logp.topk(top_k, dim=1)
             known = logp.gather(1, target[:, None])
-            pieces.append((ids.int(), torch.cat((values, known, logp[:, self.stop, None]), dim=1)))
+            finish = logp.gather(1, boundary) if full_turn else logp[:, self.stop, None]
+            pieces.append((ids.int(), torch.cat((values, known, finish), dim=1)))
         ids, scores = (torch.cat(parts).cpu().numpy() for parts in zip(*pieces, strict=True))
         if not torch.from_numpy(scores).isfinite().all():
             raise FloatingPointError('Non-finite LFM3 scores; no cache shard published')
