@@ -5013,6 +5013,18 @@ With identical bAbI targets the dialogue format made little difference to unrela
 
 **Next fork.** Take the multi-turn arm for its complete conversations and combined focus performance. On the first 500 `reask` batches compare identical rehearsal alone and with LFM3, eight teacher tokens at most, concise guidance, KL weight 0.12 instead of 0.6, no added opening loss, rate 2e-6. This is a new ancestor and mix, not an isolated coefficient study. Separately prepare ordinary situations that support two independent questions in either order. Include genuinely identical answers as well as switches. Prior story questions were not interchangeable in this way.
 
+### 03:47 UTC · Ask either question first
+
+**Data.** 768 new training situations across 16 topics, two independent questions per situation. Each question occurs once on its own with the context and once as a follow-up to the other. The questions are fixed text in `lfm3-live-20261226/paired-turns/*.jsonl`, not Python-generated variations. Four reviewers checked the agent-written labels. Corrected a question about when a character woke up that had incorrectly implied why. No user message matched 68,693 excluded normalized messages. All 3,072 targets round-tripped through the assistant turn parser. This checks formatting, not semantic perfection. Nothing here grades LFM3.
+
+The answer actually stays the same in 128 situations, so always avoiding the previous answer would fail. Each quarter has one presentation of each situation. Within each 24-update block there are six from each topic; each update has four new examples at the same depth and two rehearsal rows. The 1,536 distinct rehearsal prompts include 330 calls with multiple arguments and 260 calculations. None are shared with the preceding `reask` plan.
+
+- `focus-paired-20261227.jsonl` (`18402f96eaf2`), 768 updates, 23,950 total targets. The reference path uses the recorded prior answer. Source map and hashes `anchored/focus-paired-20261227.sources.json` (`36efb6ba9fa4`).
+- `anchored/paired-turns.jsonl` (`c81cf4cd05da`), same order, user text and rehearsal only. On a follow-up, Waltzer supplies its own first answer before LFM3 teaches. No recorded answer enters that teacher path.
+- Compare standard supervision against two treatments of the first token where the required reply differs from the previous one. Either give its **correct token** four extra copies of the loss, or add **−4 log(1 − p(stale token))**. Normalize by ordinary supervised token count. Don't penalize the shared prefix, a stop, control tokens, a legitimate repeat, an operation or a tool call. There are 1,346 eligible contrasts including rehearsal. Of these, 80 come after a shared prefix. All three start from one frozen parent at 7e-6.
+
+The negative loss is motivated by [Li et al., 2020](https://aclanthology.org/2020.acl-main.428/). It addresses an identifiable competitor in the training conversation, not every word in the request. A possible failure is refusing to repeat even a correct answer. Keep ordinary greedy inference unchanged and check genuine follow-ups, complete chats, tool selection and calculations as well as repetitions. Local research objective `paired_loss.py` (`b8d3ad4bbd2e`), maximum 1,518 padded inputs per batch.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
