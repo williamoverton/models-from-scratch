@@ -113,7 +113,19 @@ def _stop_cost(scores, last, ids, mass, ordinary, boundary):
     return (cost * shared).sum()
 
 
-def _conversation(model, scaler, inputs, targets, lesson, ordinary, stops, batch_size, boundary_weight, distill_stops):
+def _start_weights(lesson, device):
+    """Split one unit between the two text spans, restarting inverse position after END_THINK."""
+    weights = torch.zeros(len(lesson.ends), device=device)
+    for begin, end in ((0, lesson.thinking_events), (lesson.thinking_events, len(weights))):
+        # The last event is a stop, not the first text piece of an empty span.
+        if end - begin > 1:
+            span = torch.arange(1, end - begin, device=device, dtype=torch.float32).reciprocal_()
+            weights[begin:end - 1] = 0.5 * span / span.sum()
+    return weights
+
+
+def _conversation(model, scaler, inputs, targets, lesson, ordinary, stops, batch_size,
+                  boundary_weight, distill_stops, start_weight):
     """Backpropagate each score tile immediately, then traverse the causal backbone once."""
     with autocast():
         vectors = _hidden(model, inputs)
@@ -122,7 +134,8 @@ def _conversation(model, scaler, inputs, targets, lesson, ordinary, stops, batch
     ids = torch.as_tensor(lesson.ids, device=device, dtype=torch.long)
     mass = torch.as_tensor(lesson.mass, device=device, dtype=torch.float32)
     ends = torch.as_tensor(lesson.ends, device=device)
-    totals = torch.zeros(8, device=device)
+    totals = torch.zeros(9, device=device)
+    weights = _start_weights(lesson, device) if start_weight else None
     event, offset = 0, 1
     while event < len(ends):
         # Never cut through an aligned path. The selected-query API gathers a copy
@@ -140,10 +153,16 @@ def _conversation(model, scaler, inputs, targets, lesson, ordinary, stops, batch
         first = torch.nn.functional.pad(last[:-1] + 1, (1, 0))
         nll = torch.nn.functional.cross_entropy(scores, targets[start:stop], reduction='none')
         hard = nll.sum() / len(targets)
-        kl = divergence(scores[offset - start:], targets[offset:stop], first, last, ids[event:end], mass[event:end],
-                        ordinary, stops[phase], forward_kl=True).sum()
+        divergences = divergence(scores[offset - start:], targets[offset:stop], first, last, ids[event:end],
+                                 mass[event:end], ordinary, stops[phase], forward_kl=True)
+        kl = divergences.sum()
         soft = kl / len(ends)
         loss = 0.7 * soft + 0.3 * hard
+        if weights is not None:
+            # Add emphasis without removing any of the full-turn targets.
+            start_kl = divergences.dot(weights[event:end])
+            totals[8] += start_kl.detach()
+            loss = loss + start_weight * start_kl
         # Each structural decision occurs once, whether the text has 20 tokens or 2,000.
         if event == 0:
             totals[4] += nll[0].detach()
@@ -169,10 +188,11 @@ def _conversation(model, scaler, inputs, targets, lesson, ordinary, stops, batch
 class Update:
     """Keep the same teacher records for all retries of one optimizer step."""
 
-    def __init__(self, lessons, tokenizer, boundary_weight, distill_stops):
+    def __init__(self, lessons, tokenizer, boundary_weight, distill_stops, start_weight):
         self.lessons = lessons
         self.boundary_weight = boundary_weight
         self.distill_stops = distill_stops
+        self.start_weight = start_weight
         self.ordinary = len(tokenizer.vocabulary)
         controls = tokenizer.control_token_ids
         self.stops = (controls['<END_THINK>'], controls['<END_OF_DOCUMENT>'])
@@ -180,13 +200,14 @@ class Update:
 
     def backward(self, model, scaler, inputs, targets):
         """Remove only batch padding. Give every conversation equal weight."""
-        totals = torch.zeros(8, device=inputs.device)
+        totals = torch.zeros(9, device=inputs.device)
         count = len(self.lessons)
         for i, lesson in enumerate(self.lessons):
             length = len(lesson.tokens) - 1
             totals += _conversation(model, scaler, inputs[i:i + 1, :length], targets[i, lesson.start:length],
-                                    lesson, self.ordinary, self.stops, count, self.boundary_weight, self.distill_stops)
-        hard_sum, soft_sum, thinking_kl, answer_kl, opening, closing, eod, decisions = totals.tolist()
+                                    lesson, self.ordinary, self.stops, count, self.boundary_weight,
+                                    self.distill_stops, self.start_weight)
+        hard_sum, soft_sum, thinking_kl, answer_kl, opening, closing, eod, decisions, start_kl = totals.tolist()
         hard, soft = hard_sum / count, soft_sum / count
         events = sum(len(x.ends) for x in self.lessons)
         thinking_events = sum(x.thinking_events for x in self.lessons)
@@ -200,8 +221,11 @@ class Update:
                         'explicit_mass': sum(float(x.mass.sum(dtype=np.float64)) for x in self.lessons) / events}
         if self.distill_stops:
             self.metrics['stop_continue_ce'] = decisions / count
+        if self.start_weight:
+            self.metrics['start_kl'] = start_kl / count
         stops = decisions if self.distill_stops else closing + eod
-        return 0.7 * soft + 0.3 * hard + self.boundary_weight * (opening + stops) / (3 * count)
+        markers = self.boundary_weight * (opening + stops) / (3 * count)
+        return 0.7 * soft + 0.3 * hard + markers + self.start_weight * start_kl / count
 
 
 def _committed(directory, count):
@@ -232,7 +256,7 @@ def _record(directory, index, previous, chains):
     return raw, digest
 
 
-def train(parent, directory, run, steps, rate, batch_size, save_every, boundary_weight, distill_stops, stop):
+def train(parent, directory, run, steps, rate, batch_size, save_every, boundary_weight, distill_stops, start_weight, stop):
     """Bind the immutable manifest and the consumed prefix, never the growing suffix."""
     base = ToolBase.load(parent.parents[1] / 'base')
     base.read_tokenizer()
@@ -264,6 +288,8 @@ def train(parent, directory, run, steps, rate, batch_size, save_every, boundary_
         source['boundary_weight'] = boundary_weight
     if distill_stops:
         source['distill_stops'] = True
+    if start_weight:
+        source['start_weight'] = start_weight
 
     def batches(position, _model):
         """Verify each new record before handing it to the optimizer."""
@@ -275,7 +301,7 @@ def train(parent, directory, run, steps, rate, batch_size, save_every, boundary_
                 lessons.append(Lesson.load(data, tokenizer))
                 position += 1
             receipt['prefix'] = previous.hex()
-            update = Update(lessons, tokenizer, boundary_weight, distill_stops)
+            update = Update(lessons, tokenizer, boundary_weight, distill_stops, start_weight)
             yield position, 'conversation', [x.row() for x in lessons], update
 
     posttrain.train_batches(base, steps, parent, run, rate, save_every, source, batches,
@@ -296,6 +322,8 @@ def main():
                         help='Add this weight times mean CE at THINK, END_THINK and EOD')
     parser.add_argument('--distill-stops', action='store_true',
                         help='For the two extra stop losses match LFM3 stop/continue probabilities throughout each span')
+    parser.add_argument('--start-weight', type=float, default=0.,
+                        help='Extra inverse-position teacher KL, shared between thinking and answer text')
     args = parser.parse_args()
     if min(args.steps, args.batch_size, args.save_every) <= 0 or not isfinite(args.rate) or args.rate <= 0:
         parser.error('Require positive steps, batch size, save interval and finite learning rate')
@@ -303,6 +331,8 @@ def main():
         parser.error('Boundary weight must be finite and nonnegative')
     if args.distill_stops and not args.boundary_weight:
         parser.error('Choose a positive --boundary-weight for stop/continue training')
+    if not isfinite(args.start_weight) or args.start_weight < 0:
+        parser.error('Start weight must be finite and nonnegative')
     if not args.parent.match('step-*.pt') or args.run.resolve() in (args.parent.resolve().parent, args.directory.resolve()):
         parser.error('Use a frozen step-N.pt parent and a separate child directory')
     stop = Event()

@@ -49,10 +49,15 @@ def measure(model, tokenizer, lesson):
     # EOD isn't legal on the first token after END_THINK. These are survival
     # probabilities on teacher prefixes, not lengths sampled from the student.
     survived = (-torch.stack((end_cost[1:close].sum(), end_cost[close + 2:-1].sum()))).exp().tolist()
-    return {'open': decisions[0], 'close': decisions[1], 'stop': decisions[2],
-            'thinking': close - 1, 'answer': len(targets) - close - 2,
-            'thinking_survival': survived[0], 'answer_survival': survived[1],
-            'thinking_nll': nll[1:close].sum().item(), 'answer_nll': nll[close + 1:-1].sum().item()}
+    result = {'open': decisions[0], 'close': decisions[1], 'stop': decisions[2],
+              'thinking_survival': survived[0], 'answer_survival': survived[1]}
+    for name, span in (('thinking', nll[1:close]), ('answer', nll[close + 1:-1])):
+        result[name] = len(span)
+        result[name + '_nll'] = span.sum().item()
+        # The first words have much less supplied teacher text to lean on.
+        result[name + '_start'] = len(span[:16])
+        result[name + '_start_nll'] = span[:16].sum().item()
+    return result
 
 
 def evaluate(path, lessons, manifest):
@@ -66,7 +71,7 @@ def evaluate(path, lessons, manifest):
     model, tokenizer = load_assistant(path.parents[1], path)
     rows = [dict(lesson=index, **measure(model, tokenizer, Lesson.load(data, tokenizer))) for index, data in lessons]
     summary = {k + '_nll': sum(row[k + '_nll'] for row in rows) / sum(row[k] for row in rows)
-               for k in ('thinking', 'answer') if any(row[k] for row in rows)}
+               for k in ('thinking', 'answer', 'thinking_start', 'answer_start') if any(row[k] for row in rows)}
     summary.update({k + '_p': sum(row[k]['p'] for row in rows) / len(rows) for k in ('open', 'close', 'stop')})
     summary['think_top50'] = sum(row['open']['rank'] <= 50 for row in rows)
     summary['close_top50'] = sum(row['close']['rank'] <= 50 for row in rows)

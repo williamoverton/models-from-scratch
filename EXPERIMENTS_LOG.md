@@ -6187,6 +6187,26 @@ Multiply those five probabilities **within** a turn, then average the products. 
 
 **Next:** check for overusing THINK on simple questions and tool menus. Try the repository's existing inference-only midpoint of each child with the parent and of the two children with each other. [Morrison et al.](https://aclanthology.org/2024.findings-emnlp.915/) and [Xiao et al.](https://aclanthology.org/2024.findings-acl.145/) motivate the preservation comparison. Never average optimizers or silently substitute a merge for a training snapshot.
 
+### 12:24 UTC · The ranking reversed when Waltzer had to generate
+
+**Wave through request 258.** LFM3 finished another 80 prompts (246,395 native generated tokens, 546.26 s generation, 580.76 s total, 4,270 MiB peak). 58 requests finished using the first cache allocation, 73 by the second and all 80 by the third. Nine exceeded the student's context, all archived intact and verified. The other 71 added 190,478 supervised targets. Cumulative 226 lessons: 174 WildChat, 39 OpenAssistant, 13 Dolly. 92 follow-ups. 360,951 thinking text tokens, 235,659 answer tokens and 678 controls, 597,288 targets in all. Including the over-context requests and the missing delimiter there were 806,099 native generated tokens.
+
+**The forced-prefix result replicated.** Evaluating the 155-update students on lessons 155–194, the mean probability of the full sequence of boundary decisions rose from 4.03% to 8.22% on switching from markers to stop/continue. Paired difference +4.19 points (95% interval +1.54 to +7.06), improved on 31/40. Text NLL improved a little too, 2.438 → 2.433 thinking, 2.338 → 2.331 answer. Report `transfer-155-a` `0f79dc9b7337…`.
+
+**The generation result did not.** Both students reached update 44,826 with zero overflow retries, receipt `866dc9ae72b0…`. Same four development requests, same seeds, current terminal sampler, no imposed length. This is a failure screen, not a held-out assessment.
+
+| Candidate | THINK starts | Closed and answered | Unclosed thinking at context end | Seconds |
+|---|---:|---:|---:|---:|
+| Markers `1c66d2b26d8a…` | 4 | 4 | 0 | 7.1 |
+| Stop/continue `0bead045518d…` | 4 | 1 | 3 | 209.1 |
+| Midpoint of parent and stop/continue `f33dbb972a47…` | 1 | 3 | 1 | 66.8 |
+
+The three stop/continue failures contained 7,459, 8,185 and 8,157 re-encoded thinking tokens. The one answer was one token. Markers terminated after 217, 301, 33 and nine thinking tokens, but two answers had at most two tokens. Asked for a text about dogs, the marker model offered to suggest a dog instead of writing the text. No credit for producing convincing delimiters. Verified a completed THINK, answer and `/reset` on the actual terminal with seed 13949197364967291871 at marker step 100. Reports `dev-{marks226,decisions226,mid226}.json`.
+
+**Retention risk.** On 100 development conversations and 224 opening decisions with a familiar format, compare the top legal first token, not call success. In the 64 offered-menu cases with a valid tool (32 questions in two orders), TOOL_CALL ranked first 62 times in the original assistant but just 25 and 26 with markers and stop/continue. Both children favored THINK on 99/100 chat cases and 0/128 BoolQ and SQuAD prompts. Averaging the two children restored little (27/64 calls). Averaging either child with the parent restored 62/64 calls but incorrectly favored a call 19/32 or 18/32 times with the tool absent, versus 7/32 previously. This does not address forgetting reliably. Report `openings-226` `8b1509881741…`. Parent sampled retention matched all 224 prior outcomes. It finished all 40 ordinary development turns plus 23 own-history sequences.
+
+**Next comparisons.** Keep the marker objective as the reference. Explore whether Waltzer needs a stronger signal when almost none of the teacher's answer is present. Inspired by [Ji et al., NeurIPS 2025](https://proceedings.neurips.cc/paper_files/paper/2025/file/0d6da26625f780df1572cf7c8dc3faa6-Paper-Conference.pdf) but **not** adopting prefix-only training. Add 0.25 times the mean of two separately normalized inverse-position KL losses, one per text span. Keep the complete teacher trajectory and all controls. Compare NLL over the first 16 tokens, full texts, and real completions. Separately test preservation of tool routing without mixing old labels into the LFM3 targets. [Distill and Replay](https://aclanthology.org/2020.coling-main.318/) motivates retaining a distribution on earlier inputs. [Welleck et al.](https://arxiv.org/html/2002.02492v1) give another possible explanation for nontermination: top-k and nucleus can remove a stop token. That has **not** been established as the cause here.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

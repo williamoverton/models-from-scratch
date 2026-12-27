@@ -74,6 +74,8 @@ For a **boundary-weight comparison**, use a separate student directory with the 
 
 For a **stop versus continue comparison**, add `--distill-stops` with the same boundary weight in a new directory. Keep the extra hard label for THINK. Replace the two extra end-marker losses with the sum of binary cross-entropies against LFM3's probability of stopping, including at the many positions where the teacher wants to continue. Only compare matching single-token events and the actual stops. An absent stop entry on a split path does not mean LFM3 gave it zero probability. This leaves every original text and control target in place.
 
+For a **response-start comparison**, add `--start-weight 0.25` to the marker run in a separate directory. Keep the complete losses above. Add another 0.125 times the teacher KL for each text span, weighted by inverse position and normalized within that span. The first aligned event gets twice the weight of the second, three times the third, and so on. Restart at the first event of the answer. Stops do not receive this bonus. This tests whether learning how to start a response helps when Waltzer has to supply its own history.
+
 Interrupt either command with Ctrl+C. Rerun it with the same paths and settings. The teacher resumes from the first request not committed to its journal. The student finishes its current update and saves `latest.pt` with the optimizer, scaler, random state and digest of the consumed lessons. Use an immutable `step-N.pt` for comparisons. The teacher never runs during chat.
 
 ### Measure transfer before the next update
@@ -87,7 +89,9 @@ uv run --locked python "$scripts/conversation_probe.py" "$lessons" "$course/tran
   "$parent" "$child/step-25.pt" --start 100 --count 16
 ```
 
-Lower negative log likelihood (NLL) means Waltzer predicts more of the teacher's actual text given the correct prefix. The report separates reasoning, answer, probability of starting THINK, and probabilities at the two true stops. `thinking_survival` and `answer_survival` multiply the probabilities of **not** stopping before each span's end, given the correct prefix at each position. This catches a student that learns to stop everywhere. These are unpenalized probabilities, not sampled chat success. Once a student has trained on those examples, use a later untouched range.
+Lower negative log likelihood (NLL) means Waltzer predicts more of the teacher's actual text given the correct prefix. The report separates reasoning, answer, probability of starting THINK, and probabilities at the two true stops. `thinking_start_nll` and `answer_start_nll` measure the first 16 text tokens of each span (all if shorter) alongside the full-span scores. This is a measurement window, not a training or sampling limit.
+
+`thinking_survival` and `answer_survival` multiply the probabilities of **not** stopping before each span's end, given the correct prefix at each position. This catches a student that learns to stop everywhere. These are unpenalized probabilities, not sampled chat success. Once a student has trained on those examples, use a later untouched range.
 
 ### Check that the assistant can still read and propose calls
 
