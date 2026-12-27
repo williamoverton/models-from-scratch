@@ -62,11 +62,52 @@ uv run --locked python "$scripts/conversation_student.py" \
   "$parent" "$lessons" "$child" --steps 25 --rate 5e-6 --save-every 32
 ```
 
-`--lanes` is the number of simultaneous generations. Lower it to save memory, or use `0` for ordinary Transformers generation. The batch size groups requests for scoring. Neither option limits reply length. Each lane uses LFM3's native layers, position and convolution history. A turn that outgrows the fast cache continues in the native generator. The teacher uses its own chat template, temperature 0.1, top-k 50 and repetition penalty 1.1. No extra system instruction or answer key. `journal.jsonl` records each request, including complete turns that exceed Waltzer's 8,192-position context. Only an intact training example advances the lesson count.
+For exact comparisons, `--until 100` prepares 100 usable lessons. For sustained generation use `--source-rows 192 --batch-size 64` instead. Starting from an empty directory, that processes three full groups of requests without running extra small groups to replace over-context turns. Both counts are cumulative on resume. Use the actual number of **usable lessons** printed by `READY` when choosing how many student updates to run.
+
+`--lanes` is the number of simultaneous generations. Lower it to save memory, or use `0` for unpadded Transformers generation. The batch size groups requests for scoring. For example, `--lanes 16 --lane-tokens 4096` starts with room for 16 separate contexts of 4,096 positions. For unfinished turns it switches to eight slots twice as long, then four, and so on. Each lane uses LFM3's native layers and its own position, convolution history and repetition state. Any remaining turns continue in the native generator. No setting shortens an answer.
+
+The teacher uses its own chat template, temperature 0.1, top-k 50 and repetition penalty 1.1. No extra system instruction or answer key. `journal.jsonl` records each request, including complete turns that exceed Waltzer's 8,192-position context. `over-context/` stores those native output IDs as little-endian 32-bit integers keyed by source row, not as usable lessons. Only an intact training example that fits advances the lesson count.
 
 Waltzer learns `<THINK>…<END_THINK>` followed by the answer and EOD. The supplied history is context, not a target. Score the sampled path again under the teacher's unmodified logits. Align each span by bytes and map the end of thinking and the end of the answer separately. One conversation contributes 30% mean hard cross-entropy over target tokens and 70% mean forward KL over aligned events. Only hard labels cover the initial THINK because LFM3's template inserts it. The top 128 candidates are a probability shortlist, **not** a generation limit. Unmatched alternatives share one remainder. `explicit_mass` measures how much the alignment distinguishes.
 
+For a **boundary-weight comparison**, use a separate student directory with the same parent and examples. `--boundary-weight 0.06` adds 0.02 times each of the three marker losses (THINK, END_THINK, EOD) per turn, independent of how many text tokens it contains. The ordinary text losses still apply. The default is zero. This changes training, not the sampler. Check for early stops and runaway turns as well as whether THINK becomes more likely.
+
+For a **stop versus continue comparison**, add `--distill-stops` with the same boundary weight in a new directory. Keep the extra hard label for THINK. Replace the two extra end-marker losses with the sum of binary cross-entropies against LFM3's probability of stopping, including at the many positions where the teacher wants to continue. Only compare matching single-token events and the actual stops. An absent stop entry on a split path does not mean LFM3 gave it zero probability. This leaves every original text and control target in place.
+
 Interrupt either command with Ctrl+C. Rerun it with the same paths and settings. The teacher resumes from the first request not committed to its journal. The student finishes its current update and saves `latest.pt` with the optimizer, scaler, random state and digest of the consumed lessons. Use an immutable `step-N.pt` for comparisons. The teacher never runs during chat.
+
+### Measure transfer before the next update
+
+After preparing more demonstrations but **before learning from them**, compare how two checkpoints predict exactly the same new examples. Here both are allowed to have seen the first 100 lessons but not lessons 100–115 (zero based). Use a new report path for each panel.
+
+```sh
+uv run --locked --group distillation python "$scripts/conversation_teacher.py" \
+  "$lab" "$course/train.jsonl" "$lessons" --until 116
+uv run --locked python "$scripts/conversation_probe.py" "$lessons" "$course/transfer-100.json" \
+  "$parent" "$child/step-25.pt" --start 100 --count 16
+```
+
+Lower negative log likelihood (NLL) means Waltzer predicts more of the teacher's actual text given the correct prefix. The report separates reasoning, answer, probability of starting THINK, and probabilities at the two true stops. `thinking_survival` and `answer_survival` multiply the probabilities of **not** stopping before each span's end, given the correct prefix at each position. This catches a student that learns to stop everywhere. These are unpenalized probabilities, not sampled chat success. Once a student has trained on those examples, use a later untouched range.
+
+### Check that the assistant can still read and propose calls
+
+Run the same command for the parent and each candidate, with different output paths. `$old_lab` is the original assistant lab with `pool/` and `external/`, not the THINK fork. Use `--groups 32` for 32 cases per condition. Increase it to resume on more groups, up to 96.
+
+```sh
+uv run --locked python "$scripts/conversation_retention.py" \
+  "$old_lab" "$parent" "$course/retention-parent.json" --groups 32
+```
+
+The sampled assistant sees the question and any supplied tool menu, never the answer. Count exact YES/NO on BoolQ, accepted SQuAD spans and missing answers, and exact APIGen calls in both menu orders. For the absent-tool condition, success means a complete text response instead of a call. It does **not** establish the text was useful. No tool runs. These are familiar regression tasks, not the blind chat comparison.
+
+To diagnose a change in behavior before generating a whole panel, compare the first decision on the development conversations and 32 regression groups:
+
+```sh
+uv run --locked python "$scripts/conversation_openings.py" \
+  "$old_lab" "$course/dev.jsonl" "$course/openings.json" "$parent" "$child/step-25.pt"
+```
+
+`top_think` and `top_call` count prompts where each marker outranks every other legal first token, before sampling. The remaining prompts favor text. A thought can still lead to a correct call or a wrong answer. Use these counts to explain behavior, **not** as a success rate.
 
 ### Compare actual conversations
 

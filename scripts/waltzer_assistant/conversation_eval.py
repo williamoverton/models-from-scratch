@@ -11,6 +11,8 @@ from itertools import islice
 from pathlib import Path
 from time import monotonic
 
+from shared import decoding
+from tool_calling import inference
 from tool_calling.inference import Assistant, ReplySettings
 from tool_calling.prepare_data import _sha256
 
@@ -72,6 +74,7 @@ def main() -> None:
 
     settings = ReplySettings(repetition_penalty=1., phrase_penalty=0.) if args.no_penalties else ReplySettings()
     identity = {'checkpoint_sha256': _sha256(args.checkpoint), 'input_sha256': _sha256(args.prompts),
+                'decoder': _sha256(Path(decoding.__file__)), 'assistant': _sha256(Path(inference.__file__)),
                 'evaluator_sha256': _sha256(Path(__file__)), 'seed': args.seed, 'sampling': asdict(settings)}
     report: dict = {'identity': identity, 'fixed': [], 'rollouts': []}
     if args.output.exists():
