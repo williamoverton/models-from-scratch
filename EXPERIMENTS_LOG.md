@@ -4831,7 +4831,7 @@ Two complete new conversations were gained, none lost, but at turn level there w
 
 `policy-targeted-20261227/step-500.pt` (`99dab9f6b8e4`) started from `focus-tool-direct/step-6000.pt` with the original live loss. The first 300 updates took 574 s rather than 908 s on broad data. This is a workload difference, not a faster model. In 500 updates (992.04 logged seconds) it generated 65,515 tokens across 2,671 turns, with 1,633/2,000 complete final replies and 146/528 conversations blocked before their last question. 42,090 aligned decisions. No overflows. NLL 2.94331.
 
-Reading rose **190 → 207/384**, but the gain needs qualification. YES/NO went from 126 to 133 correct. It returned UNKNOWN on 74 rather than 64 missing answers and on **40 rather than 26 answerable** passages. Still zero exact spans. Ignoring surrounding whitespace dropped from 33 to 28. Everyday 50/192, follow-ups 19/96, both 8/96. Controlled 197/672, including 74 follow-ups, 94 repeats and seven malformed turns. The child invented customer-service details and repeated them when asked for evidence. Arithmetic 657/1,152, 139 complete trios. Tool order 95/203, both paths 34/96, evidence 34/96 and focus 1,282/2,304. Keep as the matched control, not a replacement.
+Reading rose **190 → 207/384**, but the gain needs qualification. YES/NO went from 126 to 133 correct. It returned UNKNOWN on 74 rather than 64 missing answers and on **40 rather than 26 answerable** passages. Still zero exact spans. Ignoring surrounding whitespace dropped from 33 to 28. Everyday 50/192, follow-ups 19/96, both 8/96. Controlled 197/672, including 74 follow-ups, 94 repeats and seven malformed turns. The child invented customer-service details and repeated them when asked for evidence. Arithmetic 657/1,152, 139 complete groups. Tool order 95/203, both paths 34/96, evidence 34/96 and focus 1,282/2,304. Keep as the matched control, not a replacement.
 
 **Experiment:** add `--opening-weight 0.2` to the same 500-update run under `policy-opening-20261227`. Same parent, data, rehearsal, initial random stream, rate 2e-6 and JS weight 2. No teacher answer generation. Keep the aligned path and add soft cross-entropy against the full first public probability distribution, projected by longest matching byte prefix. This comparison tests the added term as a whole, not the projection in isolation. Later sampled histories can diverge.
 
@@ -4851,7 +4851,7 @@ A further 512 original, two-turn conversations (1,024 distinct user messages) ar
 | Controlled turns /672 | 209 | 197 | 195 |
 | Controlled arithmetic /48 | 30 | 33 | 42 |
 | Longer arithmetic /1,152 | 650 | 657 | 685 |
-| All three arithmetic variants /384 | 140 | 139 | 141 |
+| All sign variants in an arithmetic group /384 | 140 | 139 | 141 |
 | Literal span /96 | 0 | 0 | 7 |
 | Span ignoring edge spaces /96 | 33 | 28 | 8 |
 | Wrongly abstained on answerable /96 | 26 | 40 | 67 |
@@ -4859,7 +4859,7 @@ A further 512 original, two-turn conversations (1,024 distinct user messages) ar
 | Evidence trios /96 | 36 | 34 | 28 |
 | Focus /2,304 | 1,291 | 1,282 | 1,203 |
 
-**Reject this strength on this mix.** The apparent 217/384 reading win hid a shift to UNKNOWN, and only one additional arithmetic trio survived all variants. On Will's cow/parrot question the child invented a dog and cat. Fewer verbatim repeats do not establish greater coherence.
+**Reject this strength on this mix.** The apparent 217/384 reading win hid a shift to UNKNOWN, and only one additional arithmetic group survived all variants. On Will's cow/parrot question the child invented a dog and cat. Fewer verbatim repeats do not establish greater coherence.
 
 The 1,000 rehearsal rows included 167 calls and only 78 with at least two arguments. This may leave call ordering vulnerable to drift. More rehearsal of binding, missing fields and evidence is an option if a branch has real dialogue gains to protect.
 
@@ -4867,7 +4867,7 @@ From the original parent, try `policy-practical-20261227`, opening weight 0.06, 
 
 ### 01:57 UTC · Can LFM3 teach a shorter, more grounded style?
 
-**Practical control**, `policy-practical-20261227/step-512.pt` (`93ce5460ed8b`, code `d843102573`). 893.6 logged seconds, no retries. 2,048 conversations, 466 of the 512 second turns reached, 53,263 sampled tokens, 41,085 aligned decisions. NLL 2.97165. 49/192 everyday turns, 21 correct follow-ups, nine complete dialogues, 26 repeats. Controlled 202/672 including 42/48 single arithmetic answers, but 12 malformed replies. Longer arithmetic 693/1,152, 143 complete trios. Tool order 92/203, both paths 33/96, evidence 30/96, focus 1,222/2,304. Still no literal spans, 15 after ignoring whitespace and 54 false abstentions. Don't promote.
+**Practical control**, `policy-practical-20261227/step-512.pt` (`93ce5460ed8b`, code `d843102573`). 893.6 logged seconds, no retries. 2,048 conversations, 466 of the 512 second turns reached, 53,263 sampled tokens, 41,085 aligned decisions. NLL 2.97165. 49/192 everyday turns, 21 correct follow-ups, nine complete dialogues, 26 repeats. Controlled 202/672 including 42/48 single arithmetic answers, but 12 malformed replies. Longer arithmetic 693/1,152, 143 complete groups. Tool order 92/203, both paths 33/96, evidence 30/96, focus 1,222/2,304. Still no literal spans, 15 after ignoring whitespace and 54 false abstentions. Don't promote.
 
 **Matched instruction comparison**, `policy-guided-20261227`. Same parent, course, rehearsal, random stream, rate and loss weights. Only LFM3 sees an extra system instruction. Waltzer never gets it, not even in its initial prompt. Compare student behaviour, not which teacher has lower entropy. Inspired by [On-Policy Context Distillation](https://arxiv.org/abs/2602.12275) and [Instruct, Not Answer](https://arxiv.org/abs/2609.32201). Different models, domains and divergence here. No answers, grades or external facts in the instruction.
 
@@ -4881,7 +4881,7 @@ From the original parent, try `policy-practical-20261227`, opening weight 0.06, 
 
 **Guided result** `policy-guided-20261227/step-512.pt` (`52e9db76d763`, code `a53368600c`). 889.2 s, no retries. 50,098 student tokens versus 53,263 without the extra instruction. NLL 2.94172 versus 2.97165. Everyday 51 versus 49/192. Both got 21 follow-ups and nine whole dialogues right, gaining one dialogue but losing another. Paired difference +1.0 percentage points on turns (95% bootstrap −2.1 to +4.7, resample whole dialogues within topic). Not a convincing change.
 
-The instruction reduced malformed controlled replies from 12 to five, but controlled exact fell from 202 to 197/672 and repeats rose from 91 to 105/288. Still 0 literal spans, 14 with edge whitespace ignored and 58 wrong `UNKNOWN` answers. Focus 1,226/2,304, 90/203 tool order, both paths 32/96 and longer arithmetic 656/1,152, 137 complete trios. Neither child deserves promotion. A reminder for LFM3 alone didn't teach Waltzer how to switch questions.
+The instruction reduced malformed controlled replies from 12 to five, but controlled exact fell from 202 to 197/672 and repeats rose from 91 to 105/288. Still 0 literal spans, 14 with edge whitespace ignored and 58 wrong `UNKNOWN` answers. Focus 1,226/2,304, 90/203 tool order, both paths 32/96 and longer arithmetic 656/1,152, 137 complete groups. Neither child deserves promotion. A reminder for LFM3 alone didn't teach Waltzer how to switch questions.
 
 **Next, an actual rehearsal control.** `anchored/dialogue.jsonl`, SHA-256 `92aac59f4eb6289c4a2eb2988cbc6b1b7dbfdce56ef31788db1c59054dcc862a`, paired with `dialogue.origins.jsonl` (`57a33d19f58a`). Fork both arms from the original 44,600-update parent, learning rate 5e-6, one pass of 1,536 updates. New supervised material here is independent of the four label-free prompts, not corrections to any teacher or student reply.
 
@@ -4890,6 +4890,21 @@ The instruction reduced malformed controlled replies from 12 to five, but contro
 - Four live slots: positions 501–2,036 of the targeted plan, 6,144 conversations including 1,576 multi-turn. For the live arm use JS 0.6 and opening 0.015 with the concise teaching instruction. This tests that whole package, not the instruction on its own.
 
 `policy-anchor-review-20261227` omits all four live terms with `--kd-weight 0` and no instruction or opening term. Do not silently triple the two rehearsal terms. The first update measured 2.506466 average rehearsal CE and 0.83549 total loss (`2 × 2.506466 / 6`), with no teacher or rollout required. Same AdamW starting point as `policy-anchor-live-20261227`. Compare at equal updates, not equal elapsed time. Any gain shared by both arms cannot be credited to LFM3 alone.
+
+### 02:29 UTC · A better reference loss can hide substantial forgetting
+
+Rehearsal only, `policy-anchor-review-20261227/step-1536.pt` (`8b3435b5cf90`), 235.83 training seconds, one FP16 retry. NLL improved to 2.68839. It now answered “Jo” and “Will” on the second and third turns but still called itself Jo. The number of correct everyday turns did not change (52), and correct follow-ups fell to 18. Controlled replies fell to 188/672 and repeats went up from 98 to 130. On the focused panel, text extracts rose from 77 to 101/192 but **final inventory counts fell from 54 to zero**. Overall 1,190/2,304. Tool order lost 30 groups and gained three. Both tool paths 27/96. Arithmetic 544/1,152 and 119/384 complete groups. Rehearsal failed even without a teacher.
+
+Arithmetic groups are defined by task and operand set: 192 with two sign variants and 192 with four. Not triples. The official group counts were correct. Resampling the 96 operand sets together with all wording and sign changes gives a 95% paired interval of −128 to −86 answers around the loss of 106. Resampling 203 whole tool-order groups gives −38 to −17 around the loss of 27. Descriptive development comparisons, not independent confirmation.
+
+Live child's first update used identical rehearsal CE with 39 aligned decisions, JS 0.13784, opening CE 2.66173. The total including both teacher terms was 0.91724. Since the pure rehearsal endpoint regressed so far, compare both arms at 500 before extending.
+
+**Prepared a mixed recovery pass** to distinguish forgetting the act of calculating or calling from learning everyday chat. `focus-retain-lfm-20261227.jsonl` (`fca96e58e19c`), provenance under `anchored/` (`6fd2f013519c`), 3,072 updates with six labeled rows, 18,432 distinct first supervised prefixes and 110,099 target tokens. Every 96 updates:
+
+- 174 direct-service rows from the original parent's training, in a separate study, not a change to the live packer's exclusions. Omit the four clock domains entirely. Require complete, distinct, supplied arguments in proposals, answers grounded in the history and explicit fallback instructions. Include complete, incomplete, already answered and irrelevant-evidence cases.
+- 252 from prior balances, sparse transfers, multiple questions about one text, movements, opinions and recall. Another 62 earlier routing, evidence, conversation and reasoning lessons. Keep the original operation masks.
+- 32 new supervised conversation turns not used in the first 500 updates above. 24 SQuAD training answers and eight missing answers, 12 YES and 12 NO from BoolQ train. No matching normalized live user question from the anchor course in these public QA rows. A 3:1 ratio deliberately tests whether the abstention habit can be reversed.
+- All assistant boundaries passed the reserved-prefix exclusions. There are 28 exact prompt repeats with the first 500 archived rehearsal rows, intentional rehearsal of old skills. No additional teacher calls in this pass. Compare the same pass on different parents to separate recovery from live teaching.
 
 ## Research notes and hypotheses
 
