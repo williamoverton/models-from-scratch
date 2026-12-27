@@ -5789,6 +5789,31 @@ Eight independent writers supplied 512 original pairs as training data, not Pyth
 
 Within the woven pair, LFM3 recovered eight public calls over the control, losing none. But compared with **ending** on that review it recovered two and lost 13, across eight declining services and one improving. It also lost ten signed amounts [−17, −4]. The one clear benefit of weaving was two fewer repeated replies on everyday conversations, without more correct answers. Use `e170185d7622` as the existing parent for the revision study, keeping both optimizer and RNG. This is a result about these short schedules, not a general rule against interleaving.
 
+### 09:20 UTC · Would a change of request teach it to stop copying its last reply?
+
+`revision-shared.jsonl` `7afcb713bb6c…` (`461e52bc1311…`) from `e170185d7622`. 256 opening questions, two independent continuations for each. 255 usable opening replies from Waltzer, 201 different from the source string, one recorded substitute for an invalid turn. Kept all 201 mismatches. Repeating the opening was legitimately correct for 64 of the 512 ordinary follow-ups, 60 of 512 after replacing the history. Total 3,072 examples, 2,962 distinct prefixes, 16,077 supervised tokens. For 21 situations the two allowed replies shared an initial token sequence, so transferring only the first token would not have distinguished them.
+
+`policy-revise-{live,labels}-20261227/step-512.pt` (`962db6404231`, `b8face4621df`). Same first CE 0.57022691, two recovered FP16 overflows each, 53,688 cumulative updates. The live arm added weight 0.75 on 1,024 decisions, using 120,646 LFM3 input tokens; 112 seconds/4,637 MiB vs 87 seconds/1,340 MiB. **Real restart**: at update 256, snapshot `3f7a1f1d2cad…` pointed to byte 1,661,143, the exact boundary of the student-history phase. Relaunched with `--steps 512`; both consumed the entire 3,434,205-byte file. Matched manifest, parent, trainer digest and recorded teacher exposure.
+
+| Development | Integrated | Revision labels | Revision + LFM3 |
+|---|---:|---:|---:|
+| Everyday turns; follow-ups; whole | 64; 24; 12 | 62; 23; 12 | 64; 24; 12 |
+| Wrong everyday repeats | 31 | 35 | 33 |
+| Controlled turns; whole groups | 213; 20 | 215; 20 | 218; 18 |
+| Wrong controlled repeats | 129 | 138 | 135 |
+| Final inventories /192 | 34 | 18 | 14 |
+| Signed amounts /1,152 | 1,003 | 990 | 989 |
+| Both word-problem formats /512 | 432 | 431 | 429 |
+| Complete menus /203 | 97 | 89 | 92 |
+| Both service paths /96 | 38 | 39 | 39 |
+| Public calls exact in both orders /1,413 | 481 | 466 | 463 |
+| Short extractions exact /192 | 65 | 83 | 84 |
+| Same extracts ignoring case and whitespace | 136 | 134 | 131 |
+
+**Don't promote either.** On the same controlled pair both students ran to the 64-token cap twice and blocked another four turns. The teacher arm did learn to emit more exact strings, but did not improve everyday follow-ups or choosing the right text. It lost 36 public calls while recovering 18, spread over nine declining and three improving services. Working was attempted for just 12 final inventories versus 36. This is the second conversation lesson to impair when Waltzer uses arithmetic. Try precision formatting separately from the integrated parent, not downstream of this change.
+
+**Next independent training path.** Revisit the 46,136-update dialogue student `59c263c62135…`. It completed 31 controlled groups instead of the integrated student's 20 and repeated itself less, but solved just 76 complete menus, including only 22/100 with three arguments. Keep that student and its optimizer. Apply the same two positive lessons (`equation-public.jsonl`, `field-views.jsonl`) at their original rates and decision weights using the tracked runner. Of 6,144 equation-course rows, 1,105 repeat prefixes from `preserve-exposure.jsonl`, including 768 new-task positions, not just reviews. All 3,456 field-course rows are different from both earlier stages. None of the three plans contains an exact prompt from the new formatting panel. This tests a shorter route, not a pure controlled change to a single variable.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
