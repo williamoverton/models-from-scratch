@@ -6163,6 +6163,30 @@ The two higher-rate students both learned the text. The one with no extra marker
 
 **Retention control before changing sampling.** Sampled 224 real first-turn requests including paired conditions (`retention-parent.json` `e77a7dd78f8b…`). Original assistant: 44/64 exact BoolQ, 18/32 correctly missing SQuAD, 0/32 strictly matching a listed span but 9/32 ignoring surrounding whitespace only. APIGen proposed the exact call in 19/32 normal and 19/32 reversed menus, both orders on 17/32. 26/32 complete text replies with the tool absent. Twelve groups met all three tool checks. This is not a test of the quality of a refusal. One malformed proposal in the reversed menus. No tools were executed.
 
+### 12:06 UTC · Matching stop *and* continue beats teaching only the stops on correct prefixes
+
+Generated 210,882 teacher tokens for 64 requests in 535.26 sampling seconds (562.79 including scoring and saving). 55 intact new lessons. Eight context misses, all eight native paths and hashes checked. LFM3 itself stopped once without END_THINK (source row 171, 5,035 tokens). No valid transition to align. Counted it separately rather than inventing the boundary or grading the text. Across 178 requests the students now have 155 complete demonstrations, 406,810 supervised targets and 63 follow-ups. Marker-only `step-155` `b8c507e85d7e…` and stop/continue `step-155` `9b165bece148…` matched the same prefix. 71.60 versus 74.36 student seconds, zero overflow retries.
+
+**Compare the frozen 100-lesson checkpoints on the next 40 intact replies**, before either could use those examples. New `conversation-decisions-20261227/step-100.pt` `1780ee731c94…`. Same parent, data order, batch, optimizer, rate and opening loss. Use .02 times the **sum** of the binary cross-entropies across all shared 1:1 positions for END_THINK and EOD instead of .02 times each of their two final hard losses. Their original CE and projected teacher terms still apply. The actual optimizer loss agrees with the logged components within 5e-6.
+
+| Same 40 new turns | Parent | No extra boundary losses, 3e-5 | Markers only | Stop and continue |
+|---|---:|---:|---:|---:|
+| Thinking text NLL | 2.940 | 2.628 | 2.653 | 2.644 |
+| Answer text NLL | 2.789 | 2.514 | 2.542 | 2.533 |
+| Mean probability of THINK | .000003 | <.000001 | .964 | .960 |
+| Mean probability of not ending thinking early | 1.000 | 1.000 | .218 | .555 |
+| Mean probability at correct END_THINK | <.000001 | <.000001 | .937 | .791 |
+| Mean probability of not ending answer early | .032 | .356 | .133 | .424 |
+| Mean probability at correct EOD | .765 | .232 | .656 | .372 |
+
+Multiply those five probabilities **within** a turn, then average the products. This measures the likelihood of making all the structural decisions assuming correct text all the way, without rewarding a model that never stops. Stop and continue improved over markers only on 34/40 turns, mean 1.68% → 4.06%. Difference +2.37 percentage points (paired 95% bootstrap +0.74 to +4.46, 12,000 resamples of conversations). It also had lower text NLL on 39/40 thinking spans and 38/40 answers. The joint probability is still low. Not a claim of better reasoning when Waltzer supplies its own text. Reports `transfer-100-{a,b}.json` `7fb7d5592cb9…` and `f01ecdc91d2c…`.
+
+**Rejected sampling change.** Extending chat's 1.15 token and repeated-phrase penalties to thinking made two of the same four requests hit the full context instead of one. Both completed replies were only one token. All four seeds, questions and `step-100` marker weights matched. Every one of the parent's 224 retention outcomes was unchanged (it never opened THINK). Restored the existing answer-only penalties. No cutoffs added. Reports now bind the sampling code as well as model, settings and inputs.
+
+**Development protocol.** To avoid a floor on complicated requests, independent readers classified the 100 development requests by required skill without seeing candidate outputs. Excluding the first 20 already sampled left 40 ordinary requests: 20 concrete writing or instruction following, 13 everyday questions, seven basic reasoning or context tasks, including 23 follow-ups. Preserve all 40, shuffle by ID then seed 345813, `everyday.jsonl` `d50f5702f9f1…`. This is a secondary diagnostic, **not training or the blind test**. For reproducibility the one-based dev indices are 23, 25, 26, 28, 30, 31, 33, 35, 36, 39, 41, 42, 44, 45, 47, 48, 50, 54, 56, 59, 62, 63, 66, 71, 74, 76, 78, 79, 81, 84, 87, 89, 90, 91, 92, 94, 95, 96, 97, 100.
+
+**Next:** check for overusing THINK on simple questions and tool menus. Try the repository's existing inference-only midpoint of each child with the parent and of the two children with each other. [Morrison et al.](https://aclanthology.org/2024.findings-emnlp.915/) and [Xiao et al.](https://aclanthology.org/2024.findings-acl.145/) motivate the preservation comparison. Never average optimizers or silently substitute a merge for a training snapshot.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
