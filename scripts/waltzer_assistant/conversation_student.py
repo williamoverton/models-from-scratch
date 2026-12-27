@@ -101,7 +101,19 @@ def _hidden(model, inputs):
     return vectors
 
 
-def _conversation(model, scaler, inputs, targets, lesson, ordinary, stops, batch_size, boundary_weight):
+def _stop_cost(scores, last, ids, mass, ordinary, boundary):
+    """Match stop vs continue at one-to-one events and at the real end of this span."""
+    # For split paths the teacher's last position and the student's last position
+    # need not see the same bytes. An omitted stop there is not a negative label.
+    terminal = ids[:, 0] == boundary
+    shared = terminal | (ids[:, 1] == boundary)
+    probability = torch.where(terminal, mass[:, 0], mass[:, 1])
+    odds = scores[:, boundary] - scores[:, :ordinary].logsumexp(1)
+    cost = torch.nn.functional.binary_cross_entropy_with_logits(odds[last], probability, reduction='none')
+    return (cost * shared).sum()
+
+
+def _conversation(model, scaler, inputs, targets, lesson, ordinary, stops, batch_size, boundary_weight, distill_stops):
     """Backpropagate each score tile immediately, then traverse the causal backbone once."""
     with autocast():
         vectors = _hidden(model, inputs)
@@ -110,7 +122,7 @@ def _conversation(model, scaler, inputs, targets, lesson, ordinary, stops, batch
     ids = torch.as_tensor(lesson.ids, device=device, dtype=torch.long)
     mass = torch.as_tensor(lesson.mass, device=device, dtype=torch.float32)
     ends = torch.as_tensor(lesson.ends, device=device)
-    totals = torch.zeros(7, device=device)
+    totals = torch.zeros(8, device=device)
     event, offset = 0, 1
     while event < len(ends):
         # Never cut through an aligned path. The selected-query API gathers a copy
@@ -139,8 +151,12 @@ def _conversation(model, scaler, inputs, targets, lesson, ordinary, stops, batch
                 loss = loss + boundary_weight / 3 * nll[0]
         if end == limit:
             totals[5 + phase] += nll[-1].detach()
-            if boundary_weight:
-                loss = loss + boundary_weight / 3 * nll[-1]
+        if distill_stops:
+            cost = _stop_cost(scores[offset - start:], last, ids[event:end], mass[event:end], ordinary, stops[phase])
+            totals[7] += cost.detach()
+            loss = loss + boundary_weight / 3 * cost
+        elif boundary_weight and end == limit:
+            loss = loss + boundary_weight / 3 * nll[-1]
         scaler.scale(loss / batch_size).backward()
         totals[:2] += torch.stack((hard.detach(), soft.detach()))
         totals[2 + phase] += kl.detach()
@@ -153,9 +169,10 @@ def _conversation(model, scaler, inputs, targets, lesson, ordinary, stops, batch
 class Update:
     """Keep the same teacher records for all retries of one optimizer step."""
 
-    def __init__(self, lessons, tokenizer, boundary_weight):
+    def __init__(self, lessons, tokenizer, boundary_weight, distill_stops):
         self.lessons = lessons
         self.boundary_weight = boundary_weight
+        self.distill_stops = distill_stops
         self.ordinary = len(tokenizer.vocabulary)
         controls = tokenizer.control_token_ids
         self.stops = (controls['<END_THINK>'], controls['<END_OF_DOCUMENT>'])
@@ -163,13 +180,13 @@ class Update:
 
     def backward(self, model, scaler, inputs, targets):
         """Remove only batch padding. Give every conversation equal weight."""
-        totals = torch.zeros(7, device=inputs.device)
+        totals = torch.zeros(8, device=inputs.device)
         count = len(self.lessons)
         for i, lesson in enumerate(self.lessons):
             length = len(lesson.tokens) - 1
             totals += _conversation(model, scaler, inputs[i:i + 1, :length], targets[i, lesson.start:length],
-                                    lesson, self.ordinary, self.stops, count, self.boundary_weight)
-        hard_sum, soft_sum, thinking_kl, answer_kl, opening, closing, eod = totals.tolist()
+                                    lesson, self.ordinary, self.stops, count, self.boundary_weight, self.distill_stops)
+        hard_sum, soft_sum, thinking_kl, answer_kl, opening, closing, eod, decisions = totals.tolist()
         hard, soft = hard_sum / count, soft_sum / count
         events = sum(len(x.ends) for x in self.lessons)
         thinking_events = sum(x.thinking_events for x in self.lessons)
@@ -181,7 +198,10 @@ class Update:
                         'thinking_kl': thinking_kl / thinking_events, 'answer_kl': answer_kl / (events - thinking_events),
                         'open_nll': opening / count, 'close_nll': closing / count, 'stop_nll': eod / count,
                         'explicit_mass': sum(float(x.mass.sum(dtype=np.float64)) for x in self.lessons) / events}
-        return 0.7 * soft + 0.3 * hard + self.boundary_weight * (opening + closing + eod) / (3 * count)
+        if self.distill_stops:
+            self.metrics['stop_continue_ce'] = decisions / count
+        stops = decisions if self.distill_stops else closing + eod
+        return 0.7 * soft + 0.3 * hard + self.boundary_weight * (opening + stops) / (3 * count)
 
 
 def _committed(directory, count):
@@ -212,7 +232,7 @@ def _record(directory, index, previous, chains):
     return raw, digest
 
 
-def train(parent, directory, run, steps, rate, batch_size, save_every, boundary_weight, stop):
+def train(parent, directory, run, steps, rate, batch_size, save_every, boundary_weight, distill_stops, stop):
     """Bind the immutable manifest and the consumed prefix, never the growing suffix."""
     base = ToolBase.load(parent.parents[1] / 'base')
     base.read_tokenizer()
@@ -242,6 +262,8 @@ def train(parent, directory, run, steps, rate, batch_size, save_every, boundary_
     source = {'conversation': receipt}
     if boundary_weight:
         source['boundary_weight'] = boundary_weight
+    if distill_stops:
+        source['distill_stops'] = True
 
     def batches(position, _model):
         """Verify each new record before handing it to the optimizer."""
@@ -253,7 +275,8 @@ def train(parent, directory, run, steps, rate, batch_size, save_every, boundary_
                 lessons.append(Lesson.load(data, tokenizer))
                 position += 1
             receipt['prefix'] = previous.hex()
-            yield position, 'conversation', [x.row() for x in lessons], Update(lessons, tokenizer, boundary_weight)
+            update = Update(lessons, tokenizer, boundary_weight, distill_stops)
+            yield position, 'conversation', [x.row() for x in lessons], update
 
     posttrain.train_batches(base, steps, parent, run, rate, save_every, source, batches,
                             stop=stop, batch_size=batch_size)
@@ -271,11 +294,15 @@ def main():
     parser.add_argument('--save-every', type=int, default=32)
     parser.add_argument('--boundary-weight', type=float, default=0.,
                         help='Add this weight times mean CE at THINK, END_THINK and EOD')
+    parser.add_argument('--distill-stops', action='store_true',
+                        help='For the two extra stop losses match LFM3 stop/continue probabilities throughout each span')
     args = parser.parse_args()
     if min(args.steps, args.batch_size, args.save_every) <= 0 or not isfinite(args.rate) or args.rate <= 0:
         parser.error('Require positive steps, batch size, save interval and finite learning rate')
     if not isfinite(args.boundary_weight) or args.boundary_weight < 0:
         parser.error('Boundary weight must be finite and nonnegative')
+    if args.distill_stops and not args.boundary_weight:
+        parser.error('Choose a positive --boundary-weight for stop/continue training')
     if not args.parent.match('step-*.pt') or args.run.resolve() in (args.parent.resolve().parent, args.directory.resolve()):
         parser.error('Use a frozen step-N.pt parent and a separate child directory')
     stop = Event()
