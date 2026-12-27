@@ -5088,6 +5088,68 @@ either the evidence + current question or the full student transcript.
 All arms share 9,876 targeted tokens including end markers and the same
 rehearsal. This is a fixed student-history snapshot, not online sampling.
 
+### 04:39 UTC · Give LFM3 the evidence, or give it the whole chat?
+
+**Keep the 49,720-update parent for now.** For these independent questions,
+removing the previous reply from the teacher's input helped arithmetic a
+little but made no difference to which everyday turns the student got
+right. Neither version protected the broader assistant well enough.
+All three `focus-history2-*-20261227` children used Waltzer's own earlier
+answers, identical masks and six examples per update, 768 steps at 7e−6.
+Hard = labeled answers. Clean and raw replace 40% of the public token
+objective with live forward KL. Review still gets 100% of its label loss.
+
+| Development | Hard `aa4c4b60dcb3` | Clean `e093f6bd4aa3` | Raw `a9ec1a7f2795` |
+| --- | ---: | ---: | ---: |
+| Everyday /192 · follow /96 · whole /96 | 61 · 22 · 11 | 61 · 22 · 11 | 61 · 23 · 12 |
+| Wrong repeats · protocol errors | 29 · 0 | 33 · 0 | 31 · 2 |
+| Controlled /672 · follow /288 · repeats | 203 · 79 · 113 | 198 · 75 · 114 | 202 · 73 · 113 |
+| Reading /384 · false UNKNOWN /96 | 203 · 27 | 208 · 31 | 210 · 33 |
+| All orders /203 · both tool paths /96 | 76 · 35 | 79 · 34 | 80 · 33 |
+| Arithmetic /1,152 · complete groups /384 | 994 · 258 | 1,006 · 264 | 1,000 · 261 |
+| Focus /2,304 | 1,261 | 1,269 | 1,251 |
+| Teacher inputs · aligned decisions | — | 394,170 · 8,984 | 432,520 · 8,984 |
+| Training seconds | 113 | 177 | 184 |
+
+Clean vs hard: +12 arithmetic answers [3, 22] but −5 controlled answers
+[−14, 3]. Raw vs clean: one more whole conversation but 18 fewer exact
+focus answers [−31, −6]. These are exploratory paired intervals on dev,
+not claims about independent seeds. Compared with teaching on *recorded*
+earlier answers, using the actual student history cut controlled echoes
+from 133 to 113 with labels alone. Everyday follow-ups went from 23 to 22.
+
+**Memory lesson.** The original full-batch hard arm (`3115a55f08db`) fit,
+then the joint run failed at the copy head: six rows padded to a single
+long rehearsal left no room for activations alongside LFM3. No failed
+state was used. The local `history_course.py` runner (`fefa0ff3fac4`)
+now accumulates complete rows in slices of at most 384 padded input tokens.
+It divides CE by the update's token count and KL by the update's event
+count, not each slice's size. One optimizer step, no loss of examples.
+Reran the hard control with this layout. Its peak dropped from 2,210 to
+1,327 MiB; both joint arms peaked at 4,624 MiB with zero overflow retries.
+
+### 04:39 UTC · Scale up the public questions, not the model
+
+Started `focus-ground-clean-20261227` from the saved 49,720-update parent,
+not a child with weaker tools. Lower rate (4e−6), 30% clean-view KL, 2,048
+updates. `ground-source.jsonl` (`df6beb856150`, origins `66f655fab7f4`)
+contains 2,048 *distinct* contexts from the original training splits.
+1,344 SQuAD v2, 368 ROPES, 240 QuaRTz, 96 BoolQ. Two existing questions
+per context, both orders, each question once alone and once as a follow-up:
+8,192 teaching turns. 224 contexts have two identical answers. The
+SQuAD paragraphs are outside our earlier question pools. BoolQ and the
+qualitative comparisons may reinforce older training. Each update adds
+one archived service interaction with the menu reversed and one earlier
+reasoning, evidence or language example. No grading or screening of LFM3.
+
+New **development** check `public-transfer.jsonl` (`80fb3738ef7e`):
+100 ARC-Easy and 100 CommonsenseQA validation questions. Ask for the
+letter and for the text. Move the answer every time between two balanced
+orders. Also ask two different questions on each of 39 QuaRTz and 50
+ROPES validation contexts. 978 freely decoded answers, no option masking,
+no credit for guessing a fixed position twice. It's a filtered diagnostic,
+not an official benchmark score. The final everyday chats remain sealed.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
