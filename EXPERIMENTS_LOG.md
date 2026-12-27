@@ -4790,6 +4790,18 @@ The local `continue.sh` points to the new plan and a fresh `policy-dataset-20261
 
 Over updates 2–12, sampling took 2.47 s per update and teacher scoring plus alignment took 0.11 s. Direct-answer development NLL moved from 2.85553 to 2.85603. Too early for a quality conclusion. Resumed from the pilot to 300. Compare actual follow-ups, repeats, reading, arithmetic and tool use at the same checkpoints. Also reserve fresh, ordinary two-turn conversations outside both the training dataset and the template-based development exercises.
 
+### 00:53 UTC · What counts as a better assistant?
+
+Before scoring the child, froze 144 new, agent-written two-turn conversations. Each asks for a literal short reply in everyday language. There are four topics: remembering details, following a precise instruction, reading a note or review, and everyday reasoning. Within each topic, 24 conversations are for development and 12 are for a one-time comparison after selection. Manifest `lfm3-live-20261226/panels.json`, SHA-256 `f22c759737fdd22f22e0030ffdfb2eee794a1acbf5d39ad86f65210c7a53095f`. No normalized user question matches the other split or the 144,000 live training conversations. This is not a claim about pretraining.
+
+Use greedy replies for selection. Count both turns, the second turn and whole conversations. Feed back actual public replies, including wrong ones. An invalid reply blocks the next turn and both still count. Literal means no repair or extra words. After selection, also run the real chat sampler with paired seeds. An open conversation doesn't have one correct string: read those transcripts separately.
+
+Prefer gains in everyday and controlled conversations, particularly on follow-ups. Check passage reading, basic arithmetic, correct tool calls across orderings and asking only for missing information. A model that simply switches to guessing YES, repeating a name, refusing to answer or calling a tool every time is not a win. Don't select on training loss, teacher agreement or the reserved 48 dialogues.
+
+**A second mix is ready, not yet trained.** The opening 300 batches contain 500 SmolTalk conversations and 218 Smol questions out of 1,200 draws. Many are requests for extended explanations. The alternative has 19,200 fresh user conversations: 6,400 grounded reading, 4,800 commonsense/science/maths, 4,800 multi-turn and 3,200 other single-turn requests. None of its user messages match the first 5,000 broad updates verbatim. It passes the same length and split exclusions. Groups of four are sorted by turn count before shuffling the batches. The two rehearsal rows per update come from broad-plan positions 5,001–9,800, not a restart of rehearsal.
+
+The mix includes 1,348 instruction and 1,156 memory conversations from the training split of [Forage](https://huggingface.co/datasets/Emergent-Knowledge/forage) (Apache-2.0, `bf82ba4aba92`). No answers, rubrics, reward functions or dataset code. In 790 memory examples adjacent user statements were joined with a newline so the full conversation fit, retaining the original words, order and final question. Two were too long and two collided with reserved requests. Its document chats did not fit intact. Plan `lfm3-live-20261226/targeted/course.jsonl`, SHA-256 `c2942c0640736e71781f04447406e85d59cf79350bc2fc5d1647a36a2029e3c2`.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
