@@ -6572,6 +6572,37 @@ Same decoding per ID and turn, temperature 0.9, top-k 50, top-p 0.95, repetition
 
 **Ordinary conversation remains poor.** In 32 real threads after the greeting the candidate got one complete conversation: plants need water, nutrients and sunlight, then plants use sunlight for photosynthesis. With the provided first answer instead of its own, fully useful follow-ups went 0 → 3/32. The candidate also invented words such as “sleep-depoleration”. Same output-shape score with two fixes and two losses; useful content alone 4 → 2 of 24. Blind model grading, not human ratings (`everyday-check-own-grades.json` `27057037f734…`, `formats-check-grades.json` `c3b933f447e4…`). All text turns on these four comparisons finished. The gains do not justify promoting the candidate to a general chat default.
 
+### 19:22 UTC · What changed when we changed only the words?
+
+All of these diagnostics are **after** selection. They did not change weights, the frozen comparison or any default.
+
+**A tool can be available, described accurately, and still effectively invisible.** All 18 held-out `FindProvider` requests mention a salon. The original description says “Search for a hair stylist by city and optionally other attributes”. Each model solved 1/18 in both menu orders. Insert “at a salon” or “at a parlor” after “stylist”, with identical token counts, seeds, requests, arguments and distractors. Original: 15/18 vs 2/18. Candidate: 12/18 vs 0/18. Three candidate completions in the salon condition were malformed. No tool ran.
+
+Is “salon” just a better description? Change the *request* too. Keep the 16 cases where the entire serialized prompt has equal length in both menu orders and all four conditions. Scores require the correct name **and** arguments in both orders.
+
+| Request / description | Original /16 | Candidate /16 |
+|---|---:|---:|
+| beauty salon / salon | 13 | 7 |
+| beauty salon / parlor | 0 | 0 |
+| beauty parlor / salon | 0 | 0 |
+| beauty parlor / parlor | 6 | 5 |
+
+The preference reverses. This is strong evidence for word matching on **one operation**, not 16 independent services. The same issue was present before the reading course. Inputs `wording-equal.jsonl` (`24a53628967e…`) and `wording-cross.jsonl` (`734fc6fa33fc…`).
+
+**The shortcut pays in training.** On the 3,072 distinct mixed-course tool requests, ignore names and parameters. Count distinct shared English words of at least four letters between request and description. The correct tool is uniquely highest 2,346 times; 681 ties, only 45 outright losses. Two or more shared words occur for 1,428 correct tools but in just three menus with the target removed. In confirmation, the candidate got 30/55 robust calls where this rule won and 0/17 otherwise. Fourteen of those 17 were from the same salon service. Even with a wording match the model still has to place the right arguments.
+
+**Best next experiment:** keep the requests, rotate accurate descriptions which do not repeat the user's nouns, and add wrong operations which *do* repeat them. Include cases where the right tool is missing. Compare against identical ordinary training, with different services reserved for evaluation. This tests whether the model learns the requested action instead of just finding a shared word.
+
+### 19:22 UTC · Transfer, regressions and handoff
+
+- **Answering from evidence:** [SciQ validation](https://huggingface.co/datasets/allenai/sciq/tree/2c94ad3e1aafab77146f384e23536f97a4849815), evaluation only. Without choices or evidence, neither matched the short reference on any of 32 science questions. On the 29 with an explicit reference in the support text, adding that text got 5 → 10 exact and 29.3% → 45.9% word F1. Six fixes, one loss. Exact matching penalizes good longer answers. This looks more like learning to extract than acquiring facts.
+- **Missing evidence:** old 32-group regression suite, not a new independent test. Normalized spans 10 → 13, but correct abstentions when the passage lacked the answer fell **18 → 11** (one fix, eight losses). Both binary answers right 15 → 14. Both menu orders and the missing-tool control 12 → 16. Malformed tool responses 1 → 5. Missing *text evidence* and missing *tools* are different skills.
+- **General conversation:** 16 OpenHermes requests and 16 two-turn Smol-Magpie threads (`reserve.jsonl`, first 32). Blind model grading gave 4 → 3 fully useful, 0 → 2 partial of 48 turns. Neither completed a whole thread correctly. Supplying the real first answer instead got one fully useful follow-up per model. Both fixed “They was walking” to “They were walking”. Both still struggled with the cow and parrot conversation. The candidate invented details such as a seed growing to “27 inches”.
+- **Repeated familiar prompts:** 16 paired sampler seeds per question, *not* 16 different problems. The original always answered `1 + 1 = 2` and `5 - 2 = 3` on the addition and Sally questions. The candidate gave the simple addition equation alone 9/16, and a sound subtraction answer 3/16. Five subtraction replies ended with the right number, two with faulty reasoning. Sally replies ending in 3: 16 original, 11 after reading with the space, 6 after mixed-only, 5 after both. No THINK block in these draws. `sampling-study.jsonl` (`852adda74f48…`), `math-replay.jsonl` (`eab49b0dd8dd…`).
+- **Does that mean generally worse arithmetic?** No clear change. Used original [SVAMP development](https://huggingface.co/datasets/ChilleD/SVAMP/tree/5e0bf1e5e7c0e9c4bc39180d224f41f3f801b7ef) questions, not a new holdout. Two different positive operands up to 20, both written in the story, no other numbers, verified single addition or subtraction, duplicate number-masked wording removed. Of 17 additions and 55 subtractions, blind reference-based grading gave **26/72 each** (5 + 21 vs 8 + 18). Nine gained and nine lost. Both wrote `13 - 17 = 4` for a haircut, a numerically right answer with invalid work. All 144 outputs, paired seeds and checkpoint identities verified; the live log filter missed `72/72` and returned nonzero, not the samplers. `arithmetic-transfer.jsonl` (`de5a2a68bf05…`), grades `bd0df27ec1c1…`.
+
+**Decision:** retain the new checkpoint for work on grounded answers. Do **not** replace the original assistant. Next time protect abstention and actual arithmetic during reading practice, and check paraphrases rather than rewarding more of the same calls. `trained-models/waltzer/release-study-20261227/session-results.json` (`4f9441f66707…`) records the choice, paired comparisons and 43 artifact hashes. Verified the selected and original checkpoint hashes and left the three reserved panels unused. The scoped GPU worker was inactive, with no Waltzer compute process, at 19:22 UTC. Weights and prompt-level records stay local.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
