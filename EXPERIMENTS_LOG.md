@@ -5525,6 +5525,30 @@ and [copy-augmented QA](https://aclanthology.org/2022.acl-short.47/).
 Our approach needs no attention matrices from LFM3 or new parameters
 at inference. Local runner `evidence_transfer.py` `92f8455d9452`.
 
+### 06:41 UTC · Preserving the old assistant’s probabilities helps some skills, not its decisions as a whole
+
+Two branches directly from the 44,600-update assistant. Same 1,536 updates at 4e-6, same previous student replies (`preserve-exposure.jsonl` `c77e9d59464d…`), 9,876 new answer positions including 8,984 aligned LFM3 events from 329,658 native inputs. Same 30% LFM3 guidance on new examples and the same 9,585 additional signed-balance targets. The **only** intervention is the other 32,876 review positions: teach the previous assistant’s entire next-token distribution with 85% weight plus 15% labels, or use labels alone. First frozen divergence was zero, as it should be for the original weights. Both students finished at 46,136 updates.
+
+| Development measure | Original | Frozen + labels | Labels | Aligned equation branch |
+|---|---:|---:|---:|---:|
+| Everyday turns /192 | 52 | 62 | 61 | 62 |
+| Follow-ups and whole conversations /96 each | 20 / 7 | 24 / 13 | 25 / 13 | 21 / 11 |
+| Wrong repeats /96; broken conversations | 28; 0 | 29; 2 | 31; 0 | 34; 0 |
+| Controlled turns /672; complete groups /192 | 209; 27 | 208; 30 | 211; 31 | 196; 19 |
+| Reading /384; false UNKNOWN /96 | 190; 26 | 198; 37 | 202; 50 | 203; 34 |
+| Complete tool order groups /203 | 101 | 84 | 76 | 96 |
+| Both service paths /96 | 33 | 36 | 38 | 37 |
+| Both versions of a new word problem /512 | 421 | 410 | 416 | 442 |
+| Signed balances /1,152 | 650 | 953 | 960 | 963 |
+
+Soft vs hard fixed nine menu groups and broke one (paired bootstrap difference +2 to +15 groups), but still **lost 17** versus the original. It recovered quite a bit of answer content on ARC and CommonsenseQA (102 vs 64 /400 after trimming) yet returned only **1 vs 4 literal** matches. The two treatments traded one complete everyday conversation each, and the soft one introduced an unterminated and an invalid turn. Low mean divergence on familiar prefixes doesn't protect the right decision on a novel prefix. Neither is the new parent. Soft `focus-retain-soft-20261227/step-1536.pt` `eeb4e9903b9d…`, 435 s/0 retries; hard `focus-retain-labels-20261227/step-1536.pt` `59c263c62135…`, 414 s/2 recovered retries. No claim about the effect of LFM3 from **this** comparison: both had it.
+
+**Next, keep the full equation branch and test two different kinds of evidence.** The passage experiment is running first. For a tool follow-up, [Found in Conversation](https://arxiv.org/abs/2605.24432) compares full and incremental views with the same information. Their setting is 3–14B models and self-distillation. This is a smaller, cross-model adaptation, not a replication.
+
+- `field-views.jsonl` `aa30c355d8d4…` (manifest `9364398f3709…`): 96 two- and 96 three-field service requests from the existing training split. Keep the actual user words. For the direct question, a similar but irrelevant note and a clarification, change **only the required argument order** in the correct definition, holding the rest of the menu fixed. Rotate every slot and the corresponding target. Each pair gets an incomplete request, an already-answered request and two non-service reviews. 576 updates, 3,456 distinct prefixes excluded from the protected lists; no live tools.
+- On the clarification, LFM3 sees the original fully specified question while Waltzer sees the actual three messages. Require identical name, fields, meanings and values. The user sometimes says “Use Roots.”, not just “Roots”. Exclude narrower signatures, ambiguous first pieces and insufficient unused orders. Ask LFM3 only for **relative preferences over the supplied values** at the 2,880 argument starts. No imitation of the teacher’s call threshold or syntax. Compare against identical label-only training. Native roles and names are already supported by the existing runner.
+- No training on APIGen, When2Call, or the reserved final panels. [ConvoMem](https://huggingface.co/datasets/Salesforce/ConvoMem) is a benchmark under CC BY-NC 4.0; don't turn it into an extra training source.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
