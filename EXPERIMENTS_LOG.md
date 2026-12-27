@@ -4839,6 +4839,32 @@ At the first real update both children sampled 103 tokens, scored 270 teacher in
 
 A further 512 original, two-turn conversations (1,024 distinct user messages) are ready for a separate short course if needed. No generated answers, no held-out user messages and no overlap with the targeted course; all passed the packer's exclusions. They cover everyday logistics, details in notes, editing, quantities, names, cause and effect, opinions and simple choices. Not included in this matched comparison.
 
+### 01:39 UTC · Stronger first choice: better at some sums, worse at reading the right fact
+
+`policy-opening-20261227/step-500.pt` (`0520f87f1f3a`). 1,057.75 s, zero retries, peak 4,587 MiB allocated / 4,656 MiB reserved. Four live rows and two rehearsals per update as before. Opening CE fell from 6.114 over updates 2–100 to 4.581 over the last 100. Direct-answer NLL rose to 3.000. The child wrote 76,587 tokens versus the control's 65,515 on identical prompts. It completed fewer reached replies (1,502 versus 1,633) and blocked more follow-ups (181 versus 146).
+
+| Development | Parent | Targeted | Targeted + opening 0.2 |
+|---|---:|---:|---:|
+| Everyday turns /192 | 52 | 50 | 51 |
+| Everyday second turn /96 | 20 | 19 | 21 |
+| Repeated second reply /96 | 31 | 32 | 24 |
+| Controlled turns /672 | 209 | 197 | 195 |
+| Controlled arithmetic /48 | 30 | 33 | 42 |
+| Longer arithmetic /1,152 | 650 | 657 | 685 |
+| All three arithmetic variants /384 | 140 | 139 | 141 |
+| Literal span /96 | 0 | 0 | 7 |
+| Span ignoring edge spaces /96 | 33 | 28 | 8 |
+| Wrongly abstained on answerable /96 | 26 | 40 | 67 |
+| Tool order /203 | 101 | 95 | 86 |
+| Evidence trios /96 | 36 | 34 | 28 |
+| Focus /2,304 | 1,291 | 1,282 | 1,203 |
+
+**Reject this strength on this mix.** The apparent 217/384 reading win hid a shift to UNKNOWN, and only one additional arithmetic trio survived all variants. On Will's cow/parrot question the child invented a dog and cat. Fewer verbatim repeats do not establish greater coherence.
+
+The 1,000 rehearsal rows included 167 calls and only 78 with at least two arguments. This may leave call ordering vulnerable to drift. More rehearsal of binding, missing fields and evidence is an option if a branch has real dialogue gains to protect.
+
+From the original parent, try `policy-practical-20261227`, opening weight 0.06, JS weight 2, learning rate 2e-6. All 512 new dialogues plus 1,536 unused public requests, in groups of four of the same depth. Rehearsal positions 9,801–10,312. `targeted/short-practice.jsonl` SHA-256 `cdead10f1f10362a0bb44b0ace021e07b2445b29b4fd4c2563d098f25810a88a`. This changes both the mix and the strength. It is not a one-variable comparison.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
