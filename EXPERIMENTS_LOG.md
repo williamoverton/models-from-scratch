@@ -6675,6 +6675,26 @@ The two children gave identical recorded outcomes on 126/128 original requests. 
 
 With no tools, THINK survived on none of 80 supplied-history reading turns and just one of 72 arithmetic questions for each model. The increased probability after observations is shared by the two children. It does not show RL caused it, or that more explicit reasoning improved decisions. The next comparison should distinguish choosing the next operation from returning a correct result in different words. First address the reward that rejects valid answers, and measure whether a block actually improves the next choice before scaling up sampling.
 
+### 22:35 UTC · Prepare supervised tool practice and LFM3 distillation without RL
+
+**Ready, not started.** Resume `tool-rl-control-20261227` from its saved update 128 (`d207ae77675c…`, 50,360 cumulative). The pilot's policy gradients cost an extra 176 student seconds without improving chain completion. Keep the supervised next decisions, LFM3 reasoning and four rehearsal families. Do not generate policy rollouts or change the chat default.
+
+From the workspace root, when the GPU is available:
+
+```sh
+lab=trained-models/waltzer/assistant-think-20261225
+HF_HUB_OFFLINE=1 uv run --offline --locked --group distillation python -Bu \
+  scripts/waltzer_assistant/tool_rl.py "$lab/release-fields-20261227/step-2560.pt" \
+  trained-models/waltzer/tool-rl-20261227 "$lab/tool-rl-control-20261227" \
+  --no-rl --steps 512 --save-every 128
+```
+
+The parent argument identifies the course, not the restart point. The trainer reads the child's `latest.pt` with the optimizer, scaler, random state and data cursor. The local base, parent, course splits, objective files and cached LFM3 snapshot match the pilot. With CUDA hidden, the cache reader recovered all 32 lessons and the saved receipt `33f73d454a04…`. Nothing was generated.
+
+The target is **512 total updates on this branch**, or 384 more. LFM3 first supplies 96 additional complete lessons. The next 96 prompts cover 20 opening decisions, 38 further calls and 38 answers; over-context lessons can change this mix. The student also gets 192 supervised decisions from 96 single-call and 96 multi-call cases, plus 24 examples each of reading, logic, dialogue and missing tools. Keep 2e-6 and review snapshots at 256, 384 and 512. Ctrl-C pauses either phase; rerun the same command to resume.
+
+Compare against step 128 on the same development cases. Count correct operations and arguments through the whole chain, whether the answer uses the result, and whether the model stops when evidence or a tool is missing. Check reading and arithmetic before selecting anything. Reconsider RL only when sampled attempts can reliably supply both successful and unsuccessful examples and the reward credits valid paraphrases.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
