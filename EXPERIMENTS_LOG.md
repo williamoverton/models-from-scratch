@@ -4965,6 +4965,33 @@ All three completed the same 3,072-step plan. Directly from the original parent 
 
 **Runtime note.** Transformers rejected `use_model_defaults` before the first update. Use `GenerationConfig` with explicit greedy decoding, temperature 1 and repetition penalty 1 instead of inheriting LFM3's chat penalties. The restarted JS job took a real optimizer step with four teacher paths (20 text pieces and 24 comparisons), no student generation on that single-turn batch, rehearsal CE 2.506466 unchanged, loss 0.91803. No judgment of teacher answers.
 
+### 03:22 UTC · The teacher-led path is quicker. Does it teach better answers?
+
+The JS child `policy-prefix-20261227/step-500.pt` (`aa9a652d9cf3`) took **602 s versus 862 s** on student-written paths. LFM3 supplied 1,948 prefixes, 13,275 native text pieces. Waltzer sampled 18,410 pieces. Of 17,684 aligned decisions, mean explicit teacher mass across prompts was 96.2%, up from 87.1% over 34,194 decisions. Coverage and count are different: shorter prefixes need fewer decisions. Neither arm had overflow retries.
+
+The forward KL child `policy-prefix-kl-20261227/step-500.pt` (`948b5ce5e0fe`) took 628 s, no retries. Same 20 prefix pieces, 24 events, opening and rehearsal losses in the first batch. Initial KL 0.96261 vs JS 0.13982. Across the run, 1,892 teacher paths, 12,872 teacher and 22,928 student tokens, 20,652 events. Blocked follow-ups rose from 52 to 108. The average KL declined from 2.11 on updates 2–100 to 1.67 in the last 100.
+
+| Development | Waltzer path JS | LFM3 path JS | LFM3 path forward KL |
+|---|---:|---:|---:|
+| Everyday /192 | 55 | 55 | 52 |
+| Follow-ups /96 | 20 | 20 | 19 |
+| Controlled /672 | 180 | 180 | 182 |
+| YES correct /96 | 76 | 74 | 84 |
+| NO correct /96 | 55 | 61 | 25 |
+| Wrong abstention /96 | 62 | 58 | 79 |
+| All tool orders /203 | 75 | 74 | 60 |
+| Arithmetic /1,152 | 493 | 494 | 511 |
+| Direct NLL | 2.75511 | 2.75600 | 2.72164 |
+
+JS gave identical text on both turns of 93/96 everyday chats across the two paths. KL at this strength looks better on NLL but lost most NO answers and made no private calculations on the focus panel. **Keep the faster path for experiments. Do not select either checkpoint.** If using KL again, reduce its weight and change rehearsal before exposing a stronger candidate.
+
+**Are repeats just the pointer?** `lfm3-live-20261226/echo_sources.py` (`54cfdef1f624`) replayed the actual development histories and decomposed the first-token probability. The original model repeated its previous reply incorrectly 28 times. In 21, the vocabulary head alone already ranked the same token first. On average 30% of the selected token's probability came directly from pointing into that reply. Returning only that pointer mass to vocabulary changed six of the 28 choices, but two had an accepted first token both before and after. Across all 96 follow-ups the count stayed 22. Concatenating both user messages and dropping the assistant turn entirely scored 18 whole answers versus 20, and can break genuine references. This is diagnostic only. The vocabulary and copy heads share contextual states; it doesn't rule out influence from the earlier answer inside the model.
+
+**Next, keep direct recovery fixed** and compare CoQA with two ways of presenting Facebook [bAbI 1.2](https://huggingface.co/datasets/facebook/babi_qa), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), English 10k train only. Same 8,192 protected rows across all three. No bAbI support labels in the prompt. Exclude the earlier `support_lessons` held story buckets, held passage prefixes and reserved prompts. Use original questions and answers. All three courses take 2,048 steps at 5e-6.
+
+- `focus-babi-turns-20261227` (`e6ba2df891ca`): each user turn adds the events since the previous question and asks the next one. Include earlier recorded answers, supervise only the last answer and stop. Of 4,096 stories 1,024 genuinely repeat the last answer. In 1,879 the last supporting fact precedes the previous question.
+- `focus-babi-flat-20261227` (`3cde6b27ca2a`): present the same events and last question at once with no previous questions or answers. Same 73,372 target tokens (`39ff18db974c`), 1,012,535 vs 1,116,424 input positions. Test on independent conversations, not in-template story accuracy.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
