@@ -26,6 +26,8 @@ def measure(model, tokenizer, lesson):
     transitions = (0, close, len(targets) - 1)
     ordinary = len(tokenizer.vocabulary)
     nll = torch.empty(len(targets), device='cuda')
+    # Also look for the cost of making a boundary more likely: stopping too early.
+    end_cost = torch.empty_like(nll)
     decisions = []
     with autocast():
         hidden = model.hidden(inputs)
@@ -33,6 +35,9 @@ def measure(model, tokenizer, lesson):
             indexes = (torch.zeros_like(positions), positions + start)
             scores = model.scores(inputs, hidden, indexes)
             nll[positions] = torch.nn.functional.cross_entropy(scores, targets[positions], reduction='none')
+            marker = torch.where(positions <= close, targets[close], targets[-1])
+            gap = scores.gather(1, marker[:, None]).flatten() - scores[:, :ordinary].logsumexp(1)
+            end_cost[positions] = torch.nn.functional.softplus(gap)
         offsets = torch.tensor(transitions, device='cuda')
         logits = model.scores(inputs, hidden, (torch.zeros_like(offsets), offsets + start))
         # In a text-only conversation the valid alternatives are ordinary pieces and one boundary.
@@ -41,8 +46,12 @@ def measure(model, tokenizer, lesson):
         ranks = 1 + (logits[:, :ordinary] > choice[:, None]).sum(1)
         for probability, rank in zip(probabilities.tolist(), ranks.tolist(), strict=True):
             decisions.append({'p': probability, 'rank': rank})
+    # EOD isn't legal on the first token after END_THINK. These are survival
+    # probabilities on teacher prefixes, not lengths sampled from the student.
+    survived = (-torch.stack((end_cost[1:close].sum(), end_cost[close + 2:-1].sum()))).exp().tolist()
     return {'open': decisions[0], 'close': decisions[1], 'stop': decisions[2],
             'thinking': close - 1, 'answer': len(targets) - close - 2,
+            'thinking_survival': survived[0], 'answer_survival': survived[1],
             'thinking_nll': nll[1:close].sum().item(), 'answer_nll': nll[close + 1:-1].sum().item()}
 
 
@@ -60,6 +69,9 @@ def evaluate(path, lessons, manifest):
                for k in ('thinking', 'answer') if any(row[k] for row in rows)}
     summary.update({k + '_p': sum(row[k]['p'] for row in rows) / len(rows) for k in ('open', 'close', 'stop')})
     summary['think_top50'] = sum(row['open']['rank'] <= 50 for row in rows)
+    summary['close_top50'] = sum(row['close']['rank'] <= 50 for row in rows)
+    for k in ('thinking_survival', 'answer_survival'):
+        summary[k] = sum(row[k] for row in rows) / len(rows)
     print(path, summary, flush=True)
     return {'checkpoint': str(path), 'sha256': _sha256(path), 'summary': summary, 'rows': rows}
 
