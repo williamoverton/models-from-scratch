@@ -6056,6 +6056,34 @@ uv run --locked python scripts/waltzer_assistant/chat.py \
 
 Under `trained-models/waltzer/lfm3-live-20261226/continuations/`, `confirmation.json` `d1557320acfb…` links both optimizer checkpoints, chat commands and 20 model-specific result files. `arithmetic-attribution.json` `4b12626c2b5c…` links the 11 frozen development traces, intervals and scorer versions. Raw prompts, weights, optimizer state and per-example outputs stay local. The training and evaluation scope exited; no remote machines or real tool executions were involved.
 
+## 27 December · Can complete LFM3 conversations teach Waltzer to reason?
+
+### 10:51 UTC · A new continuation, not more of last night's course
+
+**Question.** The previous open chat comparison showed little improvement. It never gave Waltzer a sustained diet of the larger model's own conversations. What changes if LFM3 supplies the *entire* target, including the reasoning, on real user requests?
+
+Keep `focus-tool-direct/step-6000.pt` (`3f7d22de501c…`, 44,600 cumulative updates, 10B base) intact. Continue its weights, AdamW moments and loss scaler in `conversation-lfm3-20261227`. The earlier integrated child is a different experiment. Local RTX 2080, window ending 13:50 UTC. No rental. No student-written training responses, target rewriting, teacher grading, short-answer requests or rehearsal in this comparison. Stopped the initial answer-only generation at zero published examples and zero student updates. Restarted with both spans in a new format and directory.
+
+**Source.** `conversation-20261227/train.jsonl`, SHA-256 `8dd38ebbd9d9d128b5fcebb8af288f7f0c9f0d0e010366d58550852f805e9818`. The [packer](scripts/waltzer_assistant/conversation_pack.py) pins one English WildChat-1M shard, reviewed human English OpenAssistant 2 training trees and standalone Dolly instructions. It takes one request per conversation and its intact earlier messages, never the source answer to that request. Only the new teacher turn gets gradients. Disjoint roots and normalized user requests, prior reserved inputs excluded. No additional privacy scrub.
+
+| Split | WildChat | OpenAssistant | Dolly | Total | Follow-ups |
+|---|---:|---:|---:|---:|---:|
+| Teaching pool | 19,024 | 3,567 | 1,189 | 23,780 | 9,512 |
+| Development | 80 | 15 | 5 | 100 | 50 |
+| Blind comparison | 80 | 15 | 5 | 100 | 50 |
+
+Pool size is **not** the number trained. Frozen 20-request blocks hold source and follow-up mix fixed before any generation. Blind comparisons judge the assistant's eventual answers, both with supplied context and with its own earlier replies. Keep incomplete generations in the denominator. The teacher isn't the judge. Measure stops, reasoning length and responsiveness separately: producing more text isn't success.
+
+### 11:00 UTC · First six demonstrations and limits audit
+
+The first six WildChat requests (two follow-ups) took 107.84 s to sample with native Transformers generation. All six stopped naturally and fit. LFM3 generated 9,593 thinking pieces and 5,348 answer pieces plus 12 boundaries. In Waltzer's encoding: 10,881 thinking pieces, 6,451 answer pieces, 18 markers including EOD. All six thoughts exceeded 256 Waltzer tokens. The largest complete target before EOD was 5,571. These are demonstrations, not student outcomes.
+
+- **Historical limits.** The old foundation course accepted ≤560 assistant characters and ≤180 supervised tokens in 384-token examples. Consolidation further selected ≤260-character replies. Old policy rollouts reserved 64 tokens, and the previous runtime limited THINK to 24. This is a plausible source of short-answer bias, not evidence that size alone or those limits caused it. No such output budgets in the conversation course.
+- **Active selection.** Broad lexical filters excluded 2,375 WildChat, 43 OpenAssistant and 3 Dolly candidates under `junk`. Some exclusions can be legitimate creative or symbolic requests. Dolly's 4,467 contextual records were not considered. The fixed source mix leaves unused eligible prompts. Preserve the frozen split for this comparison. Future packs should keep supplied passages and distinguish malformed formatting from subject matter.
+- **Distribution loss.** Hard supervision includes every accepted target. Soft alignment distinguishes shared byte events, not every token in the 128K teacher vocabulary. The observed span and semantic stop are explicit where comparable. Unmatched alternatives share a remainder, including many-to-many splits. First six: 92.0% explicit probability averaged across 14,215 events. A wider shortlist alone cannot fix tokenizer mismatch. Each conversation has equal weight, so one token of a long derivation has less influence than one token of a short reply.
+- **Real versus artificial bounds.** Cached prefill, projection tiling, student score tiling and activation recomputation manage memory without clipping text. Native teacher context and Waltzer's 8,192 input positions are real bounds. Count untrainable turns, never present an arbitrary cutoff as a natural stop.
+- **Measurement.** Short-format `score_assistant` stops on the opening THINK marker and can call it a blank reply. Its literal-answer scores are not an open chat evaluation. Use the actual runtime and record the decoding policy. Cross-turn repetition penalties can hurt exact copying. Do not equate programmatic control filtering with reasoning ability.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
