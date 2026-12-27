@@ -6094,6 +6094,46 @@ The [complete-turn recipe](src/waltzer/docs/assistant-distillation.md#learn-from
 
 **Why measure free generation?** [Li et al.](https://aclanthology.org/2023.acl-long.150/) reported gains for 125M–1.3B students on symbolic reasoning. [Luo et al.](https://aclanthology.org/2025.emnlp-main.251/) found that small models can deteriorate when they learn long solutions and accumulate their own errors. [Boizard et al.](https://aclanthology.org/2026.emnlp-main.776/) compared the extra cost of reasoning and direct instruction tuning at 0.5B–14B. None establishes what will happen on this smaller model. Keep the requested full traces, measure how often the student starts and completes them, and judge the answers separately.
 
+### 11:22 UTC · Alignment, recovery and the cost of long requests
+
+The first eight-slot GPU decode ended in OOM. One request outgrew the fast cache, then Transformers tried to prefill the entire 8,192-token prefix again with the original cache still resident. No new lesson was committed. Replayed from source row 18 with the fast cache released and 512-position cached prefill chunks. The previously saved teacher prefix, original parent and `step-4.pt` are unchanged. Also made the student require a committed journal line as well as a matching file and receipt. This guards the gap between a write and journal publication on power loss.
+
+`step-12.pt` `6bf2f343a1d5…` resumed from four updates and now matches the first **48** complete teacher turns. Cumulative 44,612 updates, 19.91 student seconds, zero overflow retries. These 48 turns are 37 WildChat, nine OpenAssistant, two Dolly, 18 follow-ups. Supervised 65,707 thinking tokens, 47,198 answer tokens, 144 controls. The 48 demonstrations all used more than 24 thinking tokens.
+
+**Teacher cost:** 156,704 generated tokens on 26,689 input tokens in 1,195.02 sampling seconds across 55 requests, not counting the failed attempt, loading or the independent second scoring pass. Seven complete WildChat turns needed 8,500–18,496 student input positions. They account for 59,094 native generated tokens. These weren't learned. Among the first 50 requests the median Waltzer prompt length was 74 for the 43 that fit and 1,966 for the seven that didn't. This is a material source of selection bias, not a reason to clip at a predetermined answer length.
+
+**Fidelity:** On 32 new accepted replies, compare the sampled token's unmodified log probability from the incremental GPU path with the separate native scoring pass over the same tokens. Mean absolute difference 0.00197 nats, worst individual difference 0.03304. These are probability comparisons, not grading LFM3. The projection distinguished 93.2% of teacher mass on thinking and 92.8% on answers. 15.4% and 18.5% of events needed a split on one or both tokenizers. Only 1.9% and 1.8% were many-to-many.
+
+The next scheduling change tries more simultaneous shorter caches, then halves the number of slots and doubles their capacity for unfinished replies. Same native history and sampling rule throughout. No forced stop.
+
+### 11:30 UTC · The student rarely assigns probability to either thinking boundary
+
+On the same **32 unseen** teacher trajectories, compare the frozen parent with the first four updates. These are lessons 16–47, so `step-4` hadn't seen them. No generated student text is in this measurement. The [probe](scripts/waltzer_assistant/conversation_probe.py) gives both models the same correct prefixes. Lower NLL is better. The three probabilities compare each legal transition with ordinary text before applying sampling or penalties.
+
+| On the next 32 turns | Original | Four updates |
+|---|---:|---:|
+| Thinking text NLL | 3.09150 | 3.08778 |
+| Answer text NLL | 3.14376 | 3.14109 |
+| Mean probability of opening THINK | 2.05e-6 | 2.00e-6 |
+| Mean probability at the real END_THINK | 7.01e-9 | 7.02e-9 |
+| Mean probability at final EOD | 0.810 | 0.806 |
+| THINK in the top 50 | 0/32 | 0/32 |
+
+Both text NLLs improved on all 32 questions, by very little. Median opening rank after four updates was 14,503.5. At the end of the actual teacher's thinking, END_THINK ranked 28,484th. Removing a 24-token limit doesn't teach the model how to start or stop. Increasing sampling temperature alone can't select a marker outside top-k. Local `transfer-16-a.json` `2178b861dad7…`.
+
+**Equal data, more adaptation.** Compared `step-12` with `conversation-direct-lr-20261227/step-48.pt` `917cafc2f73d…`. Same parent, exact same 48-lesson receipt, same losses. The latter uses one conversation per update at 3e-5, so both optimizer frequency and rate changed. 19.43 training seconds, no retries.
+
+| First 20 development questions | Original | Four per update, 5e-6 | One per update, 3e-5 |
+|---|---:|---:|---:|
+| Completed with supplied history /20 | 20 | 20 | 19 |
+| Completed with own history /10 | 10 | 10 | 8 |
+| Median answer tokens, stopped fixed cases | 39 | 41 | 65 |
+| THINK started, fixed | 0 | 0 | 0 |
+
+No reply caps or forced controls. The faster-adapting child had three context exhaustions, one blocking a later question. Four independent blinded automated reviewers scored the original and faster child on the 20 fixed answers and 10 own-history follow-ups. **Neither got even partial credit on this slice** (`dev48-fast-grades.json` `0a4a0429cc4c…`). Some answers were superficially on topic but made up facts or missed the task. Replayed follow-ups are the same requests, not ten new independent users. This is a hard floor for comparison. Keep the blind set closed and also check simpler tasks.
+
+**Next comparison.** Keep every hard label and aligned distribution, but account for the three structural choices once per turn rather than only once among thousands of tokens. Add 0.02 times the hard loss at each of THINK, END_THINK and EOD. Compare to the unweighted one-conversation schedule on identical demonstrations. Don't force THINK or impose a length at inference.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
