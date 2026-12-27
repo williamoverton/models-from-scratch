@@ -6623,6 +6623,25 @@ On the workstation with CUDA hidden and Hugging Face offline, checked both v3 st
 
 Compare the same 32 teacher lessons, 32 rehearsals and 64 next-action labels with and without a [leave-one-out policy gradient](https://arxiv.org/abs/2402.14740). In the RL arm, draw four attempts per state. Half the groups start at the first request and half at later states. No bonus for thinking. An exact action unlocks the recorded observation, and only finishing earns full credit. Subtract already-earned credit before assigning later advantages. Strict text grading misses paraphrases and the recorded order can reject other workable routes. Track mixed-reward groups, completed tasks in both menu orders, missing-tool attempts, reading, abstention and arithmetic. No release threshold. No teacher generations, GPU measurements, restart trial or learning results yet.
 
+### 20:39 UTC · Four samples gave a learning signal, but almost never a complete solution
+
+Ran the [tool reasoning pilot](src/waltzer/docs/tool-rl.md) on the local RTX 2080. The student and matched control each started at `c07bce66a144…`, finished 128 successful updates at 2e-6 (50,360 cumulative), and saved their own optimizer, scaler and next draw. Both consumed the identical 32 lessons through receipt `33f73d454a04…`, plus 64 next decisions and 32 rehearsals. Frozen children in `assistant-think-20261225/`: `tool-rl-20261227/step-128.pt` (`b3392211ed50…`) and `tool-rl-control-20261227/step-128.pt` (`d207ae77675c…`). Neither replaces its parent.
+
+**Teacher cost.** Native LFM3 generation plus scoring took 127.22 s, 4,132 MiB peak. All 32 requests produced usable lessons: six initial decisions, 13 further calls, 13 answers. From 12,395 teacher input tokens and 42,712 generated pieces, Waltzer received 46,710 reasoning pieces, 64 block markers and 657 verified action/answer tokens. Median reasoning length 838 student tokens, longest 5,651. The aligned events covered 95.3% explicit probability mass on average across lessons. The teacher saw the next decision as guidance, not the next observation. This is demonstration, not a measure of how often the teacher solves an unknown task.
+
+| Training draws, four per state | From the user | From a later state |
+|---|---:|---:|
+| Groups with different rewards /32 | 18 | 6 |
+| First sampled decision correct /128 | 68 | 11 |
+| Finished the remaining task /128 | 2 | 6 |
+| Attempts with invalid turns /128 | 5 | 1 |
+| Generated decisions | 206 | 134 |
+| Opened / closed THINK | 1 / 0 | 0 / 0 |
+
+Only **24/64 groups** contributed a policy gradient. Starting later did not automatically simplify the problem: 23/32 of the supplied states required a text answer, and the grader mostly requires the exact recorded phrasing. Both the single- and multi-call tasks reward partial progress. The two successes from the user cannot be attributed to completed thinking: across all 340 sampled decisions the only THINK block never closed. The opening loss fell from 18.79 on the first demonstration to 6.35 on the last seven on average, but those were different requests. This isn't evidence of better reasoning.
+
+**Student cost.** RL 192.63 s vs control 16.90 s, excluding the common teacher and held-out comparisons. Both peaked at 3,125 MiB and recovered two FP16 overflows. The RL arm sampled 15,277 tokens. Its last seven whole-task groups averaged 311 tokens per attempt versus 33 for the first 25. On the tiny eight-request checks each child completed one single-call task and no chains. Score the frozen models on the full development panels before drawing conclusions.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
