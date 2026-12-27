@@ -5723,6 +5723,42 @@ The two children agreed on **every everyday right/wrong decision** and produced 
 
 **Reproducibility:** pinned `lfm3-live-20261226/continuations/fields.json` (`6d5ba8ce85b8…`) locally. Each parent, tokenizer, trainer and data digest checked against recorded identities. From the 44,600-update assistant to the field checkpoint: 6,720 updates on 40,320 examples, 259,803 supervised tokens, 4,928 aligned decisions with 556,351 native teacher inputs and 789 logged training seconds. This is the cost of the retained path, not of finding it. No weights, optimizer state or training text in Git.
 
+### 08:54 UTC · A higher reading score from extra abstentions
+
+`focus-simple-20261227/step-256.pt` `06383c6fb278…`, total 51,576. The first 1,024 requests of `short-mentor.jsonl` `984a53442336…` used 386 SmolTalk, 379 Dolly, 123 Smol questions, 117 TinyGSM and 19 everyday-chat examples. Of 198 follow-ups, 172 reached the new question; the other 26 stalled on Waltzer's opening. LFM3 supplied 998 demonstrations, 662 naturally completed within the cap. 6,452 actual prior student tokens, 168,355 teacher input tokens, 38,322 demonstration labels, 36,795 aligned events. 547 s, 4,507 MiB peak, no retries.
+
+At 3e-6 and 0.60 per live example, reading rose **204 → 214**. Correctly answering UNKNOWN went from 57 to 67 but false UNKNOWN from 35 to 41. Correct spans fell 17 → 16, YES/NO combined rose 130 → 131. Only one more correct everyday answer (62), identical success on each follow-up and a new blocked conversation. Controlled 199 → 195; focus 1,352 → 1,320; both service paths 36 → 32. Complete menus 102 → 88, losing 15 while recovering one. Both word-problem formats 439 → 420, losing 20 while recovering one. **Stop this arm here**, with the remaining 512 batches unused and its resumable checkpoint intact.
+
+### 08:54 UTC · A short review can recover calculation without undoing follow-ups
+
+Two continuations of the plain dialogue child `11f83974b7e1`. `focus-integrate-{live,plain}-20261227/step-576.pt` (`e170185d7622`, `5bc6d90ad7a9`), 53,176 cumulative updates. Matched `aa3590579da0…`, same first CE 0.04663205. Teacher/ordinary: 168/91 seconds, 4,636/1,339 MiB, no overflow. LFM3 supplied 3,456 conditional decisions with 427,843 input tokens. It did **not** choose the routing policy.
+
+| Development | Before dialogues | After dialogues | After review | Review + LFM3 |
+|---|---:|---:|---:|---:|
+| Everyday turns; follow-ups; whole | 61; 21; 11 | 64; 24; 12 | 64; 24; 12 | 64; 24; 12 |
+| Controlled turns; whole groups | 199; 18 | 211; 21 | 212; 20 | 213; 20 |
+| Final inventories correct /192 | 33 | 17 | 34 | 34 |
+| Used working on final inventories /192 | 33 | 14 | 36 | 36 |
+| Signed amounts /1,152 | 990 | 984 | 1,002 | 1,003 |
+| Complete sign groups /384 | 259 | 255 | 263 | 264 |
+| Word problems correct both ways /512 | 439 | 428 | 430 | 432 |
+| Exact extract /192 | 100 | 64 | 65 | 65 |
+| Exact extract, ignoring only outer space and case | 131 | 135 | 136 | 136 |
+| Complete menus /203 | 102 | 93 | 95 | 97 |
+| Both service paths /96 | 36 | 37 | 37 | 38 |
+| Public methods /1,413 | 1,018 | 983 | 1,003 | 1,008 |
+| Public calls /1,413 | 553 | 545 | 542 | 555 |
+| Public calls both orders /1,413 | 485 | 459 | 468 | 481 |
+| All focus /2,304 | 1,352 | 1,296 | 1,310 | 1,317 |
+
+The two review arms recovered the **same 17 additional ending counts** in aggregate. The extra teacher term recovered 14 public both-order cases over ordinary review, losing one. Seven services improve, one declines (mean by service +0.28 percentage points, [−1.17, +1.28]). A promising pattern on the same development set, not a second independent replication. Relative to the pre-review assistant, 19 more balances [9, 30], 21 more focused answers [4, 39], no net difference in successful everyday follow-ups (one in each direction).
+
+**Diagnosis of the apparent extraction loss:** there were only 12 unique expected strings. 33 of the 35 net losses against the field parent came from two names, `Slate` and `Quartz`, now often returned in lowercase. Before vs after: 15 → 50 case-only errors, 16 → 21 whitespace-only, **61 → 56 actually different text**. Capitalization counts for literal instructions. Don't claim a collapse in understanding, don't change the evaluation, and don't add these names to a training plan.
+
+`lfm3-live-20261226/continuations/integrated.json` (`c441986417e4…`) pins all six stages including the original checkpoint, plans, runner hashes and measured counts. Since handoff: 8,576 updates, 51,456 presentations, 334,737 supervised labels and 8,384 live decisions over 984,194 teacher input tokens. 1,178 logged training seconds on the retained path, two recovered FP16 retries.
+
+**Next, change the timing, not the content.** Compare these two stages against the same 1,856 updates interleaved by relative progress, keeping each stream internally ordered. `turns-with-rehearsal.jsonl` `6905770a314a…`, spec `ef3f947e528c…`, 74,934 supervised labels. Local `weave.py` `1b19841fcd1e…` checks every encoded batch against its original and uses the same decision loss only on maintenance batches. Start from the field student and keep the rate fixed at 3e-6. A second interleaved run uses ordinary CE on both streams. Ruff and ty passed. No selection data in these courses.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
