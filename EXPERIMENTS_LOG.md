@@ -6539,6 +6539,39 @@ Quote augmentation improved quoted **single** arguments 9 → 12 of 16 positive 
 
 **Control running.** `release-direct-fields-20261227` starts the exact ordinary plan `dc62ae0a12fc…` at `3f7d22de501c…` rather than `834663900c37…`. This skips the 3,072-update reading phase, not the 2,304 reading examples inside the mixed course. Same `9e-6`, 2,560 steps. Test whether the extra phase earns its time after considering ordinary conversations and tools.
 
+### 19:06 UTC · Freeze one candidate, not a new default
+
+**Is the reading phase necessary?** `release-direct-fields-20261227/step-2560.pt` (`d0712cbdd69c…`, 256.02 s, 3,319 MiB, one recovered overflow) reached 47,160 cumulative steps. The only checkpoint configuration difference versus `release-fields` is the parent. The two routes tied at 25/80 exact reading, 11/53 free-text and 3/40 whole exchanges. Direct training did better on openings (13 vs 10), worse on follow-ups (12 vs 15) and word F1 (39.0% vs 43.6%). The extra reading phase cost 562 s for an uncertain 4.6-point F1 difference (paired interval −0.5 to +10.1). Robust calls 19 vs 20; old greedy dialogues 3 vs 6. Direct formatting 17 vs 15, but no fully useful **and** compliant answers vs one. Both scored 0 full, 6 partial of 24 everyday answers.
+
+I froze `release-fields-20261227/step-2560.pt` (`c07bce66a144…`) at **19:06:09 UTC**, before running the four confirmation panels. Prefer the better follow-ups, no observed runaway tool proposal, and the slight tool advantage. This is a working candidate, not a finding that the more expensive route is necessary. Selection receipt `release-study-20261227/frozen-choice.json` (`c68474ddce3d…`), 11 endpoint receipts in `checkpoint-ledger.json` (`7c020d012abb…`). The 25,232 completed updates are **across forks**, including a disqualified pilot; the candidate itself adds 5,632 updates to the existing assistant. Chat still loads the original.
+
+### 19:12 UTC · Fresh confirmation: stronger passage answers, no clear tool or chat win
+
+Same decoding per ID and turn, temperature 0.9, top-k 50, top-p 0.95, repetition penalty 1.15, phrase penalty 4, no cap below the physical context. No retraining or model selection on these results.
+
+| Unused confirmation cases | Original | Frozen candidate |
+|---|---:|---:|
+| CoQA individual answers, normalized exact /120 | 22 | 45 |
+| Of those: free text /81 | 10 | 21 |
+| Of those: yes/no /39 | 12 | 24 |
+| Follow-up with own first answer /60 | 6 | 20 |
+| Follow-up with supplied first answer /60 | 6 | 21 |
+| Both turns correct with own history /60 | 1 | 9 |
+| Mean reading word F1 | 23.2% | 47.2% |
+| Correct name and arguments in both menu orders /72 | 30 | 30 |
+| Wrong proposals when target missing /72, lower is better | 13 | 8 |
+| Both exact calls and no call when absent /72 | 25 | 26 |
+| Everyday fully / partly useful out of 64 replies | 1 / 8 | 2 / 15 |
+| Whole everyday exchanges fully useful /32 | 0 | 1 |
+| Smol-Constraints format /24 | 16 | 16 |
+| Fully useful and correctly formatted /24 | 3 | 1 |
+
+**Reading transfers to new stories.** 47 distinct stories, no shared story with development. Use 5,000 paired resamples of stories: +23 exact answers, approximate 95% interval +10.5 to +36.2; +24.0 F1 points, interval +14.0 to +34.5. The candidate fixed 16 follow-ups and lost two. Asked what Frank attacked with and what it was made of, the parent replied “blanket” twice. The candidate got both “sword” and “cardboard”. The blind model grader allowed paraphrases (`reading-confirm-grades.json`, `97de90b1d795…`): 32 → 64 fully correct. This is secondary. It accepted “Martha” for the bird sitting outside and “Sandy” where the reference says “Justin” in a passage with several conversations. Even the better model got only 9/60 exchanges entirely right by the literal rule.
+
+**Tool gains did not replicate.** Three newly right, three newly wrong in both orders. Joint wins/losses 5/4. The 72 requests represent 38 target names, disjoint from development, including the substitutes. SGD has only two targets repeated 18 times each. `FindProvider` stayed at 1/18, `GetEventDates` rose 3 → 4/18, APIGen fell 26 → 25/36. Resample by target name: net 0 exact (interval −5.7 to +3.9), five fewer absent attempts (−11.8 to 0). All other absent responses were explicit stock refusals. Some questions were directly answerable. No calls were executed.
+
+**Ordinary conversation remains poor.** In 32 real threads after the greeting the candidate got one complete conversation: plants need water, nutrients and sunlight, then plants use sunlight for photosynthesis. With the provided first answer instead of its own, fully useful follow-ups went 0 → 3/32. The candidate also invented words such as “sleep-depoleration”. Same output-shape score with two fixes and two losses; useful content alone 4 → 2 of 24. Blind model grading, not human ratings (`everyday-check-own-grades.json` `27057037f734…`, `formats-check-grades.json` `c3b933f447e4…`). All text turns on these four comparisons finished. The gains do not justify promoting the candidate to a general chat default.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
