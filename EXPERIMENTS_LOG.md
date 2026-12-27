@@ -4906,6 +4906,27 @@ Live child's first update used identical rehearsal CE with 39 aligned decisions,
 - 32 new supervised conversation turns not used in the first 500 updates above. 24 SQuAD training answers and eight missing answers, 12 YES and 12 NO from BoolQ train. No matching normalized live user question from the anchor course in these public QA rows. A 3:1 ratio deliberately tests whether the abstention habit can be reversed.
 - All assistant boundaries passed the reserved-prefix exclusions. There are 28 exact prompt repeats with the first 500 archived rehearsal rows, intentional rehearsal of old skills. No additional teacher calls in this pass. Compare the same pass on different parents to separate recovery from live teaching.
 
+### 02:40 UTC · Same 500 updates, with and without LFM3
+
+The live arm (`policy-anchor-live-20261227`, `4d20185d4213`) took 861.99 s, 2,000 conversations, 52,434 Waltzer tokens, 34,194 aligned events and 67 blocked follow-ups. No overflow. The rehearsal arm (`policy-anchor-review-20261227`, `7233c7e1e61a`) trained on exactly the same 1,000 labeled rows. Both started at the same parent optimizer. NLL was almost identical (2.75511 with LFM3 and 2.74991 without).
+
+| Development | Parent | Rehearsal | Rehearsal + LFM3 |
+|---|---:|---:|---:|
+| Everyday /192 | 52 | 53 | 55 |
+| Both turns /96 | 7 | 7 | 10 |
+| Repeated second answer /96 | 31 | 36 | 37 |
+| Controlled /672 | 209 | 178 | 180 |
+| Controlled repeats /288 | 98 | 143 | 144 |
+| Used a private calculation on focus /2,304 | 89 | 1 | 1 |
+| Arithmetic /1,152 | 650 | 480 | 493 |
+| All tool orders /203 | 101 | 79 | 75 |
+| Both tool paths /96 | 33 | 29 | 30 |
+| Wrong abstention on supplied answer /96 | 26 | 43 | 62 |
+
+A gain of three whole conversations over rehearsal alone, but no evidence of a general fix. The issue isn't simply teacher disagreement: both arms almost lost the decision to calculate, and the live child replied “A cow” to both questions about the cow and parrot. Stop at 500. From each child and the parent independently, run the prepared 3,072-step consolidation at 5e-6.
+
+**Next live experiment:** change whose answer prefix we score. [Teacher Should Think Ahead](https://arxiv.org/abs/2609.22254) motivates comparing teacher-led starts against a student drifting down a poor path. This is a smaller intervention, not a replication. Keep Waltzer's actual earlier turns. At the final question, let LFM3 take up to eight greedy public steps. Compare the soft distributions along that path. Never mark a truncated answer as requiring a stop. Never promote a draft to a hard target, use a judge, or ask LFM3 to invent user questions. The same 500-update plan isolates the path choice, including the absence of a private calculation on the final turn. A changed objective or implementation requires a new run directory, not resuming a different schedule under the old name.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

@@ -1,4 +1,4 @@
-"""Frozen LFM3 scoring for supplied answers and live rollouts. No sampling or tool execution."""
+"""Frozen LFM3 scoring and short public continuations. No tool execution."""
 
 import json
 from dataclasses import dataclass
@@ -104,6 +104,25 @@ class LFM3:
         if frequencies.count_nonzero().item() != frequencies.numel() // 2 or model.config.eos_token_id != self.stop:
             raise ValueError('Wrong LFM3 positional encoding or stop token')
         self.model = model.eval().requires_grad_(False).to('cuda')
+
+    @torch.inference_mode()
+    def draft(self, turns: list[TeacherTurn], limit: int) -> list[list[int]]:
+        """Greedily extend empty public answers. Keep native IDs up to and including semantic stop."""
+        from transformers import GenerationConfig
+
+        model = self.model
+        if model is None:
+            raise RuntimeError('Load the live teacher before drawing a prefix')
+        pad = self.tokenizer.pad_token_id
+        prompts = [torch.tensor(t.context) for t in turns]
+        batch = pad_sequence(prompts, batch_first=True, padding_value=pad, padding_side='left').to('cuda')
+        # Padding is not history. Only ordinary pieces and the public stop are legal actions.
+        suppressed = [i for i in range(len(self.vocab), model.config.vocab_size) if i != self.stop]
+        config = GenerationConfig(max_new_tokens=limit, do_sample=False, use_cache=True, pad_token_id=pad,
+                                  eos_token_id=self.stop, suppress_tokens=suppressed)
+        output = model.generate(input_ids=batch, attention_mask=batch.ne(pad).long(),
+                                generation_config=config, use_model_defaults=False)
+        return [s[:s.index(self.stop) + 1] if self.stop in s else s for s in output[:, batch.size(1):].tolist()]
 
     @torch.inference_mode()
     def score(self, turns: list[TeacherTurn], top_k: int, *, include_opening: bool = False) -> list[Predictions]:

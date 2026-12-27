@@ -10,6 +10,7 @@ import torch
 from cf_plan import _key, lesson, prefix
 from distill_alignment import CommonSupport, divergence
 from distill_data import MAX_LENGTH
+from distill_lfm import TeacherTurn
 from lesson_plan import BATCH
 from policy_pack import LIMIT
 from shared.precision import autocast
@@ -17,7 +18,7 @@ from shared.precision import autocast
 
 @dataclass
 class Attempt:
-    """The last reached prompt, the student's own public prefix and rollout statistics."""
+    """The last reached prompt and public path, with native teacher IDs if LFM3 wrote it."""
 
     messages: list[dict]
     prompt: list[int]
@@ -26,6 +27,7 @@ class Attempt:
     generated: int
     complete: bool
     blocked: bool
+    draft: TeacherTurn | None = None
 
 
 def _public(turn, tokenizer, markers):
@@ -52,8 +54,8 @@ def _prompt(tokenizer, messages, held):
     return tokens
 
 
-def play(model, tokenizer, episodes, held, markers):
-    """Sample by turn. Only a completed public reply can enter the next turn's history."""
+def play(model, tokenizer, episodes, held, markers, *, tutor):
+    """Only completed student replies can enter history, even in the teacher-prefix experiment."""
     active = []
     for users in episodes:
         messages = [{'role': 'user', 'content': users[0]}]
@@ -61,8 +63,20 @@ def play(model, tokenizer, episodes, held, markers):
         if prompt is None:
             raise ValueError('Blocked or overlong opening in the prepared plan')
         active.append((users, messages, prompt, 0))
-    finished = []
+    finished, terminal = [], []
     while active:
+        if tutor.prefix_tokens:
+            # Batch all final questions together, even across different conversation lengths.
+            ongoing = []
+            for entry in active:
+                users, messages, prompt, generated = entry
+                if len(messages) == 2 * len(users) - 1:
+                    terminal.append((messages, prompt, generated))
+                else:
+                    ongoing.append(entry)
+            active = ongoing
+            if not active:
+                break
         samples = rollouts.generate(model, tokenizer, [a[2] for a in active], [[] for _ in active],
                                     sample=True, limit=LIMIT)
         following = []
@@ -81,27 +95,56 @@ def play(model, tokenizer, episodes, held, markers):
             finished.append(Attempt(messages, prompt + turn.tokens[:turn.visible_start], reply, text,
                                     generated, complete, depth < len(users)))
         active = following
+    if terminal:
+        finished.extend(tutor.draft(terminal, tokenizer, markers))
     return finished
 
 
 class Tutor:
     """Keep LFM3 resident and align its probabilities to the student's public byte paths."""
 
-    def __init__(self, teacher, tokenizer, opening_weight=0., guidance=''):
+    def __init__(self, teacher, tokenizer, opening_weight=0., guidance='', prefix_tokens=0):
         self.teacher = teacher
+        self.prefix_tokens = prefix_tokens
         self.system = [{'role': 'system', 'content': guidance}] if guidance else []
         self.stop = tokenizer.control_token_ids['<END_OF_DOCUMENT>']
         self.support = CommonSupport(tokenizer.vocabulary, teacher.vocab, self.stop, teacher.stop)
         self.opening_weight = opening_weight
         self.destinations = self.support.opening_map() if opening_weight else None
 
+    def _render(self, i, messages, text):
+        """Only the teacher receives the optional system instruction."""
+        history = self.system + messages if self.system else messages
+        return self.teacher.render({'id': i, 'messages': history, 'answer': text})
+
+    def draft(self, terminal, tokenizer, markers):
+        """Keep a bounded, reversible prefix of the teacher path, never a hard answer label."""
+        starts = [self._render(i, messages, '') for i, (messages, _, _) in enumerate(terminal)]
+        paths = self.teacher.draft(starts, self.prefix_tokens)
+        for (history, prompt, generated), start, path in zip(terminal, starts, paths, strict=True):
+            stopped = path[-1] == self.teacher.stop
+            pieces = path[:-1] if stopped else path
+            # A cap can bisect a UTF-8 character. Shorten only at native teacher boundaries.
+            while pieces:
+                raw = b''.join(self.teacher.vocab[i] for i in pieces)
+                try:
+                    text = raw.decode()
+                except UnicodeDecodeError:
+                    text = None
+                if text is not None and not any(m in text for m in markers):
+                    reply = tokenizer.encode(text)
+                    if len(reply) <= LIMIT:
+                        break
+                pieces.pop()
+                stopped = False
+            else:
+                reply, text = [], ''
+            yield Attempt(history, prompt, reply, text, generated, stopped and bool(text.strip()), False,
+                          TeacherTurn(start.context, pieces))
+
     def score(self, attempts):
         """One teacher prefill per group. Even an empty reply has a first-token distribution."""
-        # The student gets no extra context, either at training time or when served.
-        turns = []
-        for i, a in enumerate(attempts):
-            messages = self.system + a.messages if self.system else a.messages
-            turns.append(self.teacher.render({'id': i, 'messages': messages, 'answer': a.text}))
+        turns = [a.draft or self._render(i, a.messages, a.text) for i, a in enumerate(attempts)]
         predictions = self.teacher.score(turns, top_k=128, include_opening=self.destinations is not None)
         events = [self.support.project(a.text.encode(), a.reply, t.answer, p)
                   for a, t, p in zip(attempts, turns, predictions, strict=True)]
@@ -155,6 +198,8 @@ class Update:
             'draws': len(attempts),
             'turns': sum((len(a.messages) + 1) // 2 for a in attempts),
             'generated_tokens': sum(a.generated for a in attempts),
+            'teacher_paths': sum(a.draft is not None for a in attempts),
+            'teacher_prefix_tokens': sum(len(a.draft.answer) for a in attempts if a.draft is not None),
             'blocked_followups': sum(a.blocked for a in attempts),
             'valid': sum(a.complete for a in attempts),
             'followups': sum(len(a.messages) > 1 for a in attempts),

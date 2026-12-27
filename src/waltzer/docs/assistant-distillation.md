@@ -144,6 +144,14 @@ Give `policy_train.py` a short UTF-8 text file with `--teacher-instruction path/
 
 Only LFM3 gets that system message. Waltzer still sees just the conversation, including its own previous replies. No instruction file is needed to chat with the trained model. This is a form of [context distillation](https://arxiv.org/abs/2602.12275). Keep the file unchanged for resume. To measure its effect, compare against a second child on the same plan without the flag.
 
+### Compare a teacher-written reply prefix
+
+In a separate child, try `--teacher-prefix 8`. With the default `0`, Waltzer writes every reply. With a positive limit (at most 64), Waltzer still writes the earlier turns. At the final question LFM3 starts a direct answer, greedily, using that actual conversation. Nothing is pre-generated. If Waltzer fails before the last question, the teacher still scores the student path at the failed turn.
+
+Both models score the teacher's public bytes with their own tokens. The sampled path selects positions to compare; **only distributions** teach the live rows. Reaching the limit does not mean the answer should stop. A teacher-written answer never goes back into the student history. This tests whether showing a plausible start helps more than continuing a student mistake. It does not teach when to begin a private calculation.
+
+`teacher_paths` counts reached final questions answered this way. `teacher_prefix_tokens` counts their retained LFM3 text pieces. `generated_tokens` still counts only Waltzer's draws. `rollout_ms` includes drawing prefixes, and `teacher_ms` measures scoring and alignment. Don't compare the completion rate of these short drafts with the student's full replies.
+
 ## Score once, then release the teacher
 
 ```sh
