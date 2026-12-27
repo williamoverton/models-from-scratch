@@ -16,7 +16,7 @@ Waltzer v1.1 is a small English language model trained from scratch. Start with 
 - [Remote training](remote-training.md) covers Vast.ai and R2, from checking prices to recovering an interrupted single-host or fleet run. Renting costs money.
 - [Tool calling](tool-calling.md) explains how to prepare simulated conversations, fine-tune a copy of the base model and interpret held-out results.
 - [Assistant recipe](assistant-recipe.md) replays the conversation, reasoning and tool-use curriculum on a new base, with checkpoints for comparing alternative lessons.
-- [Assistant distillation](assistant-distillation.md) continues a saved assistant with LFM3 feedback and compares it with the same lessons taught without a teacher.
+- [Assistant distillation](assistant-distillation.md) uses plain user prompts to teach Waltzer from LFM3's next-token predictions, then checks the student against its saved parent.
 
 ## Evaluate and export
 

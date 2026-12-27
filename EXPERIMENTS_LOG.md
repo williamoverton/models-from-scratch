@@ -4755,6 +4755,33 @@ Four live conversations plus two rehearsal rows per update allow **36,000 update
 
 Both test processes released the GPU. The three updates took 8.76 seconds of logged training time across two cold starts, excluding loading and checkpoint publication. Don't project sustained speed or long-passage headroom from this. On handoff, start the real pilot from the unchanged parent. Local transcript: `trained-models/waltzer/lfm3-live-20261226/policy-check-20261226-2328.log`.
 
+### 27 December · 00:23 UTC · Teach from user prompts, not answer keys
+
+**Prepared, not trained.** The previous generator produced 1,813 “two-word label” requests. The instruction made sense to its author, not necessarily to someone trying to answer it. The audit also found a shortcut in all 4,500 price-choice tasks and service examples with contradictory bus times. I initially tried adding more templates and reviewing answers. We dropped that approach. Neither the short LFM3 drafting trial nor its accept/reject scores feed the new dataset.
+
+[Decision](design-log/2026-12-27-waltzer-prompt-datasets.md) · [Run the live experiment](src/waltzer/docs/assistant-distillation.md#learn-from-waltzers-own-replies)
+
+**What changed.** Save the user messages as ordinary JSONL, not Python prompt generators. Waltzer samples its replies. LFM3 predicts what comes next along the last reached public reply. Use the distribution at every aligned decision, including after a mistake. There is no reference correction, teacher vote or confidence multiplier. Even a failed opening gets a first-token distribution. A cutoff is not a hard instruction to stop. Only the two rehearsal rows get hard labels.
+
+The private `datasets/waltzer-prompts/` directory contains 151,910 conversations and a `sources.json` inventory with input hashes. Use the training splits only. Prefer short requests, exclude roleplay, long-form and code-heavy requests, and cap repeated openings. The material comes from existing datasets, not an exhaustive manual review. Five files contain 240 conversations written directly by agents. For instance, change a walk to a bus stop from five minutes to three, keep the same delayed train, and ask again whether the connection works.
+
+| Live source | Selected conversations |
+| --- | ---: |
+| Smol-SmolTalk, including follow-ups, editing and short requests | 91,906 |
+| Tülu instruction following | 2,850 |
+| SQuAD v2, BoolQ and ROPES | 21,361 |
+| CommonsenseQA, ARC-Easy and QuaRTz | 12,443 |
+| GSM8K, TinyGSM and SVAMP | 15,222 |
+| Agent-written everyday dialogue, evidence, instructions and reasoning | 218 |
+
+**Plan.** `trained-models/waltzer/lfm3-live-20261226/overnight-dataset.jsonl`, SHA-256 `1fce36f018959843aa57e8665a56be7754f46f613d89e6982a1ecb9e0c3f6a83`. Packed with CUDA hidden. Of 144,000 distinct user sequences, 81,532 have one turn, 26,746 have two and 35,722 have three. That's 242,190 possible user turns over at most 36,000 updates. Some exchanges can end early. The packer skipped 42 overlong conversations and left 7,868 eligible conversations unused. There are 143,810 distinct openings. An opening appears at most twice. These are counts of text, not distinct skills.
+
+Rehearse one row each from `route-shuffle` and `focus-tool-direct`, excluding the faulty service families. The first repack still had 667 cases teaching the literal `UNAVAILABLE` without requesting that format. After excluding them, the final pass found none. The 72,000 rehearsal presentations include 9,431 final tool proposals and 14,602 answers after a tool result. Some rows recur. No tool runs.
+
+**One integration check on the RTX 2080.** The first batch sampled five turns and 85 student tokens. The teacher used 372 input tokens for 63 aligned events. All four live paths and both replay rows contributed to a finite backward pass. LFM3 had no gradients. A separate empty public path produced one opening distribution. Peak PyTorch reservation was 4,032 MiB without an optimizer. This says nothing about answer quality or memory at an optimizer step. No weights changed.
+
+The local `continue.sh` points to the new plan and a fresh `policy-dataset-20261227` child. The parent is still `focus-tool-direct/step-6000.pt` at 44,600 cumulative updates. The previous plan and parent hashes match. After GPU handoff, start with `pilot`, then `live 300` and `compare 300` if viable. Compare the child to its parent. A labels-only comparison is possible in the separate offline experiment, but the live prompts have no labels.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

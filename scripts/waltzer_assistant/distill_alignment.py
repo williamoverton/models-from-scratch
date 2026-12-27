@@ -56,7 +56,8 @@ class CommonSupport:
         """Pair equal byte spans; keep probabilities of token paths, not a renormalized top-k."""
         s = [self.student[token] for token in student]
         t = [self.teacher[token] for token in teacher]
-        if not text or b''.join(s) != text or b''.join(t) != text:
+        # An empty rollout still compares next-token probabilities at the opening.
+        if b''.join(s) != text or b''.join(t) != text:
             raise ValueError('Assistant bytes changed in tokenization')
         if len(scores.observed) != len(t) + 1:
             raise ValueError('Expected predictions for the answer and its stop')

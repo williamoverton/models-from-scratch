@@ -50,8 +50,8 @@ def train(parent, path, run, steps, rate, weight, save_every, stop):
     lab = parent.parents[1]
     if not parent.name.startswith('step-') or parent.suffix != '.pt' or parent.parent == run:
         raise ValueError('Start from a frozen step-N.pt in a different directory')
-    if not isfinite(rate) or rate <= 0 or not isfinite(weight) or weight < 0 or save_every <= 0:
-        raise ValueError('Use a positive rate and save interval, and a nonnegative KD weight')
+    if not isfinite(rate) or rate <= 0 or not isfinite(weight) or weight <= 0 or save_every <= 0:
+        raise ValueError('Use a positive rate, save interval and live distillation weight')
     base = ToolBase.load(lab / 'base')
     tokenizer = Tokenizer.load(base.directory / 'tokenizer.json')
     held = policy_pack.reserved(lab, tokenizer)
@@ -78,13 +78,11 @@ def train(parent, path, run, steps, rate, weight, save_every, stop):
                 'config': _sha256(base.directory / 'config.json'), 'precision': str(amp_dtype()),
                 'torch': str(torch.__version__), 'transformers': version('transformers'),
                 'objective': {name: _sha256(Path(__file__).with_name(name + '.py')) for name in
-                              ('policy_feedback', 'policy_lessons', 'policy_pack', 'rollouts',
+                              ('policy_feedback', 'policy_pack', 'rollouts',
                                'distill_data', 'distill_alignment', 'distill_lfm')}}
-    # Load before restoring the student's CUDA RNG. The hard-label control needs only the tokenizer.
-    tutor = None
-    if weight:
-        teacher.load()
-        tutor = Tutor(teacher, tokenizer)
+    # Load before restoring the student's CUDA RNG.
+    teacher.load()
+    tutor = Tutor(teacher, tokenizer)
     if stop.is_set():
         return
     draws = partial(_schedule, plan=BytesIO(raw), tokenizer=tokenizer, held=held, markers=markers,
@@ -101,7 +99,7 @@ def main():
     parser.add_argument('run', help='Separate child directory name beginning with policy-')
     parser.add_argument('--steps', type=int, required=True, help='Successful updates in this child, including restored ones')
     parser.add_argument('--rate', type=float, default=2e-6)
-    parser.add_argument('--kd-weight', type=float, default=2., help='Use 0 for the student-history control')
+    parser.add_argument('--kd-weight', type=float, default=2., help='Live distribution loss weight per prompt')
     parser.add_argument('--save-every', type=int, default=1000)
     args = parser.parse_args()
     directory = args.parent.parents[1] / args.run

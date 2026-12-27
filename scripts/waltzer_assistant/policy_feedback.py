@@ -1,229 +1,160 @@
-"""Score student paths and bounded corrections, never using guesses as imitation labels."""
+"""Learn from LFM3 on Waltzer's own replies, without reference answers or a judge."""
 
 from dataclasses import dataclass
-from math import exp
+from itertools import takewhile
 from time import monotonic
 
-import numpy as np
 import rollouts
 import torch
-from cf_plan import lesson
-from distill_alignment import CommonSupport, Events, divergence
-from distill_data import MAX_LENGTH, StudentTurn, encode
-from policy_pack import LIMIT, reference
+from cf_plan import _key, lesson, prefix
+from distill_alignment import CommonSupport, divergence
+from distill_data import MAX_LENGTH
+from policy_pack import LIMIT
 from shared.precision import autocast
-from tool_calling.turn import Turn
 
 
 @dataclass
 class Attempt:
-    """The last reached prompt, its independently computed answer and the actual sample."""
+    """The last reached prompt, the student's own public prefix and rollout statistics."""
 
-    row: dict
-    gold: StudentTurn
-    sample: Turn
-    valid: bool
+    messages: list[dict]
+    prompt: list[int]
+    reply: list[int]
+    text: str
     generated: int
-    blocked_followup: bool
+    complete: bool
+    blocked: bool
 
 
 def _public(turn, tokenizer, markers):
-    """Reject calls, broken turns, lossy UTF-8 and text that would become template controls."""
-    reply = turn.response.get('content')
-    if not reply or not reply.strip() or any(marker in reply for marker in markers):
-        return False
-    data = b''.join(tokenizer.vocabulary[token] for token in turn.tokens[turn.visible_start:-1])
-    return data == reply.encode()
+    """Keep the original byte pieces before stop, truncation or a malformed control."""
+    vocab = tokenizer.vocabulary
+    tokens = list(takewhile(vocab.__contains__, turn.tokens[turn.visible_start:]))
+    try:
+        text = b''.join(vocab[t] for t in tokens).decode()
+    except UnicodeDecodeError:
+        return [], ''
+    if any(marker in text for marker in markers):
+        return [], ''
+    return tokens, text
+
+
+def _prompt(tokenizer, messages, held):
+    """Don't hide a reserved conversation behind an extra exchange."""
+    tokens = prefix(tokenizer, {'tools': [], 'messages': messages})
+    if len(tokens) + LIMIT > MAX_LENGTH:
+        return None
+    user = tokenizer.control_token_ids['<USER>']
+    if any(_key(tokens[i:]) in held for i, t in enumerate(tokens) if t == user):
+        return None
+    return tokens
 
 
 def play(model, tokenizer, episodes, held, markers):
-    """Sample by depth and teach the last reachable request. Never patch a broken history."""
-    def prompt(item, messages, generated):
-        """Check the actual history: re-encoding a sampled reply can change its token count."""
-        request = item['turns'][len(messages) // 2]['user']
-        messages.append({'role': 'user', 'content': request})
-        row = reference(item, messages)
-        gold = encode(tokenizer, row, held)
-        if gold is None or len(gold.prompt) + LIMIT > MAX_LENGTH:
-            if not generated:
-                raise ValueError(f'Blocked or overlong opening: {item["id"]}')
-            return None
-        return item, row, gold, generated
-
-    active = [prompt(item, [], 0) for item in episodes]
+    """Sample by turn. Only a completed public reply can enter the next turn's history."""
+    active = []
+    for users in episodes:
+        messages = [{'role': 'user', 'content': users[0]}]
+        prompt = _prompt(tokenizer, messages, held)
+        if prompt is None:
+            raise ValueError('Blocked or overlong opening in the prepared plan')
+        active.append((users, messages, prompt, 0))
     finished = []
     while active:
-        samples = rollouts.generate(model, tokenizer, [gold.prompt for _, _, gold, _ in active],
-                                    [[] for _ in active], sample=True, limit=LIMIT)
+        samples = rollouts.generate(model, tokenizer, [a[2] for a in active], [[] for _ in active],
+                                    sample=True, limit=LIMIT)
         following = []
-        for (item, row, gold, generated), turn in zip(active, samples, strict=True):
+        for (users, messages, prompt, generated), turn in zip(active, samples, strict=True):
             generated += len(turn.tokens)
-            valid = _public(turn, tokenizer, markers)
-            messages = row['messages']
-            more = len(messages) // 2 + 1 < len(item['turns'])
-            if valid and more:
-                next_turn = prompt(item, [*messages, turn.response], generated)
-                if next_turn is not None:
-                    following.append(next_turn)
+            reply, text = _public(turn, tokenizer, markers)
+            complete = bool(text.strip()) and turn.response.get('content') == text
+            depth = (len(messages) + 1) // 2
+            if complete and depth < len(users):
+                history = [*messages, turn.response, {'role': 'user', 'content': users[depth]}]
+                next_prompt = _prompt(tokenizer, history, held)
+                if next_prompt is not None:
+                    following.append((users, history, next_prompt, generated))
                     continue
-            finished.append(Attempt(row, gold, turn, valid, generated, valid and more))
+            # A private operation conditions Waltzer only. Never copy it into LFM3's chat.
+            finished.append(Attempt(messages, prompt + turn.tokens[:turn.visible_start], reply, text,
+                                    generated, complete, depth < len(users)))
         active = following
     return finished
 
 
-def _confidence(events, teacher, scores, observed, reference_ids):
-    """Trust the verified next token at the first mismatch, not agreement with a wrong guess."""
-    scale = events.agreement.copy()
-    if observed == reference_ids:
-        return scale
-    # Both paths have precisely the same teacher prefix here, even when one ends first.
-    index = next(i for i, (a, b) in enumerate(zip([*observed, teacher.stop], [*reference_ids, teacher.stop]))
-                 if a != b)
-    wanted = reference_ids[index] if index < len(reference_ids) else teacher.stop
-    hit = np.flatnonzero(scores.ids[index] == wanted)
-    if wanted == teacher.stop:
-        logp = scores.stop[index]
-    elif len(hit):
-        logp = scores.logp[index, hit[0]]
-    else:
-        logp = -np.inf
-    # Train the decision at the first mismatch, not a fluent continuation of a known error.
-    # A shared byte span can contain several separate LFM3 decisions.
-    boundary = int(np.searchsorted(events.teacher.cumsum(), index, side='right'))
-    scale[boundary] = exp(min(0., float(logp - scores.logp[index].max())))
-    return scale[:boundary + 1]
-
-
-@dataclass
-class Feedback:
-    """A completed public path with its native Waltzer tokenization and detached LFM3 events."""
-
-    prompt: list[int]
-    reply: list[int]
-    events: Events
-    confidence: np.ndarray
-    sampled: bool
-    teacher_tokens: int
-
-    def loss(self, model, tokenizer):
-        """Differentiate through the comparable prefix, including the first wrong decision."""
-        count = len(self.confidence)
-        sizes = self.events.student[:count]
-        sequence = torch.tensor(self.prompt + self.reply[:int(sizes.sum())], device='cuda')
-        inputs = sequence[:-1].unsqueeze(0)
-        positions = torch.arange(len(self.prompt) - 1, len(inputs[0]), device='cuda')
-        with autocast():
-            logits = model.scores(inputs, model.hidden(inputs), (torch.zeros_like(positions), positions))
-        widths = torch.as_tensor(sizes, device='cuda')
-        ends = widths.cumsum(0)
-        js = divergence(logits, sequence[len(self.prompt):], ends - widths, ends - 1,
-                        torch.as_tensor(self.events.ids[:count], device='cuda', dtype=torch.long),
-                        torch.as_tensor(self.events.mass[:count], device='cuda'), len(tokenizer.vocabulary),
-                        tokenizer.control_token_ids['<END_OF_DOCUMENT>'])
-        return (js * torch.as_tensor(self.confidence, device='cuda')).mean()
-
-
 class Tutor:
-    """Keep the frozen teacher resident. Use one causal prefill per group of replies."""
+    """Keep LFM3 resident and align its probabilities to the student's public byte paths."""
 
     def __init__(self, teacher, tokenizer):
         self.teacher = teacher
-        self.support = CommonSupport(tokenizer.vocabulary, teacher.vocab,
-                                     tokenizer.control_token_ids['<END_OF_DOCUMENT>'], teacher.stop)
-
-    def _path(self, attempt):
-        """A broken answer gets a demonstration at the same prompt, never a fake history."""
-        turn = attempt.sample
-        work = turn.tokens[:turn.visible_start]
-        if attempt.valid and (not work or work == attempt.gold.work):
-            text = turn.response['content']
-            row = {**attempt.row, 'answer': text}
-            if not work:
-                row.pop('plan', None)
-            sample = StudentTurn(attempt.gold.prompt, work, turn.tokens[turn.visible_start:])
-            actual = self.teacher.render(row)
-            if len(actual.context) + len(actual.answer) <= MAX_LENGTH:
-                return actual, sample, text, True
-        # Never pass an invalid private calculation or raw controls into the teacher template.
-        return self.teacher.render(attempt.row), attempt.gold, attempt.row['answer'], False
+        self.stop = tokenizer.control_token_ids['<END_OF_DOCUMENT>']
+        self.support = CommonSupport(tokenizer.vocabulary, teacher.vocab, self.stop, teacher.stop)
 
     def score(self, attempts):
-        """Share public answer bytes; count sampled replies separately from demonstrations."""
-        pending = []
-        for attempt in attempts:
-            teacher, student, text, sampled = self._path(attempt)
-            if len(teacher.context) + len(teacher.answer) <= MAX_LENGTH:
-                pending.append((teacher, student, text, sampled, attempt.row))
-        if not pending:
-            return []
-        predictions = self.teacher.score([item[0] for item in pending], top_k=128)
-        feedback = []
-        for (teacher, student, text, sampled, row), scores in zip(pending, predictions, strict=True):
-            events = self.support.project(text.encode(), student.reply[:-1], teacher.answer, scores)
-            if row['checked']:
-                gold = (teacher.answer if text == row['answer'] else
-                        self.teacher.tokenizer.encode(row['answer'], add_special_tokens=False))
-                scale = _confidence(events, self.teacher, scores, teacher.answer, gold)
-            else:
-                # Natural answers may have multiple good wordings.
-                scale = np.ones_like(events.agreement)
-                scale[-1] = events.agreement[-1]
-            feedback.append(Feedback(student.prompt + student.work, student.reply, events, scale,
-                                     sampled, len(teacher.context) + len(teacher.answer)))
-        return feedback
+        """One teacher prefill per group. Even an empty reply has a first-token distribution."""
+        turns = [self.teacher.render({'id': i, 'messages': a.messages, 'answer': a.text})
+                 for i, a in enumerate(attempts)]
+        predictions = self.teacher.score(turns, top_k=128)
+        events = [self.support.project(a.text.encode(), a.reply, t.answer, p)
+                  for a, t, p in zip(attempts, turns, predictions, strict=True)]
+        return events, sum(len(t.context) + len(t.answer) for t in turns)
+
+
+def _soft_loss(model, inputs, targets, events, tokenizer):
+    """Compare all aligned next-token choices, including the final stop-versus-continue choice."""
+    widths = torch.as_tensor(events.student, device=inputs.device)
+    ends = widths.cumsum(0)
+    start = inputs.size(1) - int(events.student.sum())
+    positions = torch.arange(start, inputs.size(1), device=inputs.device)
+    with autocast():
+        scores = model.scores(inputs, model.hidden(inputs), (torch.zeros_like(positions), positions))
+    return divergence(scores, targets[0, start:], ends - widths, ends - 1,
+                      torch.as_tensor(events.ids, device=inputs.device, dtype=torch.long),
+                      torch.as_tensor(events.mass, device=inputs.device), len(tokenizer.vocabulary),
+                      tokenizer.control_token_ids['<END_OF_DOCUMENT>']).mean()
 
 
 class Update:
-    """Accumulate six hard rows and up to four soft paths, holding just one graph at a time."""
+    """Use soft targets for live draws and hard targets only for the two replay rows."""
 
     def __init__(self, attempts, review, tokenizer, tutor, weight):
         self.tokenizer = tokenizer
         self.weight = weight
-        self.rows = [lesson(a.gold.prompt, a.gold.work + a.gold.reply) for a in attempts] + review
         start = monotonic()
-        self.feedback = tutor.score(attempts) if tutor is not None else []
-        self.draws = len(attempts)
+        self.events, teacher_tokens = tutor.score(attempts)
+        # Live IDs index paths, not imitation labels. EOD indexes the stop alternative
+        # at the last prefix, even when sampling hit the cap instead of stopping.
+        self.rows = [lesson(a.prompt, [*a.reply, tutor.stop]) for a in attempts] + review
         self.metrics = {
-            'teacher_ms': (monotonic() - start) * 1000 if tutor is not None else 0.,
-            'draws': self.draws,
-            'turns': sum((len(a.row['messages']) + 1) // 2 for a in attempts),
+            'teacher_ms': (monotonic() - start) * 1000,
+            'draws': len(attempts),
+            'turns': sum((len(a.messages) + 1) // 2 for a in attempts),
             'generated_tokens': sum(a.generated for a in attempts),
-            'blocked_followups': sum(a.blocked_followup for a in attempts),
-            'valid': sum(a.valid for a in attempts),
-            'followups': sum(len(a.row['messages']) > 1 for a in attempts),
-            'checked': sum(a.row['checked'] for a in attempts),
-            'correct': sum(a.row['checked'] and a.valid and a.sample.response['content'] == a.row['answer']
-                           for a in attempts),
-            'repeated': sum(a.valid and any(m['content'] == a.sample.response['content']
-                                           for m in a.row['messages'][1::2]) for a in attempts),
-            'scored': len(self.feedback),
-            'sampled_paths': sum(f.sampled for f in self.feedback),
-            'demonstrations': sum(not f.sampled for f in self.feedback),
-            'teacher_inputs': sum(f.teacher_tokens for f in self.feedback),
-            'teacher_events': sum(len(f.confidence) for f in self.feedback),
-            'cut_at_error': sum(len(f.confidence) < len(f.events.mass) for f in self.feedback),
-            'explicit_mass': sum(float(f.events.mass[:len(f.confidence)].sum(1).mean())
-                                 for f in self.feedback) / self.draws,
-            'teacher_trust': sum(float(f.confidence.mean()) for f in self.feedback) / self.draws,
+            'blocked_followups': sum(a.blocked for a in attempts),
+            'valid': sum(a.complete for a in attempts),
+            'followups': sum(len(a.messages) > 1 for a in attempts),
+            'repeated': sum(a.complete and any(m['content'] == a.text for m in a.messages[1::2]) for a in attempts),
+            'teacher_inputs': teacher_tokens,
+            'teacher_events': sum(len(e.mass) for e in self.events),
+            'explicit_mass': sum(float(e.mass.sum(1).mean()) for e in self.events) / len(attempts),
         }
 
     def backward(self, model, scaler, inputs, targets):
-        """Balance replies, not tokens: a one-word decision counts as much as a paragraph."""
+        """Accumulate one graph at a time. Overflow retries reuse the same paths and scores."""
         hard = torch.zeros((), device=inputs.device)
         soft = torch.zeros_like(hard)
         for i, row in enumerate(self.rows):
             length = len(row['tokens']) - 1
-            with autocast():
-                nll = model.loss(inputs[i:i + 1, :length], targets[i:i + 1, :length],
-                                 reduction='mean', sparse_targets=True) / len(self.rows)
-            scaler.scale(nll).backward()
-            hard += nll.detach()
-        for path in self.feedback:
-            if not path.confidence.any():
-                continue
-            term = path.loss(model, self.tokenizer) / self.draws
-            scaler.scale(self.weight * term).backward()
-            soft += term.detach()
+            x, y = inputs[i:i + 1, :length], targets[i:i + 1, :length]
+            if i < len(self.events):
+                loss = _soft_loss(model, x, y, self.events[i], self.tokenizer)
+                soft += loss.detach()
+                loss = self.weight * loss
+            else:
+                with autocast():
+                    loss = model.loss(x, y, reduction='mean', sparse_targets=True)
+                hard += loss.detach()
+            scaler.scale(loss / len(self.rows)).backward()
         ce, js = torch.stack([hard, soft]).tolist()
-        self.metrics.update(hard_ce=ce, weighted_jsd=js)
-        return ce + self.weight * js
+        self.metrics.update(replay_ce=ce / (len(self.rows) - len(self.events)), live_jsd=js / len(self.events))
+        return (ce + self.weight * js) / len(self.rows)

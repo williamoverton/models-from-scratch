@@ -2,12 +2,9 @@
 
 [Waltzer guides](README.md) · [Assistant recipe](assistant-recipe.md) · [Experiment log](../../../EXPERIMENTS_LOG.md#26-december--can-lfm3-teach-the-existing-assistant)
 
-Does an assistant learn more from seeing **which other answers LFM3 considered** than from seeing only the reference answer? Train two copies of the same assistant on the same examples. Give just one copy the extra probabilities. Neither becomes the chat default.
+For **[live teaching](#learn-from-waltzers-own-replies)**, start with ordinary user prompts. Waltzer writes its own replies. LFM3 shows which tokens it would predict at each point in the reply, including whether to stop. Both models stay on the GPU during training. No answer key or judge is needed.
 
-- [Live student conversations](#learn-from-waltzers-own-replies): Waltzer answers, then LFM3 scores the actual reply. Both models stay on the GPU. Use this to study mistakes that accumulate over several turns.
-- [Offline reference scoring](#score-once-then-release-the-teacher): LFM3 scores a supplied answer at all positions in parallel, before training. This uses less peak memory and both runs can reuse the scores. The teacher never sees Waltzer's mistakes.
-
-The difference is who wrote the conversation, not whether two CUDA kernels ran at once. For either comparison, include teacher time when measuring time to reach the same quality.
+The separate **[offline experiment](#choose-offline-conversations)** compares training on supplied answers with and without cached teacher probabilities. It needs less peak memory but never shows LFM3 the student's mistakes. Neither workflow changes the chat default.
 
 ## Start from a saved assistant
 
@@ -25,7 +22,7 @@ cache="$work/scores"
 ```
 
 - Use a frozen `step-N.pt` from a [planning fork](assistant-experiments.md#compare-direct-answers-and-planning). Its lab needs `base/`, `focus-lock.json`, the `route-shuffle` and `focus-tool-direct` JSONL plans and both plan sidecars. Keep the parent and its optimizer. Don't pass a base release, an averaged weights file or `latest.pt`.
-- Keep the original `pool/manifest.json` and `train-chat.jsonl` and `train-format.jsonl` files. Offline seeds also use `train-dialogue.jsonl`. Live plans need the `train-{span,missing,yes,no}.jsonl` files. For the reading comparison, keep the corresponding `validation-` files. The [assistant recipe](assistant-recipe.md) pack doesn't contain this text pool. A completed plan or score cache doesn't need the pool for training.
+- For live training, use a training-only JSONL file or directory. The old `pool/` is only needed for the separate reading evaluation and offline seed export. Keep its manifest, `validation-{span,missing,yes,no}.jsonl` and `train-{chat,format,dialogue}.jsonl`. The [assistant recipe](assistant-recipe.md) doesn't contain these text datasets.
 - Leave generated files private. A cache contains decodable training text. Check the [Liquid licence](https://huggingface.co/LiquidAI/LFM3-1.7B/blob/f72dfe953f534820b0cbbbff63b003fd2d43ced5/LICENSE), including its commercial-use threshold, and the original datasets' terms before redistribution or commercial use.
 
 ## Choose offline conversations
@@ -58,30 +55,30 @@ Set `checked` only for an independently checked target. An optional `plan` is a 
 
 ## Learn from Waltzer's own replies
 
-Skip the offline seed export. Build a plan directly from the training pool and local generators. On a new machine this also downloads and verifies [LFM3-1.7B](https://huggingface.co/LiquidAI/LFM3-1.7B/tree/f72dfe953f534820b0cbbbff63b003fd2d43ced5). Preparation renders both chat templates without running either model.
+Skip the offline seed export. Put one conversation per line in a `.jsonl` file. Here are three ways to supply a conversation:
 
-```sh
-plan="$work/live.jsonl"
-CUDA_VISIBLE_DEVICES="" uv run --locked --group distillation python "$scripts/policy_pack.py" \
-  "$lab" "$pool" "$plan" --steps 36000
+```jsonl
+{"prompt":"The bakery slip says I paid £4 towards a £9 order. How much is left to pay?"}
+{"prompts":["I sent my neighbour this: 'I'll bring the ladder if you bring the paint.' Who is bringing what?","I'm making a note for myself. What do I need to bring?"]}
+{"messages":[{"role":"user","content":"Our cafe closes at 5. Is 4:30 too late?"},{"role":"assistant","content":"No."},{"role":"user","content":"What if I arrive an hour later?"}]}
 ```
 
-`PREPARED` reports a hash, family counts, dialogue lengths and rejected draws. Capacity is a multiple of 24 updates. The example above prepares **144,000 distinct sequences of user messages** for up to 36,000 updates. These include related variations and shared openings, not 144,000 independent skills. It doesn't train or schedule anything.
+`prompts` lists the user's turns in order. For an existing `messages` dataset, use alternating user and assistant text starting with the user, without tools. The packer discards every assistant reply. Choose follow-ups that make sense even if Waltzer gave a different answer. Don't use validation or test rows.
 
-Each update gives Waltzer four conversations:
+```sh
+prompts=datasets/waltzer-prompts
+plan="$work/live.jsonl"
+CUDA_VISIBLE_DEVICES="" uv run --locked python "$scripts/policy_pack.py" \
+  "$lab" "$prompts" "$plan" --steps 36000
+```
 
-1. Follow an instruction, remember who said what, or calculate changes in a quantity.
-2. Write or revise a message. Keep the date, speaker and recipient straight, including after a change of topic.
-3. Resolve a decision from the facts. For instance, a borrower returns a bike and the owner then either lends it or sells it to someone else. Who owns it now?
-4. Rotate through [SQuAD v2](https://huggingface.co/datasets/rajpurkar/squad_v2), [BoolQ](https://huggingface.co/datasets/google/boolq), short chat and constrained requests, rankings, exchanges, choices, revisions and rules. Some conversations ask two different questions about the same passage without showing it again. The opening can also appear on its own.
+Pass one file or a directory containing **only training JSONL**. The packer shuffles the conversations, excludes repeated requests, reserved questions, markup and overlong conversations, and leaves room for 64 generated tokens per turn within 384 Waltzer tokens. `PREPARED` reports the source hashes, counts and exclusions. No model loads, generates prompts or grades replies. Keep the input files, plan and adjacent `.json` together for reproducibility.
 
-For example, if Waltzer was asked to write `oak valley` but wrote `oak road`, the answer to “What was the last word of your reply?” is `road`. If asked what the **user requested**, the answer is still `valley`. The distinction matters when the student gets the first turn wrong.
-
-Two further rows rehearse earlier skills. Alternate a pair of related service decisions with one lesson each from `route-shuffle` and `focus-tool-direct`. The service pairs contrast calling, asking, reading a supplied fact or result and declining when no suitable tool exists. No tool runs.
+Each update takes **four different conversations without replacement** and two supervised examples from earlier training. The example command needs 144,000 eligible conversations. For smaller datasets reduce `--steps` to at most the eligible count divided by four. A repeated opening with a different follow-up is a different conversation. Rehearsal draws one row from `route-shuffle` and one from `focus-tool-direct`, reshuffling each eligible pool when exhausted. These rows preserve practice at tool use, direct replies and arithmetic. No tool runs.
 
 ### First run on a GPU
 
-Start with a short **real continuation** on a free GPU. An 8 GiB card does not guarantee both models fit alongside desktop applications. Start in the workspace shell. The `systemd-run` wrapper below is for Linux with a user manager.
+Start with a short **real continuation** on a free GPU. The trainer loads the pinned [LFM3-1.7B](https://huggingface.co/LiquidAI/LFM3-1.7B/tree/f72dfe953f534820b0cbbbff63b003fd2d43ced5) snapshot. Desktop applications can leave too little free memory on an 8 GiB card. The `systemd-run` wrapper below is for Linux with a user manager.
 
 ```sh
 systemd-run --user --scope --collect --unit=waltzer-live \
@@ -97,41 +94,33 @@ Read `$lab/policy-live/progress.jsonl`. The counts are **averages per update**, 
 | --- | --- |
 | Is there headroom? | `peak_mib` is peak allocation, `reserved_mib` is the peak PyTorch pool, `free_mib` is device-wide free space at report time. Watch overflow `retries`. |
 | How much teaching fits? | `ms` is elapsed milliseconds per update. `rollout_ms` measures sampling and `teacher_ms` includes scoring and alignment. `generated_tokens` counts all sampled Waltzer tokens, including controls. `teacher_inputs` counts unpadded LFM3 input tokens. |
-| What did Waltzer reach? | `turns` counts all sampled turns over four draws. `followups` counts draws reaching a non-opening prompt, `blocked_followups` counts history or length exclusions. `valid` counts completed public answers. Compare `correct` only with `checked`. `repeated` includes legitimate repeats. |
-| Did the teacher help? | `scored` includes `sampled_paths` and `demonstrations`. Check `cut_at_error`, `teacher_events`, `explicit_mass` and `teacher_trust`. `weighted_jsd` includes confidence but not the `--kd-weight` multiplier. Only a separate evaluation measures improvement. |
+| What did Waltzer reach? | `turns` counts all sampled turns. `followups` counts draws reaching a later request. `blocked_followups` counts dialogues cut short. `valid` counts completed final public replies. `repeated` includes legitimate repeats. |
+| What did the models learn? | `live_jsd` measures the gap between next-token distributions, not correctness. `replay_ce` measures supervised rehearsal. `teacher_events` and `explicit_mass` describe alignment coverage. Evaluate the student separately. |
 
 ### Compare at the same endpoint
 
-If memory and feedback look healthy, repeat the live command with `--steps 300`. Then run the control and evaluate the frozen copies with the teacher released:
+If memory and speed look healthy, repeat the live command with `--steps 300`. After the teacher exits, compare the frozen child to its parent:
 
 ```sh
-systemd-run --user --scope --collect --unit=waltzer-live \
-  uv run --locked --group distillation python -Bu "$scripts/policy_train.py" \
-  "$parent" "$plan" policy-labels --steps 300 --kd-weight 0
 kd="$lab/policy-live/step-300.pt"
-ce="$lab/policy-labels/step-300.pt"
-uv run --locked python "$scripts/distill_eval.py" "$parent" "$kd" "$ce"
-uv run --locked python "$scripts/recipe.py" compare "$parent" "$kd" "$ce"
-uv run --locked python "$scripts/policy_eval.py" "$pool" "$parent" "$kd" "$ce"
+uv run --locked python "$scripts/distill_eval.py" "$parent" "$kd"
+uv run --locked python "$scripts/recipe.py" compare "$parent" "$kd"
+uv run --locked python "$scripts/policy_eval.py" "$pool" "$parent" "$kd"
 ```
 
-Both children sample their own replies with the runtime mask. They share the starting state, user requests and tool rehearsal, **not** necessarily later histories or quotation targets. Only the live arm loads LFM3 weights. Compare follow-ups, repeats, complete tool calls across orderings and arithmetic, not just average training loss. Use development panels only. Nothing here promotes a checkpoint.
+Look for gains in dialogue, formatting, reading and arithmetic without losing tool selection, argument order or restraint. `policy_eval.py` reports 96 validation passages per group: answerable, unanswerable, YES and NO. It accepts all listed spans. Read the eight short `chats` in `reports/policy-dev-*.json` too. They use Waltzer's own previous answers.
 
-`policy_eval.py` reports 96 validation passages per group: answerable, unanswerable, YES and NO. It accepts all listed spans, not just the first. Read the eight short `chats` in `reports/policy-dev-*.json` too. They use Waltzer's actual previous answers. There is no exact-wording score for natural prose.
-
-Extend the live child in stages only while the results warrant it. Compare each frozen endpoint to the parent. Only equal-update siblings can tell you whether LFM3 improved on the same amount of hard-label training. Estimate capacity from elapsed time for complete stages, including evaluations and restarts. Don't extrapolate a full night from the first update.
+Use development results to choose whether to continue. Include teacher time, evaluation and restart costs. A comparison with the parent measures the effect of this whole training stage, not the teacher's contribution in isolation.
 
 ### How live feedback works
 
-Waltzer samples up to 64 tokens per turn, including controls and stop. Preparation checks that the full supervised operation and reply fit. A broken or unsafe-to-render reply ends the dialogue at that request. The student still gets its supervised correction there. Otherwise its public reply becomes history and the next user request follows. Only the last reached turn is trained. Earlier answers, including wrong ones, are context, not positive labels.
+Waltzer samples up to 64 tokens per turn. Only a completed public reply enters the next turn. The last reached request gets the training signal. Earlier exchanges are context, never targets. A private operation stays on Waltzer's side.
 
-LFM3 scores the final public reply. Waltzer keeps the **actual token IDs it sampled**, even when encoding the same text again would split it differently. A private calculation must match a verified subtotal before sharing it. A skipped operation is never inserted on the sampled path. For a malformed reply, an inconsistent operation or a sample too long for LFM3, score the supplied answer as a separate demonstration at the same prompt. If that still exceeds 384 LFM3 tokens, only the hard label contributes. Never substitute a demonstration for the student's earlier replies.
+LFM3 sees the same public history and the text Waltzer actually wrote. Compare its [next-token distribution](#what-the-distributions-mean) with Waltzer's at every aligned decision, without a correctness filter, even after a mistake. Keep the original sampled Waltzer token IDs. At a length limit, compare the final decision to stop or continue, **without teaching a forced stop**. If no usable text remains, compare just the opening distribution. Never insert an example answer.
 
-Give all six supervised replies equal weight. A one-word answer counts as much as a long explanation. For a literal target, keep the extra [distribution loss](#what-the-distributions-mean) through the first shared byte span where the answer diverges, then stop. Weight that decision by LFM3's probability of the required token relative to its favourite. If the required alternative is outside the shortlist, its weight is zero. Stop is always available. Never train LFM3's continuation of a known mistake.
+Each live conversation contributes its mean Jensen–Shannon divergence times `--kd-weight` (default 2). Each rehearsal row contributes its mean cross-entropy. Average the six contributions. Overflow retries reuse the same conversations and scores. The live weight must be positive: the prompts have no supervised answers.
 
-The answer contract belongs to the **current turn**. A request for a name can have one right answer even when a later explanation has many. For free prose and extractive spans with possible alternative answers, don't cut feedback just because the wording differs. Average the soft loss per reply, then over all four draws. Accumulate gradients one row at a time. Overflow retries reuse the same samples and scores.
-
-This experiment adapts [on-policy distillation](https://arxiv.org/abs/2306.13649) and the [cross-tokenizer common-support objective](https://arxiv.org/abs/2610.28895). Short trajectories and independent labels address [unreliable guidance after mistakes](https://arxiv.org/abs/2603.25562) and [drift across turns](https://aclanthology.org/2026.emnlp-main.1424/). The confidence rule and lesson mix are our hypotheses, not established results for Waltzer.
+This is [on-policy distillation](https://arxiv.org/abs/2306.13649). The teacher can be wrong or continue a mistaken premise. Test Waltzer on separate conversations rather than treating closer agreement as proof of better answers.
 
 ## Score once, then release the teacher
 
@@ -173,11 +162,11 @@ Require a gain over both the parent and the hard-label control, without losing t
 
 ## What the distributions mean
 
-The models get the same conversation but their own role markers, spacing and tokenizers. LFM3 uses its [chat template](https://huggingface.co/LiquidAI/LFM3-1.7B/blob/f72dfe953f534820b0cbbbff63b003fd2d43ced5/chat_template.jinja). Waltzer uses its runtime assistant boundary. Both get the same supplied operation when present. Only the final visible answer and its stop have corresponding distributions. The hard loss also teaches Waltzer whether to begin and end an operation. Neither history nor the teacher's private control language is a target.
+The models get the same public conversation but their own role markers, spacing and tokenizers. LFM3 uses its [chat template](https://huggingface.co/LiquidAI/LFM3-1.7B/blob/f72dfe953f534820b0cbbbff63b003fd2d43ced5/chat_template.jinja). Waltzer uses its runtime assistant boundary. Only public text and the stop action have corresponding distributions. In the offline comparison, both models also see the supplied operation when present. Neither history nor the teacher's private control language is a target.
 
 Following [Common-Support Distillation](https://arxiv.org/abs/2610.28895), align at shared **byte offsets**, not token indices. For example, if one side predicts `123` at once and the other predicts three digits, compare the first probability with `P(1) × P(2 | 1) × P(3 | 12)`. The same prefix also lets us compare `124`. We cannot price `983` this way: the model hasn't evaluated a continuation after `98`.
 
 - For one token on each side, compare matching byte pieces and the stop action. For one-to-many or many-to-one, hold the observed prefixes fixed and compare compatible final pieces. For many-to-many, compare the observed path against everything else.
 - Always include the observed path, even outside the teacher shortlist. Keep unrepresented probability on each side in an **other** event instead of making the shortlist sum to one. These are probabilities of particular token paths, not sums over every possible spelling of a byte string.
 - Compare text-or-stop distributions at temperature one. Waltzer uses the mixture **after** the causal copy head. The hard loss still sees every native output class. The offline seed objective is mean hard cross-entropy plus `--kd-weight` (default 2) times mean weighted Jensen–Shannon divergence per aligned span.
-- For a checked answer and every stop, scale the soft term by the product of reference-to-best probability ratios at the teacher's actual forced prefixes. A disagreement can reduce the teacher's influence but cannot weaken the hard target. Free prose keeps full weight for alternatives. This safeguard and the fixed loss weight are experimental, not claims about the paper's optimum.
+- **Offline references only:** for a checked answer and every stop, scale the soft term by the product of reference-to-best probability ratios at the teacher's forced prefixes. This doesn't affect the hard target. Live teaching uses no reference weights.
