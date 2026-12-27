@@ -6382,6 +6382,24 @@ Both children predicted the teacher's ordinary tokens better in each of the 16 e
 
 **Receipts.** Under `trained-models/waltzer/conversation-20261227/`, `op-holdout-{default,before,op48}.json` (`a8ee61d2b771…`, `c06a1ea4f99d…`, `879a67d54b81…`), `op-heldout-{fixed,rollouts}-grades.json` (`4eed5f11c2e9…`, `d1794c9c0777…`), `op-stress-thinker-{before,after}.json` (`5b9310ec518f…`, `4f885afcf93c…`) and `retention-op-before.json` (`6b6fd4576353…`). Both children have an intact optimizer and a `latest.pt` linked to their frozen endpoint. Next source rows 531 and 503, respectively. Both local GPU scopes were inactive by 14:47:40 UTC. No model was promoted.
 
+## 27 December · Release investigation, first two hours
+
+### 17:25 UTC · Can we improve a whole conversation without forgetting tools?
+
+**Starting point.** Keep the current chat checkpoint `assistant-think-20261225/focus-tool-direct/step-6000.pt` (`3f7d22de501c…`, 44,600 cumulative updates), its 10B base and the expanded tokenizer. Fork independent continuations with the saved AdamW state and FP16 scaler. One local RTX 2080, no rental. Stop by 19:25 UTC. No release or change of chat default in this session.
+
+**What counts.** Grade actual answers with the same per-turn seeds and sampler, both on supplied history and after feeding each model its own replies. An unfinished turn or an unreachable follow-up fails. Extra words, THINK starts and lower reference loss do not earn credit. Check exact instructions, grounded answers, calls in both menu orders and calls when the appropriate tool is absent separately. No action is executed. Do not select a checkpoint on the final confirmation block.
+
+**Source split.** Reserve the entire [Smol-SmolTalk](https://huggingface.co/datasets/HuggingFaceTB/smol-smoltalk) test file (`be6773dcce14…`) before the new draws. For a practical conversation comparison, use original OpenHermes single turns and Magpie two-turn prefixes, not templates or teacher-written questions. Exclude long, highly technical and many knowledge-heavy tasks, earlier preview rows, and user matches in the original prepared pools, the first two courses and the December 27 open conversation pack. Sample with seed 1291327, disjoint after normalizing punctuation, case and whitespace. The local study directory `trained-models/waltzer/release-study-20261227/` contains 40 development requests (`practice.jsonl`, `ff8ca7b3bea2…`), 80 reserved for further comparisons (`reserve.jsonl`, `1b07dd099300…`) and 58 separately sealed (`sealed.jsonl`, `5be03a0566ec…`), half follow-ups in each. This is a selected slice, not a population score or proof of pretraining non-overlap.
+
+### 17:30 UTC · A complete record isn't the same as a complete training turn
+
+**Pilot.** `release-natural-20261227` used train shard 2 of 4 (zero-based, `aefcac6571ab…`). Seed 271725. Length-bucket complete, alternating records that fit 576 input positions in six-row batches, no clipped text. 4,608 OpenHermes, 1,134 Magpie, 306 Everyday Conversations and 864 Smol-Constraints records. One in four updates repeated a batch drawn without replacement from the parent's plan. Run `posttrain.py` at `1.2e-5`, snapshots every 384 updates. Step 1,536 (`fc0603b052ab…`) reached 46,136 cumulative updates in 197.79 training seconds, 3,571 MiB peak allocation, zero overflow retries. 2,300,951 non-padding inputs, 1,575,739 predicted tokens. Plan `2161402eca26…`, `natural-origins.jsonl` `9de2c20ad5f9…`. Verified the frozen and latest files are the same snapshot with the right parent, plan, tokenizer and final byte cursor.
+
+**Not a candidate.** I used the original record formatter in this pilot. It omits the word boundary that THINK chat supplies before user text. It supervises every answer's text but adds a stop only at the end of the record: 10,069 answers, only 6,912 stops on the new material. Replaying arbitrary parent batches also included 156 final literal `UNAVAILABLE` answers. This was my data assembly error, not a change to the shared formatter.
+
+**Correction.** Restart the comparison from the untouched chat parent, not the pilot. Use `cf_plan.prefix`, `completion` and `lesson` for every individual reply. Earlier replies are now input only; every target includes exactly its own end marker. Add 11 other complete single-turn examples from the same shard to fill batches. Interleave 560 updates from the filtered `overnight-dataset.jsonl` rehearsal rows (`1fce36f01895…`), not its generated requests. `release-turns-20261227`: 10,080 natural turns, 3,360 review rows, 2,240 updates, same rate, snapshots every 560 updates. Plan `21440e31ec66…`, origin indices `649447ee99ef…`, seed 271726. This comparison changes the rehearsal, framing and update count together; it cannot isolate the effect of spacing.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
