@@ -4992,6 +4992,27 @@ JS gave identical text on both turns of 93/96 everyday chats across the two path
 - `focus-babi-turns-20261227` (`e6ba2df891ca`): each user turn adds the events since the previous question and asks the next one. Include earlier recorded answers, supervise only the last answer and stop. Of 4,096 stories 1,024 genuinely repeat the last answer. In 1,879 the last supporting fact precedes the previous question.
 - `focus-babi-flat-20261227` (`3cde6b27ca2a`): present the same events and last question at once with no previous questions or answers. Same 73,372 target tokens (`39ff18db974c`), 1,012,535 vs 1,116,424 input positions. Test on independent conversations, not in-template story accuracy.
 
+### 03:39 UTC · Does practising complete stories help an unrelated conversation?
+
+All three children reached cumulative step 49,720. `focus-connected-20261227` (`3f67c23e83fd`) took 378 s. `focus-babi-turns-20261227` (`b3ab727f6113`) and `focus-babi-flat-20261227` (`4852709307c6`) each took 170 s. One recovered FP16 retry in each.
+
+| Independent development | Recovery parent | CoQA | bAbI turns | bAbI flat |
+|---|---:|---:|---:|---:|
+| Everyday /192 | 57 | 59 | 61 | 62 |
+| Second reply /96 | 20 | 19 | 21 | 21 |
+| Both replies /96 | 9 | 10 | 11 | 9 |
+| Controlled /672 | 182 | 198 | 199 | 203 |
+| Wrong repeats on controlled follow-ups /288 | 143 | 150 | 135 | 127 |
+| Correct literal span /96 | 15 | 18 | 17 | 17 |
+| Both service paths /96 | 35 | 35 | 40 | 40 |
+| Correct call across every order /203 | 86 | 91 | 89 | 92 |
+| Focus /2,304 | 1,334 | 1,325 | 1,352 | 1,333 |
+| Arithmetic /1,152 | 964 | 971 | 978 | 970 |
+
+With identical bAbI targets the dialogue format made little difference to unrelated second answers. Only two second-turn decisions changed correctness between formats, one in each direction. The paired 95% resampling interval for the difference in total turns was −5 to +3. The multi-turn arm won 40 focus groups and lost 21 against flat. Its arithmetic gain hides a large wording gap: 190/192 familiar groups, 60/96 novel two-change groups, **3/96 novel one-change groups**. The multi-turn child scored nine more everyday answers than the original 44,600-update model but also repeated a wrong controlled reply 37 more times and lost 12 all-order tool cases. Don't claim a general conversation fix.
+
+**Next fork.** Take the multi-turn arm for its complete conversations and combined focus performance. On the first 500 `reask` batches compare identical rehearsal alone and with LFM3, eight teacher tokens at most, concise guidance, KL weight 0.12 instead of 0.6, no added opening loss, rate 2e-6. This is a new ancestor and mix, not an isolated coefficient study. Separately prepare ordinary situations that support two independent questions in either order. Include genuinely identical answers as well as switches. Prior story questions were not interchangeable in this way.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
