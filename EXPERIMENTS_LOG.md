@@ -4865,6 +4865,18 @@ The 1,000 rehearsal rows included 167 calls and only 78 with at least two argume
 
 From the original parent, try `policy-practical-20261227`, opening weight 0.06, JS weight 2, learning rate 2e-6. All 512 new dialogues plus 1,536 unused public requests, in groups of four of the same depth. Rehearsal positions 9,801–10,312. `targeted/short-practice.jsonl` SHA-256 `cdead10f1f10362a0bb44b0ace021e07b2445b29b4fd4c2563d098f25810a88a`. This changes both the mix and the strength. It is not a one-variable comparison.
 
+### 01:57 UTC · Can LFM3 teach a shorter, more grounded style?
+
+**Practical control**, `policy-practical-20261227/step-512.pt` (`93ce5460ed8b`, code `d843102573`). 893.6 logged seconds, no retries. 2,048 conversations, 466 of the 512 second turns reached, 53,263 sampled tokens, 41,085 aligned decisions. NLL 2.97165. 49/192 everyday turns, 21 correct follow-ups, nine complete dialogues, 26 repeats. Controlled 202/672 including 42/48 single arithmetic answers, but 12 malformed replies. Longer arithmetic 693/1,152, 143 complete trios. Tool order 92/203, both paths 33/96, evidence 30/96, focus 1,222/2,304. Still no literal spans, 15 after ignoring whitespace and 54 false abstentions. Don't promote.
+
+**Matched instruction comparison**, `policy-guided-20261227`. Same parent, course, rehearsal, random stream, rate and loss weights. Only LFM3 sees an extra system instruction. Waltzer never gets it, not even in its initial prompt. Compare student behaviour, not which teacher has lower entropy. Inspired by [On-Policy Context Distillation](https://arxiv.org/abs/2602.12275) and [Instruct, Not Answer](https://arxiv.org/abs/2609.32201). Different models, domains and divergence here. No answers, grades or external facts in the instruction.
+
+> Answer the user's latest question directly. Use the facts they gave you, even if an earlier reply was wrong. Keep track of who did what and check any calculation. Follow the requested format exactly. Give just the answer or one short sentence unless the user asks for more.
+
+`concise-teacher.txt` (`8bd34c6a283a`, newline-terminated). On the first update the student generated the same 77 tokens with the same 72 aligned decisions and 0.191665 rehearsal CE. LFM3 received 60 more tokens per conversation (351 → 591 across four). Opening CE changed from 3.86560 to 2.73844. Those are different targets, not a measure of improvement.
+
+**Next intervention if needed:** new ordinary two-turn dialogues in the separate supervised rehearsal slot. Earlier training deliberately gave some copied spans a leading space so a pointer could copy a word-start token. Never trim a reply to award strict credit. Practice explicit formats as written and track both literal and whitespace-insensitive reading. Keep the four live conversations label-free and completely separate from any supervised exercise.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

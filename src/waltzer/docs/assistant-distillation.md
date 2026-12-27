@@ -132,6 +132,12 @@ At this one shared byte boundary, assign each teacher piece to its longest match
 
 `opening_ce` is the soft cross-entropy against that distribution after Waltzer's copy head, conditioned on text or stop. Multiply it by `--opening-weight` and add it to the live row before averaging the six rows. This changes the loss scale. Compare actual held-out conversations, not total loss across trials.
 
+### Teach a response style without changing the chat prompt
+
+Give `policy_train.py` a short UTF-8 text file with `--teacher-instruction path/to/concise.txt`. Use one instruction for the whole run, such as “Answer the latest question directly. Use one short sentence unless the user asks for more.” Don't put example answers or evaluation facts in it.
+
+Only LFM3 gets that system message. Waltzer still sees just the conversation, including its own previous replies. No instruction file is needed to chat with the trained model. This is a form of [context distillation](https://arxiv.org/abs/2602.12275). Keep the file unchanged for resume. To measure its effect, compare against a second child on the same plan without the flag.
+
 ## Score once, then release the teacher
 
 ```sh

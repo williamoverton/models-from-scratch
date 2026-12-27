@@ -45,7 +45,7 @@ def _schedule(position, model, *, plan, tokenizer, held, markers, tutor, weight)
         yield plan.tell(), 'live', update.rows, update
 
 
-def train(parent, path, run, steps, rate, weight, save_every, stop, *, opening_weight):
+def train(parent, path, run, steps, rate, weight, save_every, stop, *, opening_weight, teacher_instruction):
     """Bind the immutable plan, teacher and two native vocabularies to the optimizer state."""
     lab = parent.parents[1]
     if not parent.name.startswith('step-') or parent.suffix != '.pt' or parent.parent == run:
@@ -54,6 +54,10 @@ def train(parent, path, run, steps, rate, weight, save_every, stop, *, opening_w
         raise ValueError('Use a positive rate, save interval and live distillation weight')
     if not isfinite(opening_weight) or opening_weight < 0:
         raise ValueError('Opening loss weight must be nonnegative and finite')
+    instruction = teacher_instruction.read_bytes() if teacher_instruction is not None else b''
+    guidance = instruction.decode('utf-8').strip()
+    if teacher_instruction is not None and not guidance:
+        raise ValueError('Teacher instruction file is empty')
     base = ToolBase.load(lab / 'base')
     tokenizer = Tokenizer.load(base.directory / 'tokenizer.json')
     held = policy_pack.reserved(lab, tokenizer)
@@ -77,6 +81,7 @@ def train(parent, path, run, steps, rate, weight, save_every, stop, *, opening_w
     markers = (*teacher.controls, *tokenizer.control_token_ids, 'CONTINUE_FINAL_MESSAGE_TAG')
     identity = {'schedule': policy_pack.FORMAT, 'plan': metadata['sha256'], 'excluded': metadata['excluded'],
                 'teacher': TEACHER, 'kd_weight': weight, 'opening_weight': opening_weight, 'limit': policy_pack.LIMIT,
+                'teacher_instruction': sha256(instruction).hexdigest(),
                 'config': _sha256(base.directory / 'config.json'), 'precision': str(amp_dtype()),
                 'torch': str(torch.__version__), 'transformers': version('transformers'),
                 'objective': {name: _sha256(Path(__file__).with_name(name + '.py')) for name in
@@ -84,7 +89,7 @@ def train(parent, path, run, steps, rate, weight, save_every, stop, *, opening_w
                                'distill_data', 'distill_alignment', 'distill_lfm')}}
     # Load before restoring the student's CUDA RNG.
     teacher.load()
-    tutor = Tutor(teacher, tokenizer, opening_weight)
+    tutor = Tutor(teacher, tokenizer, opening_weight, guidance)
     if stop.is_set():
         return
     draws = partial(_schedule, plan=BytesIO(raw), tokenizer=tokenizer, held=held, markers=markers,
@@ -104,6 +109,8 @@ def main():
     parser.add_argument('--kd-weight', type=float, default=2., help='Live distribution loss weight per prompt')
     parser.add_argument('--opening-weight', type=float, default=0.,
                         help='Additional soft cross-entropy on the first public piece of each reached reply')
+    parser.add_argument('--teacher-instruction', type=Path,
+                        help='UTF-8 file with a single system instruction for LFM3 only')
     parser.add_argument('--save-every', type=int, default=1000)
     args = parser.parse_args()
     directory = args.parent.parents[1] / args.run
@@ -124,7 +131,7 @@ def main():
         ):
             parser.error('Refusing to overwrite an unrelated run without a checkpoint')
         train(args.parent, args.plan, directory, args.steps, args.rate, args.kd_weight, args.save_every, stop,
-              opening_weight=args.opening_weight)
+              opening_weight=args.opening_weight, teacher_instruction=args.teacher_instruction)
     if stop.is_set():
         raise SystemExit(130)
 

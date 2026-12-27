@@ -86,8 +86,9 @@ def play(model, tokenizer, episodes, held, markers):
 class Tutor:
     """Keep LFM3 resident and align its probabilities to the student's public byte paths."""
 
-    def __init__(self, teacher, tokenizer, opening_weight=0.):
+    def __init__(self, teacher, tokenizer, opening_weight=0., guidance=''):
         self.teacher = teacher
+        self.system = [{'role': 'system', 'content': guidance}] if guidance else []
         self.stop = tokenizer.control_token_ids['<END_OF_DOCUMENT>']
         self.support = CommonSupport(tokenizer.vocabulary, teacher.vocab, self.stop, teacher.stop)
         self.opening_weight = opening_weight
@@ -95,8 +96,11 @@ class Tutor:
 
     def score(self, attempts):
         """One teacher prefill per group. Even an empty reply has a first-token distribution."""
-        turns = [self.teacher.render({'id': i, 'messages': a.messages, 'answer': a.text})
-                 for i, a in enumerate(attempts)]
+        # The student gets no extra context, either at training time or when served.
+        turns = []
+        for i, a in enumerate(attempts):
+            messages = self.system + a.messages if self.system else a.messages
+            turns.append(self.teacher.render({'id': i, 'messages': messages, 'answer': a.text}))
         predictions = self.teacher.score(turns, top_k=128, include_opening=self.destinations is not None)
         events = [self.support.project(a.text.encode(), a.reply, t.answer, p)
                   for a, t, p in zip(attempts, turns, predictions, strict=True)]
