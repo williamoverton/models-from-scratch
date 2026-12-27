@@ -6329,6 +6329,18 @@ The three teacher directories are `full-turns`, `brief-turns` and `low-effort`. 
 
 **Evaluation.** The four previous failures (one-based blind rows 8, 11, 26, 29) are regression cases now, not fresh evidence. Reserve one untouched 20-request block (blind rows 41–60, `op-holdout.jsonl`, SHA-256 `226853113e38…`), half follow-ups. Compare like-for-like sampling with seed family 73027 on supplied history and by replaying the users with each model's own earlier answers. An unfinished thought is a failure, a direct reply is not a successful thought, and tool proposals are never executed. Check the existing 32 groups of tool, reading and short-answer controls separately.
 
+### 14:22 UTC · The first 48 on-policy turns taught direct replies, not thought closure
+
+**Actual coverage.** On the RTX 2080 the child took 166.9 seconds for 48 updates across 31 conversations, including 17 follow-ups. Waltzer sampled 11,398 tokens in 109.3 seconds. LFM3 processed 24,111 native input pieces in 49.5 seconds including transfers and alignment. The 8,565 aligned events distinguished 79.2% of teacher mass on average, with the balance in the remainder. Two FP16 retries reused the original draws. Peak PyTorch allocation 4,090 MiB. Snapshot `conversation-policy-20261227/step-48.pt` (`77f98c75eddc…`, total 44,736). `op-first.log` contains one `DRAW` per actual attempt.
+
+**Failure mode.** None of the 48 sampled attempts opened THINK. 47 stopped; one fourth turn used all 7,454 remaining predictions without ending its answer. The median sampled length rose from 19.5 to 54 to 143.5 in consecutive groups of 16 on different prompts. Meanwhile, mean raw opening probability of THINK fell from 7.39% to 0.15% across the 100 development prompts, and top-choice THINK fell from 11 to zero. This is **not** evidence the model learned how to end a thought.
+
+**Four known failures.** Same requests and seeds as the earlier trial. Two now ended with a direct answer. One was unrelated and the other earned partial credit in a shuffled 0/1/2 review. Two others still exhausted context, this time in the answer rather than in THINK. No fully correct recovery. `op-stress-op48.json` (`4554a6aca9af…`), `op-regression-grades.json` (`ed9cdbdd2a99…`). The earlier results came from before extracting the shared sampler; the separate fresh comparison runs both snapshots through the same current implementation.
+
+**Regression panel.** Before → after in 32 groups: exact call 18 → 18, reversed order 20 → 20, both orders 18 → 18. When no suitable tool was supplied, complete text fell 15 → 14; this is not a usefulness score. Exact YES/NO rose 41 → 43 of 64; missing answers stayed 24/32 and extracted spans stayed 0/32. `openings-op48.json` (`40dd5a16c052…`), `retention-op48.json` (`d2df54193529…`). No substantive tool gain.
+
+**Separate diagnostic.** Use `conversation-low-effort-20261227/step-50.pt` (`8e53fd7f39c3…`, 44,650 total, 74/100 top-choice THINK) to get actual thinking trajectories without forcing the route. Same live settings, seed and starting conversation. This is a different starting policy, not another 4 updates appended to step 48. Inspect the probability LFM3 assigns to closing and to continuing a repetition. For scale, in this sibling's original 50 complete teacher demonstrations the median probability at the real end of reasoning was 99.33%; 47 of 50 were above 50%. That is a different prefix distribution, not a paired comparison.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
