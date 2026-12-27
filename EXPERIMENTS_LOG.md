@@ -5880,6 +5880,25 @@ The midpoint broke six existing everyday echoes, the additive treatment five. Ea
 
 **Last paired recovery question.** The short-route 47,160-update student lost nine complete controlled groups during the field-only course. Rather than chain more updates onto that decline, take `bda1f0b3d1df…` itself through the 576-step combined review instead. Same review as the eight-piece branch. 2,843/3,456 review prefixes new to the short route, 613 repeated. Compare before and after, keeping both students regardless of outcome. This tests the whole review recipe: the examples and learning rate both differ from the field-only continuation.
 
+### 09:52 UTC · Can the midpoint keep both routes' correct calls?
+
+Both remaining combinations used the same FP32 midpoint method as above. No training examples or test sets involved in building either checkpoint.
+
+| Development | Field + early dialogue `696575da7255…` | Integrated + short `8b1a1cf8c839…` | Integrated |
+|---|---:|---:|---:|
+| Everyday turns; follow-ups; whole | 64; 23; 11 | 63; 23; 11 | 64; 24; 12 |
+| Wrong everyday repeats | 33 | 29 | 31 |
+| Controlled turns; whole groups | 205; 24 | 209; 19 | 213; 20 |
+| Malformed; later turns blocked | 2; 4 | 1; 2 | 0; 0 |
+| Reading; false UNKNOWN | 208; 40 | 208; 42 | 206; 35 |
+| Signed amounts; complete groups | 980; 251 | 999; 261 | 1,003; 264 |
+| Both word-problem formats | 431 | 429 | 432 |
+| Both service paths; premature | 39; 15 | 40; 12 | 38; 14 |
+| Complete menus | 88 | 99 | 97 |
+| Public calls exact in both orders | 438 | 467 | 481 |
+
+The second average retained all **91** menus both parents got right, four of each parent's six unique wins and none of the 100 neither solved. A real advantage on these examples, but only two groups over each parent. On the larger service set it gained nine and lost 23 relative to integrated. Only one of 14 services improved, eight declined. Four everyday echoes disappeared without a single new correct answer on those questions. The average's 42/256 literal instruction answers included six whole pairs but no transformations. Both blends lag the trained model on keeping a conversation going, so keep `e170185d7622…` as the development leader.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
