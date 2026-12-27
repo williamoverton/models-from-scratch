@@ -4,7 +4,7 @@
 
 For **[complete demonstrations](#learn-from-complete-lfm3-turns)**, LFM3 writes both its reasoning and its answer to a real user request. Waltzer learns the sampled text and the teacher's next-token probabilities. Use this path to teach a conversational assistant from examples of how a larger model responds.
 
-For **[live teaching](#learn-from-waltzers-own-replies)**, start with ordinary user prompts. Waltzer writes its own replies. LFM3 shows which tokens it would predict at each point in the reply, including whether to stop. Both models stay on the GPU during training. No answer key or judge is needed.
+For **[on-policy conversations](#learn-from-waltzers-own-thinking-and-answers)**, Waltzer writes its own thoughts and answers. LFM3 scores the states Waltzer actually reaches, including unfinished thoughts. No answer key or judge is needed. The earlier [answer-only experiment](#learn-from-waltzers-own-replies) mixes shorter rollouts with supervised rehearsal.
 
 The separate **[offline experiment](#choose-offline-conversations)** compares training on supplied answers with and without cached teacher probabilities. It needs less peak memory but never shows LFM3 the student's mistakes. For labeled examples with a few explicit alternatives, you can also [transfer one decision](#transfer-one-decision) without copying a different model's tool syntax. None of these studies changes the chat default.
 
@@ -92,6 +92,26 @@ For a **response-start comparison**, add `--start-weight 0.25` to the marker run
 For a separate **tool-retention comparison**, `--menu-weight 0.05` adds a penalty for changing the first decision on four tool menus per update. It needs the frozen parent and the matching training plan, e.g. `$lab/focus-tool-direct.jsonl`. Only the original input up to the first assistant marker is used. Match the parent's probability distribution over text tokens, THINK and TOOL_CALL. No earlier answers or evaluation cases are used as targets. The original LFM3 lessons and their order are unchanged. This costs another copy of Waltzer on the training GPU, not at inference. The default weight is zero.
 
 Interrupt either command with Ctrl+C. Rerun it with the same paths and settings. The teacher resumes from the first request not committed to its journal. The student finishes its current update and saves `latest.pt` with the optimizer, scaler, random state and digest of the consumed lessons. Use an immutable `step-N.pt` for comparisons. The teacher never runs during chat.
+
+### Learn from Waltzer's own thinking and answers
+
+Use the [frozen conversation split](#freeze-the-requests), the teacher-only `effort` instruction above and an immutable assistant checkpoint. You don't need a demonstration cache. This GPU command continues the 88-update low-effort experiment on fresh conversations, starting at training row 500 (zero-based):
+
+```sh
+student="$lab/conversation-low-steady-20261227/step-88.pt"
+live_child="$lab/conversation-policy-20261227"
+uv run --locked --group distillation python "$scripts/conversation_policy.py" \
+  "$student" "$course" "$live_child" --start 500 --steps 48 --rate 1e-5 \
+  --save-every 16 --instruction "$effort"
+```
+
+One successful update teaches one sampled assistant turn. Only user messages come from the dataset. At a follow-up, both models see Waltzer's previous answers, not the original author's replies or earlier thinking. A failed turn ends that conversation. A follow-up without enough room for a prediction after THINK cannot start. Neither model runs on the CPU: between scoring and backpropagation, the frozen teacher weights move to host memory to leave room for long student sequences.
+
+The chat sampler decides whether to think. LFM3's template inserts THINK, so there's no corresponding teacher probability for that opening choice. A direct reply follows an empty thought in LFM3's template. Align reasoning and answer bytes separately, including actual END_THINK and EOD decisions. Match the teacher's distribution with forward KL on the shared events and a remainder. Add 0.25 times the mean weighted by inverse position, restarting in each span. No student token is a hard target. An unfinished thought gets feedback at the states visited, **not** a fabricated ending.
+
+`DRAW` reports one attempt, including the number of student and teacher tokens, sampling and scoring time, and whether thinking closed. For thoughts, `teacher_path_start` and `teacher_path_tail` measure the mean probability LFM3 assigned to the observed teacher pieces over the first and last 128 pieces. These are measurements, not length limits. High agreement on a repeated tail can mean the teacher is following the loop. Check unforced completion, answer quality and tool retention on separate prompts.
+
+Ctrl+C saves at an update boundary. Repeat the command with a larger `--steps` to continue. `latest.pt` includes the optimizer, the training row and the actual conversation so far. Compare frozen `step-N.pt` snapshots. Changing the parent, instruction, source, sampler or objective requires a new run directory.
 
 ### Measure transfer before the next update
 

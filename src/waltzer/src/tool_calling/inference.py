@@ -116,7 +116,7 @@ class _TurnPolicy:
 
 
 class Assistant:
-    """Reuse frozen model weights across sequential requests, never their caches or random streams."""
+    """Sample from the current weights with a fresh cache and random stream per turn."""
 
     def __init__(self, model: LanguageModel, tokenizer: Tokenizer, *, spaced: bool = False) -> None:
         self.model = model.eval()
@@ -140,6 +140,22 @@ class Assistant:
         menu = tools if tools is not None else []
         request = {"tools": menu, "messages": messages}
         prefix = format_prefix(self.tokenizer, spaced_case(request) if self.spaced else request)
+        turn = self.sample_turn(prefix, menu, settings)
+        response = turn.response
+        assert response is not None
+        if not turn.planning and not turn.visible_start:
+            return response
+        # Keep scoring responses unchanged and expose only length and completion on errors.
+        end = None if turn.planning else turn.visible_start - 1
+        thinking = self.tokenizer.decode(turn.tokens[1:end])
+        if "error" in response:
+            return {**response, "thinking_complete": not turn.planning,
+                    "thinking_tokens_reencoded": len(self.tokenizer.encode(thinking))}
+        return {**response, "thinking": thinking}
+
+    @torch.inference_mode()
+    def sample_turn(self, prefix: list[int], menu: list[dict], settings: ReplySettings) -> Turn:
+        """Sample after an encoded assistant marker, retaining every sampled ID even on failure."""
         # Prefill scores the first new token; only its successors consume more cache slots.
         budget = self.model.embeddings.context_length + 1 - len(prefix)
         if settings.max_new_tokens is not None:
@@ -162,13 +178,6 @@ class Assistant:
             turn.accept(token)
             if turn.response is not None:
                 break
-        response = turn.response if turn.response is not None else turn.fail("incomplete turn at token limit")
-        if not turn.planning and not turn.visible_start:
-            return response
-        # Keep scoring responses unchanged and expose only length and completion on errors.
-        end = None if turn.planning else turn.visible_start - 1
-        thinking = self.tokenizer.decode(turn.tokens[1:end])
-        if "error" in response:
-            return {**response, "thinking_complete": not turn.planning,
-                    "thinking_tokens_reencoded": len(self.tokenizer.encode(thinking))}
-        return {**response, "thinking": thinking}
+        if turn.response is None:
+            turn.fail("incomplete turn at token limit")
+        return turn
