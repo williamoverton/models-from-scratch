@@ -6448,6 +6448,31 @@ The blind model reviews (`everyday-one`, `everyday-one-given`, `practical-one`, 
 
 **Retention, same two trained students, 32 groups.** Labels → LFM3: exact calls in both positions 17 → 19, text with the correct tool withdrawn 25 → 24, all three together 12 → 15 (three repairs, no losses). Each had one reversed-menu proposal run to the physical context limit, plus two malformed calls. Both returned 64/64 literal YES/NO strings and got 44/64 answers right. Normalized reading spans 8 → 8 (zero byte-exact), correct `UNKNOWN` 18 → 21. Small evidence for retained tools, not for better reasoning. Even the whole-dialogue result is a trade: one fix and one loss between students. Don't promote either. Keep the two short-conversation forks independent.
 
+### 18:16 UTC · Short conversations, then questions with evidence
+
+**No convincing gain from reweighting the words.** Plain short-conversation practice (`c23203228b32…`, 85.68 s) and the information-weighted fork (`6251949ca17b…`, 83.95 s plus about 30 s to score the labels) both reached 45,600 cumulative updates, 2,836 MiB peak, no retries. Frozen token scores `81d28b9d0c88…`: 103,443 of 163,227 non-rehearsal targets had positive credit. Mean credit 0.229. Noninitial pieces also present in the new request averaged 0.398, history-only 0.157, others 0.172. The floor brings mean weight to about 0.45, not 1.
+
+| Measure | Original | Plain short replies | Reweighted |
+|---|---:|---:|---:|
+| Both greedy answers correct /96 | 7 | 6 | 6 |
+| Individual greedy answers correct /192 | 52 | 51 | 51 |
+| Repeated replies /96 | 31 | 34 | 32 |
+| Everyday own history, full / partial out of 24 | 0 / 4 | 0 / 6 | 0 / 7 |
+| Everyday supplied history, full / partial out of 12 | 0 / 1 | 0 / 3 | 1 / 4 |
+
+All 48 real-sampler generations per arm finished without THINK. In `everyday-two` the gain over plain practice is one more partial reply. Even the identical original changed by one partial on regrading. Asked about cold feet, one model suggested knee pads and the other keeping the feet cool. No case for adopting this loss.
+
+**Protect tool use, not just fluency.** Rescored the unmodified assistant on the earlier 32-group sampler: 44/64 YES/NO correct, 10/32 normalized spans (zero byte-exact), 18/32 unknown, 17/32 exact calls in both orders, 26/32 text when unavailable, 12/32 all three. Different test: 48 unfamiliar service requests from [SGD](https://huggingface.co/datasets/google-research-datasets/schema_guided_dialogue) and [SmolTalk](https://huggingface.co/datasets/HuggingFaceTB/smoltalk) APIGen, equal numbers, one or two arguments. Exclude training names/descriptions using the local plans through the parent. With the normal sampler the parent got 18/48 exact in position one, 21 after rotation, 31 names correct in both, only 15 whole calls correct in both. With the target withdrawn it gave text on 47/48, not necessarily a *useful* refusal. No dispatch. `menu_trials.py` (`69b91e56e143…`) saves all three outcomes.
+
+Only **one** of the 96 positive-menu mistakes or successes was a plain argument swap. Of 96 proposals, 39 were correct, 12 invented values, 12 used other literal spans, nine repeated a field, 11 were malformed, seven made no call and five chose a different tool. Two-field questions containing quoted values got **0/20** versus 9/26 for two unquoted, space-aligned fields. Different tasks and sources, not yet a controlled effect. Try training on quoted and unquoted literal fields without ever changing the inference input.
+
+**Reading study, running.** Fork `3f7d22de501c…` again. [CoQA](https://huggingface.co/datasets/stanfordnlp/coqa/tree/0d9e9952f1ef6e5415492d3d84b5873259137e3c) train `4272ee344ef2…`: 1,024 each from CNN, Gutenberg and Wikipedia, no MCTest or RACE. Exclude duplicate stories and normalized validation matches. Use the actual passage and first four consecutive exchanges. No unknowns or repeated questions in these examples. Each of the 12,288 answers is supervised separately, including 9,216 follow-ups and 1,633 yes/no. Keep 2,400 complete Everyday turns and 3,744 earlier skill reviews identical across runs. Seeds 271732–271734. `story-source.jsonl` `e07acf4bd1d6…`, origins `d38cfe8e3073…`.
+
+- `release-stories-20261227` (`57487482d3fc…`): normal assistant serialization, 5,764,197 inputs, 182,366 targets.
+- `release-boundary-20261227` (`a1cf3dba8f3b…`): give only the nonbinary story answers an initial space, including when part of earlier history. Same batches, 5,760,428 inputs, 180,990 targets. Of 10,655 nonbinary answers, 1,965 → 7,753 now have exactly the same token sequence as a span of the opening user message. That includes the question as well as the passage. This is a tokenizer property, not accuracy.
+
+3,072 updates each, `9e-6`, save every 768. No inference-time trimming or inserted words. Compare the same 40 development exchanges (31 held-out validation stories), normalized single-reference exact match and word F1, second turn with either the model's or the original first answer. A further 60 exchanges on 47 stories are for confirmation, not tuning. This is a selected short reading task, not the CoQA leaderboard.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
