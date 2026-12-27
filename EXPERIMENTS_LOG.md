@@ -5899,6 +5899,14 @@ Both remaining combinations used the same FP32 midpoint method as above. No trai
 
 The second average retained all **91** menus both parents got right, four of each parent's six unique wins and none of the 100 neither solved. A real advantage on these examples, but only two groups over each parent. On the larger service set it gained nine and lost 23 relative to integrated. Only one of 14 services improved, eight declined. Four everyday echoes disappeared without a single new correct answer on those questions. The average's 42/256 literal instruction answers included six whole pairs but no transformations. Both blends lag the trained model on keeping a conversation going, so keep `e170185d7622…` as the development leader.
 
+### 09:59 UTC · Recovering a student trained on its own dialogue history
+
+`policy-paired-recover-20261227/step-576.pt` `8b1c4cb88742…` grew from `ddaa8c9da1bf…` to 51,064 total updates. Same frozen `preserve-abilities.jsonl` used by the integrated student: 3,456 choices conditioned on 427,843 LFM3 input tokens, 3e-6 rate and 1.5 decision weight. Full 5,616,266-byte plan consumed in 170.5 training seconds; no retries, 4,636 MiB peak.
+
+The review repaired three of the four broken everyday replies, but not the token-limit failure. It lost one follow-up and one whole conversation (62→61 turns, 25→24 follow-ups, 14→13 whole). On the controlled histories, 195→214 turns and 16→23 complete groups with no previously complete group lost. Arithmetic contributed 14 of those 19 new correct turns. Two broken responses still blocked four later turns. Literal instructions slipped 50→46/256.
+
+**Rehearsal helped the student apply the right tool again.** Complete menus 73→99 (+27/−1), both service paths 32→39, public calls correct in both orders 365→427 (+82/−20). Correct public method names went 838→936 while the correct-argument count given the method stayed at 807. Relative to the integrated course it still lost 54 both-order calls, with 11 services worse and only one better. Also 393 vs 432/512 word problems correct both ways; on 40 it failed where integrated succeeded, with only one reverse case. Its stronger 1,342 vs 1,317 development total on the familiar 2,304-item panel would have pointed us the wrong way for transfer. Keep as an interesting alternate, not the general assistant.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
