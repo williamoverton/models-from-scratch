@@ -10,6 +10,7 @@ import torch
 from cf_plan import _key, lesson, prefix
 from distill_alignment import CommonSupport, divergence
 from distill_data import MAX_LENGTH
+from lesson_plan import BATCH
 from policy_pack import LIMIT
 from shared.precision import autocast
 
@@ -138,6 +139,11 @@ class Update:
     def __init__(self, attempts, review, tokenizer, tutor, weight):
         self.tokenizer = tokenizer
         self.weight = weight
+        if tutor is None:
+            self.rows = review
+            self.events, self.openings, self.opening_weight = [], None, 0.
+            self.metrics = {}
+            return
         start = monotonic()
         self.opening_weight = tutor.opening_weight
         self.events, self.openings, teacher_tokens = tutor.score(attempts)
@@ -178,9 +184,12 @@ class Update:
                 with autocast():
                     loss = model.loss(x, y, reduction='mean', sparse_targets=True)
                 hard += loss.detach()
-            scaler.scale(loss / len(self.rows)).backward()
+            # Keep each review at 1/6 even when the four teacher gradients are absent.
+            scaler.scale(loss / BATCH).backward()
         ce, js, opening_ce = torch.stack([hard, soft, first]).tolist()
-        self.metrics.update(replay_ce=ce / (len(self.rows) - len(self.events)), live_jsd=js / len(self.events))
+        self.metrics['replay_ce'] = ce / (len(self.rows) - len(self.events))
+        if self.events:
+            self.metrics['live_jsd'] = js / len(self.events)
         if self.openings is not None:
             self.metrics['opening_ce'] = opening_ce / len(self.events)
-        return (ce + self.weight * js + self.opening_weight * opening_ce) / len(self.rows)
+        return (ce + self.weight * js + self.opening_weight * opening_ce) / BATCH

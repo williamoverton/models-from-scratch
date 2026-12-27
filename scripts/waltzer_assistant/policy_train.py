@@ -23,6 +23,7 @@ import torch
 from distill_data import TEACHER, exclusion_hash
 from distill_lfm import LFM3
 from distill_train import _dev_batches, _evaluate
+from lesson_plan import BATCH
 from model_tokenizer import Tokenizer
 from policy_feedback import Tutor, Update, play
 from shared._checkpoint_io import lock_run
@@ -38,11 +39,11 @@ def _schedule(position, model, *, plan, tokenizer, held, markers, tutor, weight)
         block = json.loads(raw)
         model.eval()  # Differentiate under the same policy that sampled the answers.
         start = monotonic()
-        attempts = play(model, tokenizer, block['episodes'], held, markers)
+        attempts = play(model, tokenizer, block['episodes'], held, markers) if tutor else []
         sampled = monotonic()
         update = Update(attempts, block['review'], tokenizer, tutor, weight)
         update.metrics['rollout_ms'] = (sampled - start) * 1000
-        yield plan.tell(), 'live', update.rows, update
+        yield plan.tell(), 'live' if tutor else 'rehearsal', update.rows, update
 
 
 def train(parent, path, run, steps, rate, weight, save_every, stop, *, opening_weight, teacher_instruction):
@@ -50,10 +51,12 @@ def train(parent, path, run, steps, rate, weight, save_every, stop, *, opening_w
     lab = parent.parents[1]
     if not parent.name.startswith('step-') or parent.suffix != '.pt' or parent.parent == run:
         raise ValueError('Start from a frozen step-N.pt in a different directory')
-    if not isfinite(rate) or rate <= 0 or not isfinite(weight) or weight <= 0 or save_every <= 0:
-        raise ValueError('Use a positive rate, save interval and live distillation weight')
+    if not isfinite(rate) or rate <= 0 or not isfinite(weight) or weight < 0 or save_every <= 0:
+        raise ValueError('Use a positive rate and save interval, and a nonnegative distillation weight')
     if not isfinite(opening_weight) or opening_weight < 0:
         raise ValueError('Opening loss weight must be nonnegative and finite')
+    if not weight and (opening_weight or teacher_instruction is not None):
+        raise ValueError('Rehearsal-only control takes no teacher instruction or opening loss')
     instruction = teacher_instruction.read_bytes() if teacher_instruction is not None else b''
     guidance = instruction.decode('utf-8').strip()
     if teacher_instruction is not None and not guidance:
@@ -75,10 +78,8 @@ def train(parent, path, run, steps, rate, weight, save_every, stop, *, opening_w
         return
     if not torch.cuda.is_available():
         raise RuntimeError('Live training requires CUDA')
-    teacher = LFM3()
-    if stop.is_set():
-        return
-    markers = (*teacher.controls, *tokenizer.control_token_ids, 'CONTINUE_FINAL_MESSAGE_TAG')
+    tutor, markers = None, ()
+    batch_size = BATCH - policy_pack.DRAWS
     identity = {'schedule': policy_pack.FORMAT, 'plan': metadata['sha256'], 'excluded': metadata['excluded'],
                 'teacher': TEACHER, 'kd_weight': weight, 'opening_weight': opening_weight, 'limit': policy_pack.LIMIT,
                 'teacher_instruction': sha256(instruction).hexdigest(),
@@ -87,15 +88,22 @@ def train(parent, path, run, steps, rate, weight, save_every, stop, *, opening_w
                 'objective': {name: _sha256(Path(__file__).with_name(name + '.py')) for name in
                               ('policy_feedback', 'policy_pack', 'rollouts',
                                'distill_data', 'distill_alignment', 'distill_lfm')}}
-    # Load before restoring the student's CUDA RNG.
-    teacher.load()
-    tutor = Tutor(teacher, tokenizer, opening_weight, guidance)
+    if weight:
+        # Load before restoring the student's CUDA RNG. No teacher is needed for the paired control.
+        teacher = LFM3()
+        if stop.is_set():
+            return
+        teacher.load()
+        tutor = Tutor(teacher, tokenizer, opening_weight, guidance)
+        markers = (*teacher.controls, *tokenizer.control_token_ids, 'CONTINUE_FINAL_MESSAGE_TAG')
+        batch_size = BATCH
     if stop.is_set():
         return
     draws = partial(_schedule, plan=BytesIO(raw), tokenizer=tokenizer, held=held, markers=markers,
                     tutor=tutor, weight=weight)
     evaluate = partial(_evaluate, batches=_dev_batches(tokenizer))
-    posttrain.train_batches(base, steps, parent, run, rate, save_every, identity, draws, evaluate, stop=stop)
+    posttrain.train_batches(base, steps, parent, run, rate, save_every, identity, draws, evaluate,
+                            stop=stop, batch_size=batch_size)
 
 
 def main():

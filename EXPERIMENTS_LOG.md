@@ -4877,6 +4877,20 @@ From the original parent, try `policy-practical-20261227`, opening weight 0.06, 
 
 **Next intervention if needed:** new ordinary two-turn dialogues in the separate supervised rehearsal slot. Earlier training deliberately gave some copied spans a leading space so a pointer could copy a word-start token. Never trim a reply to award strict credit. Practice explicit formats as written and track both literal and whitespace-insensitive reading. Keep the four live conversations label-free and completely separate from any supervised exercise.
 
+### 02:14 UTC · Did the short instruction help? How much does rehearsal buy?
+
+**Guided result** `policy-guided-20261227/step-512.pt` (`52e9db76d763`, code `a53368600c`). 889.2 s, no retries. 50,098 student tokens versus 53,263 without the extra instruction. NLL 2.94172 versus 2.97165. Everyday 51 versus 49/192. Both got 21 follow-ups and nine whole dialogues right, gaining one dialogue but losing another. Paired difference +1.0 percentage points on turns (95% bootstrap −2.1 to +4.7, resample whole dialogues within topic). Not a convincing change.
+
+The instruction reduced malformed controlled replies from 12 to five, but controlled exact fell from 202 to 197/672 and repeats rose from 91 to 105/288. Still 0 literal spans, 14 with edge whitespace ignored and 58 wrong `UNKNOWN` answers. Focus 1,226/2,304, 90/203 tool order, both paths 32/96 and longer arithmetic 656/1,152, 137 complete trios. Neither child deserves promotion. A reminder for LFM3 alone didn't teach Waltzer how to switch questions.
+
+**Next, an actual rehearsal control.** `anchored/dialogue.jsonl`, SHA-256 `92aac59f4eb6289c4a2eb2988cbc6b1b7dbfdce56ef31788db1c59054dcc862a`, paired with `dialogue.origins.jsonl` (`57a33d19f58a`). Fork both arms from the original 44,600-update parent, learning rate 5e-6, one pass of 1,536 updates. New supervised material here is independent of the four label-free prompts, not corrections to any teacher or student reply.
+
+- One slot: 768 new two-turn conversations written by agents without access to the evaluations. Sixteen topics, 48 each, from editing a notice to updating a count. Each assistant reply trained once, as a separate example with earlier messages masked. 1,536 distinct user messages, 6,208 target tokens including stops. Every target decoded through the real turn parser. No exact normalized user text shared with the fresh panels or the chosen live prompts. This doesn't rule out semantic overlap or a wrong practice answer.
+- One slot: 1,536 distinct archived targets drawn from previously screened rehearsal after broad position 10,312. 384 calls with multiple arguments, 128 single-argument calls, 192 clarifications, 192 replies to a result, 256 operations without a menu and 384 further answers with or without a menu. Single contiguous target only.
+- Four live slots: positions 501–2,036 of the targeted plan, 6,144 conversations including 1,576 multi-turn. For the live arm use JS 0.6 and opening 0.015 with the concise teaching instruction. This tests that whole package, not the instruction on its own.
+
+`policy-anchor-review-20261227` omits all four live terms with `--kd-weight 0` and no instruction or opening term. Do not silently triple the two rehearsal terms. The first update measured 2.506466 average rehearsal CE and 0.83549 total loss (`2 × 2.506466 / 6`), with no teacher or rollout required. Same AdamW starting point as `policy-anchor-live-20261227`. Compare at equal updates, not equal elapsed time. Any gain shared by both arms cannot be credited to LFM3 alone.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

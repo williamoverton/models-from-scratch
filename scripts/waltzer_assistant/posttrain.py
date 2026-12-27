@@ -25,7 +25,7 @@ from tool_calling.training import _backward, _base_model
 
 
 def _update(model, optimizer, scaler, rows, device, objective=None):
-    """Retry an overflowing FP16 update with the exact same six conversations."""
+    """Retry an overflowing FP16 update with the exact same conversations."""
     inputs, targets = pack_batch(rows, device)
     retries = 0
     while True:
@@ -73,9 +73,10 @@ def train(lab, name, steps, parent, run, rate, save_every):
     train_batches(base, steps, parent, run, rate, save_every, {'plan': info['sha256']}, batches)
 
 
-def train_batches(base, steps, parent, run, rate, save_every, source, batches, evaluate=None, *, stop=None):
+def train_batches(base, steps, parent, run, rate, save_every, source, batches, evaluate=None, *,
+                  stop=None, batch_size=ToolSettings.batch_size):
     """Give each draw the current policy. Save its next cursor only after a successful update."""
-    settings = ToolSettings(learning_rate=rate)
+    settings = ToolSettings(learning_rate=rate, batch_size=batch_size)
     identity = {**source, 'base': _sha256(base.directory / 'model.safetensors'), 'tokenizer': base.tokenizer_sha256,
                 'parent': _sha256(parent) if parent else None, 'rate': rate,
                 'adamw': ADAMW_OPTIONS, 'warmup': settings.warmup_steps, 'batch': settings.batch_size}

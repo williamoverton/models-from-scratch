@@ -122,6 +122,12 @@ Each live conversation contributes its mean Jensen–Shannon divergence times `-
 
 This is [on-policy distillation](https://arxiv.org/abs/2306.13649). The teacher can be wrong or continue a mistaken premise. Test Waltzer on separate conversations rather than treating closer agreement as proof of better answers.
 
+### Separate the teacher's effect from rehearsal
+
+Run the same `policy_train.py` command with a **new child name**, `--kd-weight 0` and no teacher instruction or opening weight. Use the same frozen parent, plan, learning rate and number of successful updates. This child skips both rollout and teacher loading. It trains only the same two supervised examples per step. Each still contributes one sixth of its per-row loss so removing the four teacher terms doesn't triple the rehearsal gradients.
+
+Compare both children to each other as well as to the parent. The difference between the children estimates the effect of adding the live lessons to rehearsal at equal update count, not equal GPU time. Their losses have different terms, so compare replies, not the total loss.
+
 ### Test stronger feedback on the first choice
 
 For a matched trial, run `policy_train.py` twice with the same parent, plan, learning rate and step count. Give the children different names. Leave `--opening-weight` at zero in the first, and try `--opening-weight 0.2` in the second. Resume with the same trainer version and weights for both losses. A changed objective needs a new child.
