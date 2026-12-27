@@ -5025,6 +5025,31 @@ The answer actually stays the same in 128 situations, so always avoiding the pre
 
 The negative loss is motivated by [Li et al., 2020](https://aclanthology.org/2020.acl-main.428/). It addresses an identifiable competitor in the training conversation, not every word in the request. A possible failure is refusing to repeat even a correct answer. Keep ordinary greedy inference unchanged and check genuine follow-ups, complete chats, tool selection and calculations as well as repetitions. Local research objective `paired_loss.py` (`b8d3ad4bbd2e`), maximum 1,518 padded inputs per batch.
 
+### 04:06 UTC · Fewer echoes are not the same as better listening
+
+The two `reask` children of `focus-babi-turns` both reached 50,220 total updates with no FP16 retries. The first rehearsal CE was identical (0.106563). `policy-reask-control-20261227` (`ffe2ccd78256`) took 77 s. `policy-reask-lfm-20261227` (`595b5d4dd7eb`) took 551 s: 2,000 draws, 1,966 teacher paths, 34 blocked follow-ups and 16,967 aligned events. Compared to the control it gained one everyday answer (62 vs 61) and changed **zero** second-turn correctness decisions. It lost five whole service sessions and five all-order cases without winning any new ones in either test. Both got 243 arithmetic groups. Lower KL prevented the severe arithmetic collapse but did not yet justify extending the run.
+
+Return to step 49,720. Here are the first three paired-course children. All had 768 updates and fewer than three overflow retries. Digests in column order: `3a4811d6051e`, `2b1f870cba03`, `704065daac5a`. Times 61, 59, 62 s. The two treatments counted exactly the planned 1,346 differences.
+
+| Development | Standard | Penalize stale | Reward correct more |
+|---|---:|---:|---:|
+| Everyday /192 | 62 | 66 | 60 |
+| Second reply /96 | 23 | 24 | 23 |
+| Both replies /96 | 12 | 13 | 12 |
+| Wrong everyday repeats | 35 | 22 | 24 |
+| Controlled /672 | 194 | 186 | 192 |
+| Wrong controlled repeats | 133 | 99 | 95 |
+| Passage /384 | 201 | 191 | 195 |
+| Tool order /203 | 79 | 73 | 75 |
+| Both service paths /96 | 33 | 34 | 31 |
+| Arithmetic /1,152 | 993 | 992 | 982 |
+
+On the everyday panel the penalty broke 15 existing repeats. Eleven were still wrong, two became correct and **two correct repeats became wrong**. One new repeat appeared. The controlled panel lost four complete groups and gained none. Extra emphasis on the correct answer also suppressed echoes. Keep these snapshots for comparison, not a production repetition penalty. The overall loss on these short exercises is not comparable across objectives.
+
+**Next.** On this same paired course, compare LFM3-generated public prefixes with a no-teacher replay control, rate 7e-6 and KL coefficient 0.4. `paired-brief.txt` (`3bf9059a19bf`) asks for exact spelling and no extra explanation. No change to inference.
+
+**Research lead.** [MAIGO](https://aclanthology.org/2026.emnlp-main.962/) and [canonical-context distillation](https://arxiv.org/abs/2605.30251) ask whether a less contaminated view of the same evidence helps. Our independent questions let us compare two views without resolving ambiguous pronouns. Fix the 49,720-update student's generated earlier replies across arms, including errors. Compare the same labels alone or mixed with LFM3 distributions on those label prefixes. Only the teacher view varies between the two mixed arms: complete raw exchange vs original evidence plus the latest question. No previous assistant answer or previous question in the latter. This uses a **frozen student history**, not a reproduction of their on-policy methods.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
