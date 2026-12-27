@@ -152,6 +152,10 @@ Both models score the teacher's public bytes with their own tokens. The sampled 
 
 `teacher_paths` counts reached final questions answered this way. `teacher_prefix_tokens` counts their retained LFM3 text pieces. `generated_tokens` still counts only Waltzer's draws. `rollout_ms` includes drawing prefixes, and `teacher_ms` measures scoring and alignment. Don't compare the completion rate of these short drafts with the student's full replies.
 
+### Change how strongly a missed answer is penalized
+
+The live trainer normally minimizes Jensen–Shannon divergence (`live_jsd`). In a new child, `--forward-kl` instead minimizes KL from LFM3 to Waltzer (`live_forward_kl`). A high-probability teacher choice that Waltzer nearly rules out can now give a much stronger correction. The available choices, public stop, unmatched bucket and rehearsal loss are unchanged. The two loss scales are **not comparable**. Compare answers on the same development conversations, including any regression on calls or calculations.
+
 ## Score once, then release the teacher
 
 ```sh

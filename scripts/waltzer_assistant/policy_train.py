@@ -47,7 +47,7 @@ def _schedule(position, model, *, plan, tokenizer, held, markers, tutor, weight)
 
 
 def train(parent, path, run, steps, rate, weight, save_every, stop, *, opening_weight, teacher_instruction,
-          teacher_prefix):
+          teacher_prefix, forward_kl):
     """Bind the immutable plan, teacher and two native vocabularies to the optimizer state."""
     lab = parent.parents[1]
     if not parent.name.startswith('step-') or parent.suffix != '.pt' or parent.parent == run:
@@ -58,7 +58,7 @@ def train(parent, path, run, steps, rate, weight, save_every, stop, *, opening_w
         raise ValueError('Opening loss weight must be nonnegative and finite')
     if not 0 <= teacher_prefix <= policy_pack.LIMIT:
         raise ValueError(f'Teacher prefix must be between zero and {policy_pack.LIMIT} tokens')
-    if not weight and (opening_weight or teacher_instruction is not None or teacher_prefix):
+    if not weight and (opening_weight or teacher_instruction is not None or teacher_prefix or forward_kl):
         raise ValueError('Rehearsal-only control takes no teacher options')
     instruction = teacher_instruction.read_bytes() if teacher_instruction is not None else b''
     guidance = instruction.decode('utf-8').strip()
@@ -86,6 +86,7 @@ def train(parent, path, run, steps, rate, weight, save_every, stop, *, opening_w
     identity = {'schedule': policy_pack.FORMAT, 'plan': metadata['sha256'], 'excluded': metadata['excluded'],
                 'teacher': TEACHER, 'kd_weight': weight, 'opening_weight': opening_weight, 'limit': policy_pack.LIMIT,
                 'teacher_instruction': sha256(instruction).hexdigest(), 'teacher_prefix': teacher_prefix,
+                'divergence': 'forward-kl' if forward_kl else 'js',
                 'config': _sha256(base.directory / 'config.json'), 'precision': str(amp_dtype()),
                 'torch': str(torch.__version__), 'transformers': version('transformers'),
                 'objective': {name: _sha256(Path(__file__).with_name(name + '.py')) for name in
@@ -97,7 +98,7 @@ def train(parent, path, run, steps, rate, weight, save_every, stop, *, opening_w
         if stop.is_set():
             return
         teacher.load()
-        tutor = Tutor(teacher, tokenizer, opening_weight, guidance, teacher_prefix)
+        tutor = Tutor(teacher, tokenizer, opening_weight, guidance, teacher_prefix, forward_kl=forward_kl)
         markers = (*teacher.controls, *tokenizer.control_token_ids, 'CONTINUE_FINAL_MESSAGE_TAG')
         batch_size = BATCH
     if stop.is_set():
@@ -120,6 +121,8 @@ def main():
     parser.add_argument('--kd-weight', type=float, default=2., help='Live distribution loss weight per prompt')
     parser.add_argument('--opening-weight', type=float, default=0.,
                         help='Additional soft cross-entropy on the first public piece of each reached reply')
+    parser.add_argument('--forward-kl', action='store_true',
+                        help='Use KL(teacher || student) instead of Jensen-Shannon on live paths')
     parser.add_argument('--teacher-prefix', type=int, default=0,
                         help='Let LFM3 start the final public reply with up to N pieces; zero uses Waltzer')
     parser.add_argument('--teacher-instruction', type=Path,
@@ -145,7 +148,7 @@ def main():
             parser.error('Refusing to overwrite an unrelated run without a checkpoint')
         train(args.parent, args.plan, directory, args.steps, args.rate, args.kd_weight, args.save_every, stop,
               opening_weight=args.opening_weight, teacher_instruction=args.teacher_instruction,
-              teacher_prefix=args.teacher_prefix)
+              teacher_prefix=args.teacher_prefix, forward_kl=args.forward_kl)
     if stop.is_set():
         raise SystemExit(130)
 

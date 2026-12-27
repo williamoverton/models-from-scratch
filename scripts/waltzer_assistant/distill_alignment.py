@@ -124,8 +124,26 @@ def _with_remainder(probabilities: torch.Tensor) -> torch.Tensor:
     return torch.cat((probabilities, tail), dim=1)
 
 
-def divergence(scores, labels, first, last, ids, mass, ordinary, eod):
-    """Per-chunk Jensen-Shannon divergence, with gradients through *all* student factors.
+def _log_other(scores, norm, labels, first, last, ids, cumulative, ordinary, eod):
+    """Sum paths by where they first leave a chunk, avoiding 1 minus a near-certain probability."""
+    # Until the last token only the observed prefix continues. At the end,
+    # every explicitly aligned alternative belongs outside the remainder.
+    other = torch.cat((scores[:, :ordinary], scores[:, eod, None]), dim=1)
+    other.scatter_(1, labels.clamp_max(ordinary)[:, None], -torch.inf)
+    explicit = torch.where(ids < 0, labels[last, None], ids)
+    other[last[:, None], explicit.clamp_max(ordinary)] = -torch.inf
+    leave = other.logsumexp(1) - norm
+
+    # These are disjoint events: reach each position, then take an unlisted token.
+    chunks = torch.arange(len(first), device=first.device)
+    group = torch.repeat_interleave(chunks, last - first + 1, output_size=len(labels))
+    reach = (cumulative[:-1] - cumulative[first[group]]).float()
+    tail = norm.new_zeros(len(first)).scatter_add_(0, group, (reach + leave).exp())
+    return tail.clamp_min(1e-30).log()
+
+
+def divergence(scores, labels, first, last, ids, mass, ordinary, eod, *, forward_kl=False):
+    """Per-chunk Jensen-Shannon or KL(teacher || student) through all student factors.
 
     Scores are [active targets, vocab], after mixing the vocabulary and copy heads.
     `first` and `last` are inclusive indices into the row-major active targets.
@@ -139,8 +157,14 @@ def divergence(scores, labels, first, last, ids, mass, ordinary, eod):
     cumulative = torch.nn.functional.pad(realized.cumsum(0, dtype=torch.float64), (1, 0))
     prefix_lp = (cumulative[last] - cumulative[first]).float()
     final_lp = scores[last[:, None], ids.clamp_min(0)] - norm[last, None]
-    student = (prefix_lp[:, None] + final_lp).exp().masked_fill(ids < 0, 0.)
-    p, q = _with_remainder(student), _with_remainder(mass)
+    path = prefix_lp[:, None] + final_lp
+    q = _with_remainder(mass)
+    if forward_kl:
+        # Keep rare split paths in log space. Padded alternatives have zero teacher mass.
+        other = _log_other(scores, norm, labels, first, last, ids, cumulative, ordinary, eod)
+        logp = torch.cat((path, other[:, None]), dim=1)
+        return (q * (q.clamp_min(1e-30).log() - logp)).sum(1)
+    p = _with_remainder(path.exp().masked_fill(ids < 0, 0.))
     # Empty padding cells and a perfectly certain stop must have finite derivatives.
     log_mean = ((p + q) * 0.5).clamp_min(1e-30).log()
     left = p * (p.clamp_min(1e-30).log() - log_mean)

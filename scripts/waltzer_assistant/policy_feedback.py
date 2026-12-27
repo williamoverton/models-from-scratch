@@ -103,8 +103,9 @@ def play(model, tokenizer, episodes, held, markers, *, tutor):
 class Tutor:
     """Keep LFM3 resident and align its probabilities to the student's public byte paths."""
 
-    def __init__(self, teacher, tokenizer, opening_weight=0., guidance='', prefix_tokens=0):
+    def __init__(self, teacher, tokenizer, opening_weight=0., guidance='', prefix_tokens=0, *, forward_kl=False):
         self.teacher = teacher
+        self.forward_kl = forward_kl
         self.prefix_tokens = prefix_tokens
         self.system = [{'role': 'system', 'content': guidance}] if guidance else []
         self.stop = tokenizer.control_token_ids['<END_OF_DOCUMENT>']
@@ -156,8 +157,8 @@ class Tutor:
         return events, openings, sum(len(t.context) + len(t.answer) for t in turns)
 
 
-def _soft_loss(model, inputs, targets, events, tokenizer, opening):
-    """Return all-decision JS and, when requested, a separate first-choice soft cross-entropy."""
+def _soft_loss(model, inputs, targets, events, tokenizer, opening, forward_kl):
+    """Return the path divergence and, when requested, separate first-choice soft cross-entropy."""
     widths = torch.as_tensor(events.student, device=inputs.device)
     ends = widths.cumsum(0)
     start = inputs.size(1) - int(events.student.sum())
@@ -166,14 +167,15 @@ def _soft_loss(model, inputs, targets, events, tokenizer, opening):
         scores = model.scores(inputs, model.hidden(inputs), (torch.zeros_like(positions), positions))
     ordinary = len(tokenizer.vocabulary)
     stop = tokenizer.control_token_ids['<END_OF_DOCUMENT>']
-    js = divergence(scores, targets[0, start:], ends - widths, ends - 1,
-                    torch.as_tensor(events.ids, device=inputs.device, dtype=torch.long),
-                    torch.as_tensor(events.mass, device=inputs.device), ordinary, stop).mean()
+    distance = divergence(scores, targets[0, start:], ends - widths, ends - 1,
+                          torch.as_tensor(events.ids, device=inputs.device, dtype=torch.long),
+                          torch.as_tensor(events.mass, device=inputs.device), ordinary, stop,
+                          forward_kl=forward_kl).mean()
     if opening is None:
-        return js, None
+        return distance, None
     # The first public choice shares an exact byte boundary even when the sampled path diverges.
     public = torch.cat((scores[0, :ordinary], scores[0, stop, None]))
-    return js, -(opening * public.log_softmax(0)).sum()
+    return distance, -(opening * public.log_softmax(0)).sum()
 
 
 class Update:
@@ -182,6 +184,7 @@ class Update:
     def __init__(self, attempts, review, tokenizer, tutor, weight):
         self.tokenizer = tokenizer
         self.weight = weight
+        self.forward_kl = tutor is not None and tutor.forward_kl
         if tutor is None:
             self.rows = review
             self.events, self.openings, self.opening_weight = [], None, 0.
@@ -219,9 +222,9 @@ class Update:
             x, y = inputs[i:i + 1, :length], targets[i:i + 1, :length]
             if i < len(self.events):
                 target = self.openings[i] if self.openings is not None else None
-                js, opening = _soft_loss(model, x, y, self.events[i], self.tokenizer, target)
-                soft += js.detach()
-                loss = self.weight * js
+                distance, opening = _soft_loss(model, x, y, self.events[i], self.tokenizer, target, self.forward_kl)
+                soft += distance.detach()
+                loss = self.weight * distance
                 if opening is not None:
                     first += opening.detach()
                     loss = loss + self.opening_weight * opening
@@ -231,10 +234,10 @@ class Update:
                 hard += loss.detach()
             # Keep each review at 1/6 even when the four teacher gradients are absent.
             scaler.scale(loss / BATCH).backward()
-        ce, js, opening_ce = torch.stack([hard, soft, first]).tolist()
+        ce, distance, opening_ce = torch.stack([hard, soft, first]).tolist()
         self.metrics['replay_ce'] = ce / (len(self.rows) - len(self.events))
         if self.events:
-            self.metrics['live_jsd'] = js / len(self.events)
+            self.metrics['live_forward_kl' if self.forward_kl else 'live_jsd'] = distance / len(self.events)
         if self.openings is not None:
             self.metrics['opening_ce'] = opening_ce / len(self.events)
-        return (ce + self.weight * js + self.opening_weight * opening_ce) / BATCH
+        return (ce + self.weight * distance + self.opening_weight * opening_ce) / BATCH
