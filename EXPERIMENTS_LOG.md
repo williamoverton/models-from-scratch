@@ -5695,6 +5695,34 @@ The teacher wins 20 vs loses four **both-orders** examples against plain, 27 vs 
 
 Try retaining the full field student **plus half the change** made by the earlier penalty relative to the story checkpoint. Compare with simple averaging, keep the 62 reserved rows unchanged on the additive path, and never mix optimizer states. `add_delta.py` (`54dc3172fe61…`) passed Ruff and ty. These are inference candidates, not resumable training checkpoints or evidence that two capabilities automatically add together.
 
+### 08:32 UTC · The dialogue examples helped more than the assignment loss
+
+`focus-assignment-{live,plain}-20261227/step-1280.pt` (`1049ac2686d7`, `11f83974b7e1`), both 52,600 cumulative updates from `c9a33e66805a`. Matched `05a2bccf8189…` data, 3e-6, ordinary hard loss initially 0.171819 vs 0.171786 from separate FP16 slicing. The whole-answer path scored both assignments for Waltzer, recomputed each path for the backward pass and read 255,424 native LFM3 tokens. 931 vs 221 s, 4,633 vs 1,372 MiB peak, neither retried. Mean supervised loss 0.3257 vs 0.3254. No need to infer from loss; we have paired answers.
+
+| Development | Fields parent | Plain examples | Plus LFM3 assignment |
+|---|---:|---:|---:|
+| Everyday /192 | 61 | 64 | 64 |
+| Correct follow-up /96 | 21 | 24 | 24 |
+| Both turns /96 | 11 | 12 | 12 |
+| Wrong repeats on everyday follow-ups ↓ | 32 | 29 | 29 |
+| Controlled /672; complete /192 | 199; 18 | 211; 21 | 211; 21 |
+| Wrong controlled repeats ↓ | 134 | 128 | 131 |
+| Passage reading /384 | 204 | 204 | 206 |
+| Complete menus /203 | 102 | 93 | 94 |
+| Both service paths /96 | 36 | 37 | 38 |
+| Public services in both orders /1,413 | 485 | 459 | 461 |
+| Signed amounts /1,152 | 990 | 984 | 982 |
+| Public word problems correct both ways /512 | 439 | 428 | 424 |
+| Entire focus panel /2,304 | 1,352 | 1,296 | 1,291 |
+
+The two children agreed on **every everyday right/wrong decision** and produced the same text on 95 of 96 whole dialogues. Versus the parent, four follow-ups gained and one was lost. Dad packed the tent, not the “kit”. A guest likes cream but the host doesn't. It now chose the cheaper pack of notebooks. Yet a correct scarf became a “hugger”. The entire improvement in everyday turns came from follow-ups, with a paired interval of −1 to +7. Weak evidence for the examples and **no measurable benefit for a 4.2× more expensive objective here**. Do not reuse the whole-answer path just because a teacher is available.
+
+**What regressed?** Exact short extracts 100 → 64 (plain) or 65 (assignment) out of 192. Final inventory answers 33 → 17 or 14, with plans attempted 33 → 14 or 11. Arithmetic on the dedicated balance panel barely changed. On SGD the two children got arguments right at least as often given the correct name (805/807 vs 801), but identified the method less often (983/981 vs 1,018). Maintaining one skill score can hide a change in **when the model uses that skill**.
+
+**Next, try a short repair without resetting.** Start from the faster plain child, which still descends from both earlier LFM3 stages. `preserve-abilities.jsonl` `aa3590579da0…` (manifest `ad9aaa75153f…`), 576 updates at 3e-6. Each batch repeats a teacher-aligned pair of signatures, one ask-or-known anchor and one public equation. Add one worked-or-direct numerical example and one short reading/role label from existing training-only archives. Of 3,456 distinct prefixes, 2,304 deliberately rehearse earlier stages, 1,152 are new to this path since the handoff. 28,128 active targets, 288 with a THINK block. Compare 1.5× teacher choice weighting against the same examples without the extra term. In parallel with planning this course, a separate shorter public **live demonstration** trial has started from the field student, not from either dialogue child.
+
+**Reproducibility:** pinned `lfm3-live-20261226/continuations/fields.json` (`6d5ba8ce85b8…`) locally. Each parent, tokenizer, trainer and data digest checked against recorded identities. From the 44,600-update assistant to the field checkpoint: 6,720 updates on 40,320 examples, 259,803 supervised tokens, 4,928 aligned decisions with 556,351 native teacher inputs and 789 logged training seconds. This is the cost of the retained path, not of finding it. No weights, optimizer state or training text in Git.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
