@@ -100,16 +100,16 @@ class Decoder:
         norm = torch.logaddexp(scores[:, :self.ordinary].logsumexp(1, keepdim=True), scores.gather(1, boundary))
         return choice, scores.gather(1, choice) - norm
 
-    def _start(self, row, prompt):
+    def _start(self, row, prompt, path):
         """Run unpadded native prefill. Limit temporary workspace without changing context."""
-        ids = torch.tensor([prompt], dtype=torch.long, device='cuda')
+        ids = torch.tensor([prompt + path if path else prompt], dtype=torch.long, device='cuda')
         cache = None
         for part in ids.split(512, dim=1):
             output = self.model.model(part, past_key_values=cache, use_cache=True)
             cache = output.past_key_values
-        self.cache.import_row(row, cache, len(prompt))
+        self.cache.import_row(row, cache, ids.size(1))
         self.used[row].zero_().scatter_(0, ids[0], True)
-        self.boundary[row] = self.close
+        self.boundary[row] = self.stop if self.close in path else self.close
         scores = self.model.lm_head(output.last_hidden_state[:, -1])
         choice, value = self._sample(scores, self.used[row:row + 1], self.boundary[row:row + 1])
         self.tokens[row].copy_(choice[0])
@@ -143,21 +143,19 @@ class Decoder:
         self.graph.replay()
 
     @torch.inference_mode()
-    def draw(self, prompts, pause, seed):
-        """Refill finished lanes immediately. Return over-capacity prefixes for native continuation."""
+    def draw(self, prompts, paths, probabilities, remaining, pause, seed):
+        """Refill finished lanes immediately. Keep full prefixes for the next cache size."""
         torch.cuda.manual_seed(seed)
-        paths = [[] for _ in prompts]
-        probabilities = [[] for _ in prompts]
-        remaining = iter(i for i, p in enumerate(prompts) if len(p) < self.capacity)
+        remaining = (i for i in remaining if len(prompts[i]) + len(paths[i]) < self.capacity)
         active = {}
         free = list(reversed(range(self.batch)))
         while not pause.is_set():
             while free and (index := next(remaining, None)) is not None:
                 row = free.pop()
-                first, value = self._start(row, prompts[index])
+                first, value = self._start(row, prompts[index], paths[index])
                 paths[index].append(first)
                 probabilities[index].append(value)
-                if first == self.stop or len(prompts[index]) + 1 >= self.capacity:
+                if first == self.stop or len(prompts[index]) + len(paths[index]) >= self.capacity:
                     free.append(row)
                 else:
                     active[row] = index
@@ -173,4 +171,3 @@ class Decoder:
                 if token == self.stop or len(prompts[index]) + len(paths[index]) >= self.capacity:
                     free.append(row)
                     del active[row]
-        return paths, probabilities

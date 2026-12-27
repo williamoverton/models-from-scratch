@@ -112,6 +112,36 @@ def generate(teacher, prompt, pause, seed):
     return outputs[0, len(prompt):].tolist()
 
 
+@torch.inference_mode()
+def draw_group(teacher, prompts, lanes, lane_tokens, pause, seed):
+    """Reuse the same KV memory for fewer, longer requests. Only EOS ends a demonstration."""
+    paths = [[] for _ in prompts]
+    sampled = [[] for _ in prompts]
+    pending = list(range(len(prompts)))
+    # Rebuild longer caches by prefilling the original prompt and every sampled token.
+    while lanes and pending and not pause.is_set():
+        size = min(lane_tokens, teacher.model.config.max_position_embeddings)
+        if any(len(prompts[i]) + len(paths[i]) < size for i in pending):
+            decoder = Decoder(teacher, min(lanes, len(pending)), size)
+            decoder.draw(prompts, paths, sampled, pending, pause, seed)
+            del decoder
+            pending = [i for i in pending if not paths[i] or paths[i][-1] != teacher.stop]
+            print('DECODED', len(paths) - len(pending), 'of', len(paths), 'cache', size,
+                  'pieces', sum(map(len, paths)), flush=True)
+        if size == teacher.model.config.max_position_embeddings:
+            return paths, sampled
+        lane_tokens *= 2
+        lanes //= 2
+        # The next source group uses the next sequential seed, not this continuation stream.
+        seed += 1 << 32
+    # Native generation is also the reference path when no graph slots were requested.
+    for i in pending:
+        if pause.is_set():
+            break
+        paths[i].extend(generate(teacher, prompts[i] + paths[i], pause, seed + i))
+    return paths, sampled
+
+
 def align(teacher, tokenizer, support, limit, case, native, generated, sampled):
     """Train both text spans and map the native transitions to Waltzer's own control vocabulary."""
     record = {'id': case['id'], 'source': case['source'], 'turn': (len(case['messages']) + 1) // 2,
@@ -165,7 +195,7 @@ def align(teacher, tokenizer, support, limit, case, native, generated, sampled):
     return record, arrays
 
 
-def prepare(lab, requests, directory, until, batch_size, lanes):
+def prepare(lab, requests, directory, until, batch_size, lanes, lane_tokens):
     """Resume at the next original request, leaving each completed lesson available for repeated study."""
     base = ToolBase.load(lab / 'base')
     base.read_tokenizer()
@@ -186,7 +216,7 @@ def prepare(lab, requests, directory, until, batch_size, lanes):
         return
     teacher.load()
     version = _sha256(Path(__file__))
-    decoder = None
+    engine = _sha256(Path(__file__).with_name('conversation_decode.py'))
     print('TEACHER', version, 'from', cache.count, 'requests', cache.position, flush=True)
     with requests.open('rb') as stream:
         for _ in range(cache.position):
@@ -205,28 +235,22 @@ def prepare(lab, requests, directory, until, batch_size, lanes):
             if not cases:
                 raise ValueError('No more training conversations')
             seed = manifest['seed'] + cache.position
-            if lanes:
-                if decoder is None:
-                    with torch.inference_mode():
-                        decoder = Decoder(teacher, lanes, base.config.context_length)
-                generated, sampled = decoder.draw(prompts, pause, seed)
-                # Give native continuation the entire cache budget once all fast lanes have drained.
-                for i, path in enumerate(generated):
-                    if not pause.is_set() and (not path or path[-1] != teacher.stop):
-                        decoder = None
-                        print('CONTINUING', cache.position + i, 'prefix', len(prompts[i]) + len(path), flush=True)
-                        path.extend(generate(teacher, prompts[i] + path, pause, seed + i + 1))
-            else:
-                generated = [generate(teacher, prompts[0], pause, seed)]
-                sampled = [[]]
+            generated, sampled = draw_group(teacher, prompts, lanes, lane_tokens, pause, seed)
             draw_seconds = monotonic() - start
             before = cache.count
             for case, native, path, logs in zip(cases, prompts, generated, sampled, strict=True):
                 if pause.is_set() and (not path or path[-1] != teacher.stop):
                     break
                 row, lesson = align(teacher, tokenizer, support, base.config.context_length, case, native, path, logs)
-                row.update(version=version, seed=seed, batch=len(prompts), lanes=lanes,
-                           generation_s=draw_seconds / len(prompts))
+                if row['status'] == 'student_context':
+                    # Preserve the intact native turn for later study without claiming Waltzer saw it.
+                    archive = directory / 'over-context'
+                    archive.mkdir(exist_ok=True)
+                    payload = np.asarray(path, dtype='<i4').tobytes()
+                    publish(archive / f'{cache.position:08d}.i32', payload)
+                    row['native_sha256'] = sha256(payload).hexdigest()
+                row.update(version=version, engine=engine, seed=seed, batch=len(prompts), lanes=lanes,
+                           lane_tokens=lane_tokens, generation_s=draw_seconds / len(prompts))
                 cache.commit(row, lesson)
             print('SAVED', cache.count, 'requests', cache.position, 'accepted', cache.count - before,
                   'thinking+answer', cache.tokens, 'generated', sum(map(len, generated)), 'draw_s', round(draw_seconds, 2),
@@ -245,9 +269,11 @@ if __name__ == '__main__':
     parser.add_argument('--until', type=int, required=True, help='Cumulative number of complete lessons')
     parser.add_argument('--batch-size', type=int, default=32, help='Requests per scoring group')
     parser.add_argument('--lanes', type=int, default=8, help='Concurrent native decode slots; 0 uses Transformers generate')
+    parser.add_argument('--lane-tokens', type=int, default=8192,
+                        help='Initial KV positions per lane. Longer turns continue in larger caches.')
     args = parser.parse_args()
-    if args.batch_size < 1 or args.lanes < 0 or args.until < 1:
-        parser.error('Expected positive batch size and target, and nonnegative lanes')
+    if args.batch_size < 1 or args.lanes < 0 or args.until < 1 or args.lane_tokens < 256:
+        parser.error('Require a positive group and target, nonnegative lanes and room for the sliding window')
     args.directory.mkdir(parents=True, exist_ok=True)
     with lock_run(args.directory):
         prepare(**vars(args))
