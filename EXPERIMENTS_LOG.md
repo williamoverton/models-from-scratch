@@ -6362,6 +6362,26 @@ The teacher probabilities refer to **LFM3's pieces** of the same sampled bytes, 
 
 Both children predicted the teacher's ordinary tokens better in each of the 16 examples, not just on the longest examples. Neither ranked the true thought ending first on any of them. Even with correct history, the 48-update child's answer stop fell from first place on 14 examples to 9. Improving the text distribution and learning when to stop are different outcomes.
 
+### 14:48 UTC · Matched on-policy result: longer replies, no reliable multi-turn improvement
+
+**Keep the chat default.** On the reserved 20 requests, the 48-update child answered three questions that its immediate parent lost to unfinished thoughts. It never entered THINK on this panel. That is a different behavior from learning to close a thought. On the separate reasoning-prone branch we repeated two preselected failures (rows 8 and 11) before and after the four updates. Both attempts on both checkpoints ran out of context *inside* THINK.
+
+| Frozen checkpoint | Supplied history: finished / 20 | Fully useful / partial / zero | Own history: finished / 10 | Own history: at least partial / 10 |
+|---|---:|---:|---:|---:|
+| Chat default, focus-tool-direct 6000 | 20 | 0 / 2 / 18 | 10 | 0 |
+| Low-effort parent, steady 88 | 17 | 0 / 1 / 19 | 5 | 0 |
+| On-policy child, 48 | 20 | 1 / 2 / 17 | 7 | 0 |
+
+**How to read this.** The ten replays are the follow-up subset of the same 20 conversations, not ten more independent requests. We supplied the original users and let each assistant produce its own preceding answers. We matched IDs, user order, decoding code and per-turn seeds across all three checkpoints. Five separate blind review packets shuffled the three candidates per request. A failed conversation got zero, including any that never reached the final user. One model judge per item, not human or expert grading. The one full-credit answer distinguished threatened from endangered under US law. A single such judgment on a difficult mixed panel is weak evidence.
+
+**What changed?** Among the 17 fixed cases both parent and child completed, median answer length rose from 8 to 91 re-encoded tokens. The child was longer on 16. In the ten replays it finished four conversations the parent had failed, lost two that the parent had finished, and both failed one. All three of the child's replay failures exhausted context in answer text before the last request. The parent's five replay failures were all unclosed thoughts. A longer answer and a lower loss on the teacher's text did not establish better reasoning.
+
+**Tool control.** The shared sampler replayed all 224 original parent records identically, including malformed calls. Both models kept 18/32 exact calls in both orders. Ignoring surrounding whitespace on the extracted-span task gives 8/32 → 7/32 rather than the strict 0 → 0. No suitable tool: 16 → 18 actual call proposals, 1 → 0 malformed attempts. No calls were executed.
+
+**What to try next, not yet tested.** Mix complete teacher turns with on-policy feedback about early mistakes. Keep the teacher's real closing transitions in each training block. Look for an increase in spontaneous *completed* thought-and-answer turns, not merely fewer openings or longer replies. Retain the same tool controls and use a new blind block.
+
+**Receipts.** Under `trained-models/waltzer/conversation-20261227/`, `op-holdout-{default,before,op48}.json` (`a8ee61d2b771…`, `c06a1ea4f99d…`, `879a67d54b81…`), `op-heldout-{fixed,rollouts}-grades.json` (`4eed5f11c2e9…`, `d1794c9c0777…`), `op-stress-thinker-{before,after}.json` (`5b9310ec518f…`, `4f885afcf93c…`) and `retention-op-before.json` (`6b6fd4576353…`). Both children have an intact optimizer and a `latest.pt` linked to their frozen endpoint. Next source rows 531 and 503, respectively. Both local GPU scopes were inactive by 14:47:40 UTC. No model was promoted.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
