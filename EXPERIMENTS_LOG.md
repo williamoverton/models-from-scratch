@@ -6642,6 +6642,39 @@ Only **24/64 groups** contributed a policy gradient. Starting later did not auto
 
 **Student cost.** RL 192.63 s vs control 16.90 s, excluding the common teacher and held-out comparisons. Both peaked at 3,125 MiB and recovered two FP16 overflows. The RL arm sampled 15,277 tokens. Its last seven whole-task groups averaged 311 tokens per attempt versus 33 for the first 25. On the tiny eight-request checks each child completed one single-call task and no chains. Score the frozen models on the full development panels before drawing conclusions.
 
+### 21:10 UTC · More explicit thinking after a result, no clear gain from RL
+
+The user requested the GPU for gaming. Stopped the evaluation job and released the RTX 2080. Both 128-update runs had finished. The full multi-call comparison and decision probabilities below are saved under `trained-models/waltzer/tool-rl-20261227/`. The parent finished the single-call panel (158/384 initial calls, 16/384 strict completions). Interrupted the RL single-call panel. Neither the matched single-call comparison nor the new sampled transfer panels are complete. No checkpoint promotion or automatic restart.
+
+**Multi-call development.** Same sampler and seeds, 128 requests from 24 schemas held out of this continuation, not necessarily earlier training. A proposed call only reveals the recorded observation when the operation and arguments match. No external actions. Counts use the original order unless stated otherwise.
+
+| Measure /128 | Parent | Same lessons, no RL | Lessons + RL |
+|---|---:|---:|---:|
+| Exact first call | 51 | 51 | 52 |
+| Exact first call in both menu orders | 34 | 37 | 38 |
+| First two calls correct | 16 | 16 | 16 |
+| All required calls correct | 8 | 8 | 8 |
+| All required calls correct in both orders | 4 | 1 | 1 |
+| Strict completion | 0 | 1 | 1 |
+| Full answer credit after blinded review | 1 | 2 | 2 |
+| Attempted a call or returned an invalid turn with the first tool removed | 128 | 128 | 128 |
+
+The two children gave identical recorded outcomes on 126/128 original requests. Both reopened the same ticket correctly after checking the recurrence, but failed with the menu reversed. No model solved a chain strictly in both orders. The parent and both children proposed 126 calls and produced two invalid turns after tool removal. Another operation might sometimes be useful, so this is not 128 proven harmful actions.
+
+**Check the grader.** Ten requests had at least one final text reply following all required calls. I shuffled and deduplicated the 14 different answers by request. A model reviewer saw the question, observations, reference and anonymous answers, not which checkpoint generated them. It accepted “Finding: R521 uniquely matches the sheet and both upright marks.” despite the extra label, and credited the parent's correctly reported trim fault. This secondary measure is subjective. Each model failed to complete the required calls on 120/128 cases, though not the same 120. In the single-call panel the parent included the normalized tool result in 134 answers but earned only 16 strict completions. A copied value isn't always a correct answer, but the language reward misses real successes.
+
+**What opened and closed mean.** Count an opening when Waltzer samples `<THINK>`, a close when it samples `<END_THINK>`. Across 388 original and reversed multi-call decisions per model, the parent opened none, control opened six and closed four, RL opened five and closed four. All four completed blocks in each child led to an answer before the required evidence was collected. The RL model used the available context without closing on the derivative-offset task. Neither child's strict success used THINK.
+
+**Separate model preference from sampling.** Feed each identical correct prefix through each checkpoint. Measure the first-token probability among legal choices, then count prefixes where THINK still has nonzero probability at temperature 0.9, top-50 and top-p 0.95. This supplies correct earlier calls, so it includes states the model cannot reliably reach by itself.
+
+| Decision | Mean raw THINK, parent → RL | Retained by sampler, parent / control / RL |
+|---|---:|---:|
+| First call, 512 requests | 0.00454% → 0.0462% | 0 / 0 / 0 |
+| Need another call, 219 states | 0.000028% → 10.71% | 0 / 146 / 145 |
+| Need the final answer, 512 states | 0.00064% → 3.20% | 0 / 155 / 153 |
+
+With no tools, THINK survived on none of 80 supplied-history reading turns and just one of 72 arithmetic questions for each model. The increased probability after observations is shared by the two children. It does not show RL caused it, or that more explicit reasoning improved decisions. The next comparison should distinguish choosing the next operation from returning a correct result in different words. First address the reward that rejects valid answers, and measure whether a block actually improves the next choice before scaling up sampling.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
