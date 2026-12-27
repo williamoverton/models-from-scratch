@@ -5814,6 +5814,26 @@ Within the woven pair, LFM3 recovered eight public calls over the control, losin
 
 **Next independent training path.** Revisit the 46,136-update dialogue student `59c263c62135…`. It completed 31 controlled groups instead of the integrated student's 20 and repeated itself less, but solved just 76 complete menus, including only 22/100 with three arguments. Keep that student and its optimizer. Apply the same two positive lessons (`equation-public.jsonl`, `field-views.jsonl`) at their original rates and decision weights using the tracked runner. Of 6,144 equation-course rows, 1,105 repeat prefixes from `preserve-exposure.jsonl`, including 768 new-task positions, not just reviews. All 3,456 field-course rows are different from both earlier stages. None of the three plans contains an exact prompt from the new formatting panel. This tests a shorter route, not a pure controlled change to a single variable.
 
+### 09:27 UTC · Better at copying the whole phrase, still not at transforming it
+
+`policy-exact-{live,labels}-20261227/step-240.pt` (`0fb1240f36db`, `ace2cffa638c`), both from `e170185d7622` to 53,416 cumulative, same first supervised CE 0.93454003. Live 49 seconds/4,637 MiB/two retries, ordinary 41 seconds/1,339 MiB/one retry. Both consumed all 1,231,512 plan bytes. The live arm used all 468 decisions including 86 stop/continue choices. Six pairs had no shared text boundary and still learned from the reference.
+
+| Held-out instruction development | Original | Integrated | Labels | + LFM3 |
+|---|---:|---:|---:|---:|
+| Literal answers /256 | 25 | 48 | 64 | 63 |
+| Answer occurs verbatim in request /187 | 25 | 48 | 63 | 62 |
+| Must produce a different string /69 | 0 | 0 | 1 | 1 |
+| Both instructions, familiar writers /36 | 0 | 0 | 1 | 1 |
+| Both instructions, unused writers /92 | 2 | 5 | 6 | 7 |
+| Same output for both requests /128 | 37 | 58 | 61 | 57 |
+| Invalid /256 | 14 | 3 | 2 | 2 |
+
+For example, `Garden` became `Garden veggie pizza`. A balance of `$86.20` became `86.20` on request, instead of `62`. But exactly one of the 69 answers that **wasn't** in the request succeeded on either treatment: adding `@` to a handle. No student got both instructions right on any of eight capitalization-only pairs. The teacher gained 15 exact answers over the integrated student [6, 24] but only three whole pairs [−2, 8], resampling whole situations within writer. The two treatments returned identical strings on 239 of 256 turns, and disagreed on correctness on only three. Evidence for the examples, not for LFM3 on this choice.
+
+**Cost elsewhere.** Both went 64 → 60 everyday, 24 → 22 follow-ups, 12 → 13 whole chats, with the same new control failure. Controlled accuracy fell from 213 to 202 and signed balances 1,003 → 975 (no sign group improved). Both word-problem formats 432 → 420/421 for labels/teacher. In the separate 192 short extraction tasks, literal answers rose 65 → 74/73 while case- and whitespace-insensitive answers fell 136 → 132/131.
+
+The original reason to protect routing was borne out. On public service dialogues the teacher child filled arguments correctly given the name more often (807 → 825), **but picked the method less often** (1,008 → 918). Both-order calls 481 → 428: 61 lost, eight gained, 11 services worse and none better. Ordinary training also fell to 436. Keep the integrated parent. A clean label-copy task is not a substitute for chat and tool rehearsal.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
