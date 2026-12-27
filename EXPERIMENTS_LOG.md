@@ -6134,6 +6134,35 @@ No reply caps or forced controls. The faster-adapting child had three context ex
 
 **Next comparison.** Keep every hard label and aligned distribution, but account for the three structural choices once per turn rather than only once among thousands of tokens. Add 0.02 times the hard loss at each of THINK, END_THINK and EOD. Compare to the unweighted one-conversation schedule on identical demonstrations. Don't force THINK or impose a length at inference.
 
+### 11:42 UTC · 100 full replies, including 40 follow-ups
+
+114 real requests generated **348,822 native tokens**. Fourteen completed teacher turns exceeded the 8,192-position student context. They account for 131,261 of those tokens. This is the biggest measured data loss. Started retaining over-context native paths at source row 55, verified each of the next seven against its digest and output length. The earlier seven have counts only. No lesson was cut to fit.
+
+The 100 that fit are 77 WildChat, 17 OpenAssistant and six Dolly. The 253,410 student targets break down as 150,920 thinking, 102,190 answer, 300 controls. Median 1,121.5 thinking and 883 answer tokens. Even the shortest thought was 224 tokens. The teacher used 13–4,039 student tokens for the answer. Asking whether the teacher really had such short answers was the right question: **the earlier experiment wasn't measuring native LFM3 behavior**.
+
+Resumed both children to the exact same teacher prefix `c6037ed4d774…`: `step-25.pt` `7b8844bd8657…` (44.34 training seconds), higher update rate `step-100.pt` `67701a6cd982…` (44.10 s). No retries. Interactive chat on `step-12` still couldn't write about dogs or label a five-point scale. Reset did clear the history. No THINK appeared on those two prompts.
+
+**Where time goes.** The 48-request group at row 55 ran 16×4,096 → 8×8,192 → 4×16,384 → 2×32,768 slots. It completed 35, then 42, then 47, then all 48. 154,597 generated in 442.05 sampling seconds, 462.08 seconds including scoring and saving. 349.7 native generated tokens/s and 254.6 usable targets/s of sampling. 4,270 MiB peak allocated. Mean absolute log probability discrepancy from independently scoring accepted prefixes was 0.00172 nats, worst 0.05522. The next group of ten slowed to 117.9 usable targets/s. Different requests, not a controlled speed ratio. Schedule complete groups of **requests** next rather than backfilling single-item batches for an exact usable count.
+
+**Research update:** [Li et al., Solving Without Stopping](https://arxiv.org/abs/2609.37326) found that on-policy training could fail to teach new stops in 0.6B–4B reasoning students. [He et al.](https://arxiv.org/abs/2611.19925) separately distilled stop vs continue probabilities. [Brown et al., Settle](https://arxiv.org/abs/2609.38997) trained the existing end-of-thinking marker with a regularizer on other predictions. Different models, problems and training setups. Here the teacher has provided **real positive stops**, so first try weighting those labels. Also measure the chance of surviving earlier positions on the same correct prefixes. Don't cut off solutions, use a correctness oracle or assume that longer is better.
+
+### 11:50 UTC · Does explicit supervision change the decision to think?
+
+Yes. On 32 new teachers' turns after 48 demonstrations, the marker-weighted student could actually select THINK. Each row uses the same prefix at each position. This is **not** answer accuracy. The runs repeated the parent measurement to within 2e-8 in the reported averages (`transfer-48-a.json` `830134c5bbcf…`, `transfer-48-b.json` `ed6027cc8c87…`).
+
+| 48 lessons except parent | Thinking NLL | Answer NLL | THINK in top 50 | END_THINK in top 50 | Mean P(correct EOD) |
+|---|---:|---:|---:|---:|---:|
+| Parent | 3.0984 | 2.9507 | 0/32 | 0/32 | .759 |
+| 5e-6, batch four | 3.0775 | 2.9363 | 0/32 | 0/32 | .732 |
+| 3e-5, batch one | 2.8377 | 2.7601 | 0/32 | 0/32 | .275 |
+| Same plus marker weight .06 | 2.8709 | 2.7879 | 30/32 | 17/32 | .682 |
+
+The two higher-rate students both learned the text. The one with no extra marker loss became **less** likely to open THINK than before. With the new loss the median rank for THINK was 1, but for END_THINK it was still 49. Mean probability of closing at the true boundary was only .00531. After resuming `conversation-boundaries-20261227` from `step-48` `b17615504eab…` to `step-100` `a6d43fc125c6…` (44.55 s, zero skips), sampled the first four real development requests without supplying a thought. All four started THINK, three reached answers after 10, 210 and nine reasoning tokens. On the other request Waltzer used 8,156 re-encoded thinking tokens and ran out of context. These are format gains, not a useful assistant yet. In particular it gave one digit when asked for descriptions of a rating scale.
+
+**Next tests:** the current sampler discourages copying loops in the answer, not during the newly long THINK phase. Compare the same four draws with normal text penalties in both phases. Keep tool calls exempt, including when a name or number just occurred in thinking. Separately, compare a student trained to predict when the teacher wants to *continue*, not just the two stop positions. Across the first 100 complete demonstrations, LFM3's mean probability of the two actual stops was .906 and .942. On earlier aligned 1:1 positions, the product of the probabilities of continuing averaged .951 and .910. Don't treat unprojected split-token stops as negative labels.
+
+**Retention control before changing sampling.** Sampled 224 real first-turn requests including paired conditions (`retention-parent.json` `e77a7dd78f8b…`). Original assistant: 44/64 exact BoolQ, 18/32 correctly missing SQuAD, 0/32 strictly matching a listed span but 9/32 ignoring surrounding whitespace only. APIGen proposed the exact call in 19/32 normal and 19/32 reversed menus, both orders on 17/32. 26/32 complete text replies with the tool absent. Twelve groups met all three tool checks. This is not a test of the quality of a refusal. One malformed proposal in the reversed menus. No tools were executed.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
