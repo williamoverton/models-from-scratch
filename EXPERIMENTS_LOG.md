@@ -5859,6 +5859,27 @@ The shorter option recovered 27 complete menus and lost six. Both-order public c
 
 **Final development comparisons.** Run the planned midpoint and additive anti-repeat comparisons, the field/earlier-dialogue midpoint, and one 50:50 average of the two complete routes above. These last two routes have exactly the same number of correct menus but disagree on 12 requests. Does averaging preserve the short route's conversation strengths without its cost to tool calls? The averages are for inference only. Also give the earlier eight-piece on-policy LFM3 branch (`ddaa8c9da1bf…`, 14 whole dialogues but four broken replies) the already frozen 576-update review at its original 3e-6 and 1.5 weight. No changes to the decoding policy or final tests.
 
+### 09:45 UTC · Suppressing an echo rarely fixes the follow-up
+
+Two read-only FP32 combinations of the field and negative-example branches. `blend-slots-anti-20261227/midpoint.pt` `ce14dc15a1d0…` is their 50:50 average. `blend-slots-correction-20261227/residual.pt` `232b2ca789dd…` retains all the field weights and adds half of the negative-example update since their common story ancestor, leaving reserved rows unchanged. Neither has an optimizer or a training cursor.
+
+| Development | Field | Average | Add half update |
+|---|---:|---:|---:|
+| Everyday turns; follow-ups; whole | 61; 21; 11 | 63; 23; 12 | 62; 23; 12 |
+| Wrong everyday repeats | 32 | 29 | 30 |
+| Wrong controlled repeats | 134 | 118 | 112 |
+| Controlled turns; whole groups | 199; 18 | 202; 15 | 207; 16 |
+| Reading /384 | 204 | 194 | 193 |
+| Signed amounts; complete groups | 990; 259 | 995; 261 | 1,008; 269 |
+| Both word-problem formats /512 | 439 | 417 | 430 |
+| Both service paths /96 | 36 | 40 | 34 |
+| All four menu orders /203 | 102 | 92 | 94 |
+| Public calls exact in both orders /1,413 | 485 | 459 | 467 |
+
+The midpoint broke six existing everyday echoes, the additive treatment five. Each produced only **one** correct new answer from those broken echoes. Each introduced three new wrong repeats. The additive update did solve ten more complete sign groups without losing one, but cost eight menu groups, 18 public calls, eleven reading answers and two complete controlled groups. Neither displaces the integrated student. On the evidence check the average preferred the correct passage location on 497/640 questions, put it first on 139, answered exactly on 134. Changing the preferred location alone would not have answered the question.
+
+**Last paired recovery question.** The short-route 47,160-update student lost nine complete controlled groups during the field-only course. Rather than chain more updates onto that decline, take `bda1f0b3d1df…` itself through the 576-step combined review instead. Same review as the eight-piece branch. 2,843/3,456 review prefixes new to the short route, 613 repeated. Compare before and after, keeping both students regardless of outcome. This tests the whole review recipe: the examples and learning rate both differ from the field-only continuation.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
