@@ -195,7 +195,7 @@ def align(teacher, tokenizer, support, limit, case, native, generated, sampled):
     return record, arrays
 
 
-def prepare(lab, requests, directory, until, batch_size, lanes, lane_tokens):
+def prepare(lab, requests, directory, until, source_rows, batch_size, lanes, lane_tokens):
     """Resume at the next original request, leaving each completed lesson available for repeated study."""
     base = ToolBase.load(lab / 'base')
     base.read_tokenizer()
@@ -212,7 +212,11 @@ def prepare(lab, requests, directory, until, batch_size, lanes, lane_tokens):
     pause = Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: pause.set())
-    if cache.count >= until:
+    def remaining():
+        """Count whole input groups for throughput or exact usable lessons for a fixed comparison."""
+        return until - cache.count if until is not None else source_rows - cache.position
+
+    if remaining() <= 0:
         return
     teacher.load()
     version = _sha256(Path(__file__))
@@ -221,11 +225,11 @@ def prepare(lab, requests, directory, until, batch_size, lanes, lane_tokens):
     with requests.open('rb') as stream:
         for _ in range(cache.position):
             next(stream)
-        while cache.count < until and not pause.is_set():
+        while remaining() > 0 and not pause.is_set():
             start = monotonic()
             cases, prompts = [], []
             width = batch_size if lanes else 1
-            for _ in range(min(width, until - cache.count)):
+            for _ in range(min(width, remaining())):
                 line = stream.readline()
                 if not line:
                     break
@@ -266,13 +270,16 @@ if __name__ == '__main__':
     parser.add_argument('lab', type=Path)
     parser.add_argument('requests', type=Path)
     parser.add_argument('directory', type=Path)
-    parser.add_argument('--until', type=int, required=True, help='Cumulative number of complete lessons')
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument('--until', type=int, help='Cumulative number of complete lessons')
+    target.add_argument('--source-rows', type=int, help='Cumulative number of requests including over-context turns')
     parser.add_argument('--batch-size', type=int, default=32, help='Requests per scoring group')
     parser.add_argument('--lanes', type=int, default=8, help='Concurrent native decode slots; 0 uses Transformers generate')
     parser.add_argument('--lane-tokens', type=int, default=8192,
                         help='Initial KV positions per lane. Longer turns continue in larger caches.')
     args = parser.parse_args()
-    if args.batch_size < 1 or args.lanes < 0 or args.until < 1 or args.lane_tokens < 256:
+    count = args.until if args.until is not None else args.source_rows
+    if args.batch_size < 1 or args.lanes < 0 or count < 1 or args.lane_tokens < 256:
         parser.error('Require a positive group and target, nonnegative lanes and room for the sliding window')
     args.directory.mkdir(parents=True, exist_ok=True)
     with lock_run(args.directory):
