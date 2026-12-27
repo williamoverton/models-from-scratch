@@ -4939,6 +4939,32 @@ For a public event the teacher favors but Waltzer considers almost impossible, J
 
 `focus-coqa-20261227.jsonl` (`74426f131dae`), provenance `anchored/focus-coqa-20261227.sources.json` (`65a4b5d74b0c`). Keep each whole passage, the original question sequence and preceding human replies. Supervise one short answer per story with its real stop, maximum 512 tokens for the whole record. 768 first turns, 1,792 second, 896 third, 384 fourth and 256 fifth. Of these 4,096 answers, 3,046 are literal strings in the passage and 507 are yes/no. Keep valid repetitions. Two stories plus four archived tool, arithmetic and evidence rows per update. 2,048 updates, 81,851 targets. This arm tests practice with clean histories; development still feeds back the student's own replies.
 
+### 02:57 UTC · The recovery pass teaches arithmetic, not a general conversation repair
+
+All three completed the same 3,072-step plan. Directly from the original parent `focus-retain-control-20261227` (`c38eb8322269`, 263.35 s), after the 500-step rehearsal `focus-retain-replay-20261227` (`b55fac3165c6`, 265.46 s), and after the 500-step LFM3 arm `focus-retain-live-20261227` (`4a59c4f42f3c`, 263.55 s). One FP16 retry each.
+
+| Development | Original | Direct recovery | After rehearsal | After LFM3 |
+|---|---:|---:|---:|---:|
+| Everyday /192 | 52 | 57 | 55 | 55 |
+| Follow-ups /96 | 20 | 20 | 19 | 19 |
+| Both turns /96 | 7 | 9 | 9 | 9 |
+| Wrong verbatim repeats /96 | 28 | 33 | 37 | 37 |
+| Controlled /672 | 209 | 182 | 188 | 189 |
+| Strict extract /96 | 0 | 15 | 14 | 14 |
+| Ignoring edge whitespace /96 | 33 | 17 | 16 | 16 |
+| Arithmetic /1,152 | 650 | 964 | 969 | 968 |
+| Complete arithmetic groups /384 | 140 | 243 | 246 | 245 |
+| All tool orders /203 | 101 | 86 | 86 | 84 |
+| Both tool paths /96 | 33 | 35 | 35 | 34 |
+| Premature proposals /96 | 29 | 15 | 16 | 15 |
+| Focus /2,304 | 1,291 | 1,334 | 1,321 | 1,327 |
+
+**The substantial arithmetic gain was also present with no prior teacher stage.** Of 96 operand sets the direct pass improved 88 and worsened none (+314 individual answers, paired bootstrap +279 to +349). It used a private operation in 710 rather than 421 arithmetic answers. In reworded two-event stories 54/96 groups passed all signs versus 12 previously, but for reworded one-event stories this was just 1/96. Not general mathematical reasoning. The two anchored children now give identical replies across both turns of 93/96 everyday dialogues. Direct recovery is a useful candidate for further work, not an automatic promotion: it lost 15 ordering groups, and the extraction improvement is mostly formatting.
+
+**Next live course frozen.** `anchored/reask.jsonl` (`1ff658394fd1`, origin map `72e111db83c9`). 6,144 conversations including 1,024 pairs of distinct SQuAD training questions with disjoint answers on the same paragraph. Keep the paragraph on the first turn and the original question and instruction on each. No live labels. On the second turn the teacher sees Waltzer's actual first answer. The right answer is still in the paragraph even if that first answer was wrong. Also 768 Forage threads, 108 earlier independently written conversations, and ordinary instruction, science, maths and chat requests. No normalized user message repeats in the plan. Two fresh review slots per update, 575 private operations and 741 tool proposals across 3,072 targets.
+
+**Runtime note.** Transformers rejected `use_model_defaults` before the first update. Use `GenerationConfig` with explicit greedy decoding, temperature 1 and repetition penalty 1 instead of inheriting LFM3's chat penalties. The restarted JS job took a real optimizer step with four teacher paths (20 text pieces and 24 comparisons), no student generation on that single-turn batch, rehearsal CE 2.506466 unchanged, loss 0.91803. No judgment of teacher answers.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

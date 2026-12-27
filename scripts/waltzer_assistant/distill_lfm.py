@@ -118,10 +118,11 @@ class LFM3:
         batch = pad_sequence(prompts, batch_first=True, padding_value=pad, padding_side='left').to('cuda')
         # Padding is not history. Only ordinary pieces and the public stop are legal actions.
         suppressed = [i for i in range(len(self.vocab), model.config.vocab_size) if i != self.stop]
+        # The checkpoint's chat defaults include a repetition penalty and low temperature.
         config = GenerationConfig(max_new_tokens=limit, do_sample=False, use_cache=True, pad_token_id=pad,
-                                  eos_token_id=self.stop, suppress_tokens=suppressed)
-        output = model.generate(input_ids=batch, attention_mask=batch.ne(pad).long(),
-                                generation_config=config, use_model_defaults=False)
+                                  temperature=1., repetition_penalty=1., eos_token_id=self.stop,
+                                  suppress_tokens=suppressed)
+        output = model.generate(input_ids=batch, attention_mask=batch.ne(pad).long(), generation_config=config)
         return [s[:s.index(self.stop) + 1] if self.stop in s else s for s in output[:, batch.size(1):].tolist()]
 
     @torch.inference_mode()
