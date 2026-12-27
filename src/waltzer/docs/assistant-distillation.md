@@ -2,6 +2,8 @@
 
 [Waltzer guides](README.md) · [Assistant recipe](assistant-recipe.md) · [Experiment log](../../../EXPERIMENTS_LOG.md#26-december--can-lfm3-teach-the-existing-assistant)
 
+For **[complete demonstrations](#learn-from-complete-lfm3-turns)**, LFM3 writes both its reasoning and its answer to a real user request. Waltzer learns the sampled text and the teacher's next-token probabilities. Use this path to teach a conversational assistant from examples of how a larger model responds.
+
 For **[live teaching](#learn-from-waltzers-own-replies)**, start with ordinary user prompts. Waltzer writes its own replies. LFM3 shows which tokens it would predict at each point in the reply, including whether to stop. Both models stay on the GPU during training. No answer key or judge is needed.
 
 The separate **[offline experiment](#choose-offline-conversations)** compares training on supplied answers with and without cached teacher probabilities. It needs less peak memory but never shows LFM3 the student's mistakes. For labeled examples with a few explicit alternatives, you can also [transfer one decision](#transfer-one-decision) without copying a different model's tool syntax. None of these studies changes the chat default.
@@ -24,6 +26,59 @@ cache="$work/scores"
 - Use a frozen `step-N.pt` from a [planning fork](assistant-experiments.md#compare-direct-answers-and-planning). Its lab needs `base/`, `focus-lock.json`, the `route-shuffle` and `focus-tool-direct` JSONL plans and both plan sidecars. Keep the parent and its optimizer. Don't pass a base release, an averaged weights file or `latest.pt`.
 - For live training, use a training-only JSONL file or directory. The old `pool/` is only needed for the separate reading evaluation and offline seed export. Keep its manifest, `validation-{span,missing,yes,no}.jsonl` and `train-{chat,format,dialogue}.jsonl`. The [assistant recipe](assistant-recipe.md) doesn't contain these text datasets.
 - Leave generated files private. A cache contains decodable training text. Check the [Liquid licence](https://huggingface.co/LiquidAI/LFM3-1.7B/blob/f72dfe953f534820b0cbbbff63b003fd2d43ced5/LICENSE), including its commercial-use threshold, and the original datasets' terms before redistribution or commercial use.
+
+## Learn from complete LFM3 turns
+
+Use the variables above. This is a separate continuation of the saved assistant. The teacher and student take turns on the GPU so each can use the memory for long conversations. Do not mix this cache with the earlier offline scores or student rollouts.
+
+### Freeze the requests
+
+The original experiment needs two public shards, the earlier local Dolly copy and the old OpenAssistant holdout. The last two live at `$root/lfm3-live-20261226/dolly/databricks-dolly-15k.jsonl` and `$root/lfm3-live-20261226/open-users/turns.jsonl`. Pass `--live` to the packer if that directory moved. Use a fresh `course` directory. The packer checks the pinned source hashes and refuses to replace an existing split.
+
+```sh
+course="$root/conversation-20261227"
+mkdir -p "$course/raw"
+hf download --type dataset allenai/WildChat-1M data/train-00000-of-00014.parquet \
+  --revision f12f35c1a0a6084770f68fa40a6167d36b1984e1 --local-dir "$course"
+hf download --type dataset OpenAssistant/oasst2 data/train-00000-of-00001-88ba0162028a73fc.parquet \
+  --revision 179dd21fc55192153d94adb0e0ce8f69e222bf75 --local-dir "$course"
+mv "$course/data/train-00000-of-00014.parquet" \
+  "$course/data/train-00000-of-00001-88ba0162028a73fc.parquet" "$course/raw/"
+uv run --locked python "$scripts/conversation_pack.py" "$lab" "$course"
+```
+
+The pack contains one request per conversation, including earlier messages when needed. It excludes the original answer to that request. The training mix is 80% WildChat, 15% OpenAssistant and 5% standalone Dolly. Of the 23,780 requests, 40% are follow-ups. This is an English sample, not the entire source corpus. The 100 development and 100 blind cases each include 50 follow-ups. Keep both out of training.
+
+### Generate and learn
+
+These commands teach the first 100 complete turns in 25 updates of four. Increase both cumulative targets for another wave. Use a different child directory to compare training settings on the same lessons.
+
+```sh
+lessons="$course/full-turns"
+child="$lab/conversation-lfm3-20261227"
+uv run --locked --group distillation python "$scripts/conversation_teacher.py" \
+  "$lab" "$course/train.jsonl" "$lessons" --until 100 --batch-size 32 --lanes 8
+uv run --locked python "$scripts/conversation_student.py" \
+  "$parent" "$lessons" "$child" --steps 25 --rate 5e-6 --save-every 32
+```
+
+`--lanes` is the number of simultaneous generations. Lower it to save memory, or use `0` for ordinary Transformers generation. The batch size groups requests for scoring. Neither option limits reply length. Each lane uses LFM3's native layers, position and convolution history. A turn that outgrows the fast cache continues in the native generator. The teacher uses its own chat template, temperature 0.1, top-k 50 and repetition penalty 1.1. No extra system instruction or answer key. `journal.jsonl` records each request, including complete turns that exceed Waltzer's 8,192-position context. Only an intact training example advances the lesson count.
+
+Waltzer learns `<THINK>…<END_THINK>` followed by the answer and EOD. The supplied history is context, not a target. Score the sampled path again under the teacher's unmodified logits. Align each span by bytes and map the end of thinking and the end of the answer separately. One conversation contributes 30% mean hard cross-entropy over target tokens and 70% mean forward KL over aligned events. Only hard labels cover the initial THINK because LFM3's template inserts it. The top 128 candidates are a probability shortlist, **not** a generation limit. Unmatched alternatives share one remainder. `explicit_mass` measures how much the alignment distinguishes.
+
+Interrupt either command with Ctrl+C. Rerun it with the same paths and settings. The teacher resumes from the first request not committed to its journal. The student finishes its current update and saves `latest.pt` with the optimizer, scaler, random state and digest of the consumed lessons. Use an immutable `step-N.pt` for comparisons. The teacher never runs during chat.
+
+### Compare actual conversations
+
+```sh
+uv run --locked python "$scripts/conversation_eval.py" \
+  "$parent" "$course/dev.jsonl" "$course/dev-parent.json" --rollout
+uv run --locked python "$scripts/conversation_eval.py" \
+  "$child/step-25.pt" "$course/dev.jsonl" "$course/dev-25.json" --rollout
+uv run --locked python "$scripts/chat.py" "$child/step-25.pt"
+```
+
+`fixed` uses the supplied history. `rollouts` replays each user's turns with Waltzer's own earlier replies. A failed earlier turn counts as a failure, not a conversation to omit. The report records sampling settings, per-turn seeds, reasoning length and completion, and the actual answer. To isolate the effect of repetition penalties, repeat both evaluations with `--no-penalties` and **new** output files. Use `--limit` only for a smaller panel of requests. It never limits the response. Choose a checkpoint on development before opening the blind split. Don't judge thinking-enabled conversation with an evaluator that stops at the first control marker.
 
 ## Transfer one decision
 
