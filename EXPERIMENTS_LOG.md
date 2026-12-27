@@ -5214,6 +5214,75 @@ boundary. Only compare candidates with disjoint openings in both models.
 16 ambiguous fields retain ordinary supervision only. These are local
 preferences, not probabilities of whole names or an execution guarantee.
 
+### 05:14 UTC · A high call rate can look like better tool selection
+
+Four siblings of `b3ab727f6113`, 768 updates each (50,488 cumulative).
+`focus-tools-{plain,sharp,live,fields}-20261227/step-768.pt`. These are
+Waltzer outcomes. No filtering, grading or execution of LFM3's choices.
+
+| Objective | Checkpoint | All four orders /203 | Both service paths /96 | Premature calls /96 | Already answered but called /96 | Everyday /192 | Focus /2,304 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Parent | `b3ab727f6113` | 89 | 40 | 15 | 27 | 61 | 1,352 |
+| Labels | `2f5d0102eb7e` | 85 | 36 | 10 | 25 | 60 | 1,359 |
+| Labels + one-hot decisions | `176a45e9d2fd` | 87 | 31 | 7 | 27 | 60 | 1,350 |
+| Labels + LFM3 on all decisions | `fcba5f64f1ce` | 99 | 11 | 79 | 65 | 59 | 1,291 |
+| Labels + LFM3 inside calls only | `b82b370890f1` | 90 | 36 | 10 | 28 | 60 | 1,356 |
+
+**Do not use the transferred call gate.** Against one-hot decisions, the
+teacher arm gained 12 order groups [1, 23] and lost 20 complete service
+paths [−31, −9]. On two-argument requests phrased in ordinary language,
+16 → 28 of 52 worked in all orders. But it called when details were
+missing on 79 of 96 cases. A tool-only benchmark rewards guessing that a
+call is always required. The service comparison catches the failure.
+
+The fourth arm (`5449b78f6bad`) kept the original labels for the decision
+to act and transferred only 5,360 name and argument preferences. Compared
+with labels alone, it recovered **five** order groups [−1, 12] and no
+additional complete service paths [−4, 4]. No measurable everyday gain.
+Keep the parent. Plain / one-hot / live / fields took 132 / 137 / 282 /
+208 s. LFM3 saw 963,565 / 504,662 input tokens on the last two arms.
+Peak allocated 4,638 MiB. One recovered overflow on fields, none otherwise.
+
+### 05:14 UTC · Let the teacher write the answer, not just its opening
+
+Start again from the 49,720-update assistant, not a tool experiment.
+The previous teacher-forced runs could only teach a distribution along
+an existing answer. Can generating short demonstrations online also
+teach Waltzer to explain an answer instead of just repeating a noun?
+Motivation: [context distillation](https://arxiv.org/abs/2209.15189)
+and [concise maths demonstrations](https://aclanthology.org/2026.findings-acl.2155/).
+This is a small local adaptation, not a replication.
+
+`focus-speak-20261227`, local `path_mentor.py` (`d2ad78bd726a`),
+`natural-brief.txt` (`024ec9d20c24`) and `fresh-dialogue.jsonl`
+(`a80e9170ded0`). Four live requests per step: LFM3 sees a short
+instruction to answer concisely and show a short calculation when useful.
+Only Waltzer produces the earlier public turn. Teacher supplies up to 36
+tokens, capped at 64 Waltzer tokens. 55% aligned forward KL and 45%
+imitation of the actual public demonstration, weight 0.35 per reply.
+No hard stop at a length cutoff. No imitation of the student's own
+errors. Two archived skill lessons per step at full weight. LR 4e−6.
+Save every 256 updates; measure after 512 before extending to 1,536.
+
+All 6,144 prompts are existing dataset text: 1,664 open requests, 1,152
+two-turn conversations, 640 brief edits, 416 reasoning requests, 1,152
+CommonsenseQA, 160 ARC-Easy and 960 maths stories (754 TinyGSM, 206 GSM8K).
+No teacher answer cache. The first 512 steps use 2,048 requests, not a
+claim that all 6,144 have been used.
+
+Prepared a separate follow-on course, **not yet trained**, to address
+the guessing and whitespace failures. `instruct-source.jsonl`
+(`f06674c2c21c`), origins `62cb89a78280`, brief `c82b8cb0373f`.
+4,096 pairs, one view per half: 1,536 CommonsenseQA and 1,024 story
+questions in different reply formats, 768 SQuAD v2 answerable/missing
+pairs sharing a passage, 384 QuaRTz and 384 ROPES pairs. 635 of the
+SQuAD paragraphs may be familiar, not the specific question IDs. Use
+existing training presentations and strip only the target's outer
+whitespace. Keep separate strict and trimmed measurements. Every
+update also revisits two prior skills. Exclude evaluation and reserved
+prefixes. Use the same 8,192 requests and 4,096 rehearsal rows in a
+label-only control if this looks useful.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
