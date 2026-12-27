@@ -5646,6 +5646,33 @@ Try ordinary extra weight at exactly those same positions, then compare on the [
 
 **Next conversation fork.** Start from the field student and use `turn-assign.jsonl` `05a2bccf8189…` (manifest `8d2797f5f195…`). The earlier 768 authored situations are new to this lineage's 40,320 training presentations since the handoff, though previously tried in siblings. 640 unique situations have two different answers. Show each pair directly and with the frozen earlier student's actual first replies (`f88f9f55d5a4…`, two recorded fallbacks). LFM3 sees the clean information and current question, 255,424 native inputs. Keep the 128 situations where both answers **should** be identical as 512 ordinary supervised turns, not contrasts. Include 4,608 additional reviews, particularly arguments, missing information and arithmetic. 1,280 steps, 7,680 unique prefixes, 9,876 new and 36,930 review targets. These plans are not weights.
 
+### 08:04 UTC · Copying a position, picking a word and actually answering
+
+`focus-wordview-{live,sharp}-20261227/step-1024.pt` (`4b6f7e28562c`, `b1a410800415`) from `050e6ec33cd5`, same evidence examples, reviews and 4e-6 rate as the pointer study, same initial CE 0.70545846. Instead of ranking two source positions, apply the 0.75 conditional term to the first different **reply token** after mixing both output heads. 2,048 decisions with 455,264 native teacher tokens or the corresponding hard choices, 339/276 seconds, 4,639/1,342 MiB, one recovered FP16 retry each.
+
+| 640 changed follow-ups in 320 pairs | Correct source outranks alternative | Best passage position correct | Exact reply | After trim | Both replies exact |
+|---|---:|---:|---:|---:|---:|
+| Same training, labels alone | 514 | 168 | 177 | 200 | 21 |
+| LFM3 on pointer | 543 | 200 | 167 | 198 | 17 |
+| LFM3 on reply | 522 | 177 | 170 | 195 | 18 |
+| Hard choice on reply | 524 | 178 | 171 | 197 | 20 |
+
+The reply teacher improved the position comparison by eight over ordinary training but **lost seven complete answers** (paired 33-topic resampling −13 to −1). Versus hard choices, −1 (−6 to +3). It returned the same answer across the two different questions 29 times; four pairs were incomplete. In 400 of 640 requests the first normalized word didn't match any accepted beginning. Just 38 got that word but lost the rest after excluding whitespace-only differences. Fixing how it stops will not solve that.
+
+Soft/hard: each 56 everyday turns (19 follow-ups, 10 whole), 207 controlled, 1,290 focus, 964 signed balances. Complete menus 87/88, both service paths 36/35. Word problems correct both ways 437/439. Neither replaces the parent. ARC option text after trimming 35/200 on both and CommonsenseQA 33/200, well below the original assistant (46/58 respectively). No broad semantic win hiding behind the string metric.
+
+### 08:04 UTC · A follow-up should sometimes change the answer and sometimes not
+
+The candidate with the stronger menu results (`c9a33e66805a`) still answered only 5/48 everyday instruction turns correctly. On 14 of its 24 follow-ups in that category it repeated an incorrect answer. Previous repeat penalties also broke legitimate repetitions. Test the whole-answer assignment objective described above on `05a2bccf8189…` at 3e-6 with weight 0.75. Contrast against the same supervised rows, not a different set of conversations. Assignment recomputes four paths separately; the ordinary CE control packs rows in slices, so FP16 arithmetic is not byte-identical across implementations.
+
+Additional, separate training source `revision-balanced.jsonl` `fb5d18eccf70…`:
+
+- Eight writers supplied 384 original JSONL conversations about wording, plans, roles, practical choices, formats, small quantities, personal notes and consequences. Each contains one user request, its short answer and **two independent** follow-ups. No prompt templates or model-specific tokens.
+- Screened for duplicate and reserved prompts, fit, distinct follow-up answers and unclear exercise labels. This was an automated screen on the **source data**, not LFM3. It flagged some perfectly solvable questions. Used high-confidence rows plus two manually reviewed wording cases. Fixed 32 per subject, including eight where a follow-up legitimately keeps the earlier answer. Never feed an alternate follow-up or its answer into the other branch.
+- Plan 256 updates with recorded openings and another 256 with the student's own earlier replies. Supervise the initial answer once. 1,792 distinct reviews exclude the field lineage, both planned dialogue courses and the short public course's reviews. LFM3 sees the original request, current question and two possible answers in one common randomized order (120,646 input tokens). Only the student must generate freely. No student results yet.
+
+The frozen-history builder `revision_views.py` (`a2056a62028f…`) passed Ruff and ty. Use the same frozen histories in matched comparisons. No need to collect new SGD training examples for this: requiring distinct service, method **and** description from the two evaluation splits leaves just three read-only intents in the training archive, two calendar tasks and one event lookup.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
