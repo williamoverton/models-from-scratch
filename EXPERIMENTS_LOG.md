@@ -6603,6 +6603,26 @@ The preference reverses. This is strong evidence for word matching on **one oper
 
 **Decision:** retain the new checkpoint for work on grounded answers. Do **not** replace the original assistant. Next time protect abstention and actual arithmetic during reading practice, and check paraphrases rather than rewarding more of the same calls. `trained-models/waltzer/release-study-20261227/session-results.json` (`4f9441f66707…`) records the choice, paired comparisons and 43 artifact hashes. Verified the selected and original checkpoint hashes and left the three reserved panels unused. The scoped GPU worker was inactive, with no Waltzer compute process, at 19:22 UTC. Weights and prompt-level records stay local.
 
+### 20:01 UTC · Prepare tool reasoning and task-level reinforcement learning
+
+**Prepared, not trained.** Continue the reading and ordinary-field child at 50,232 updates (`release-fields-20261227/step-2560.pt`, `c07bce66a144…`). No chat or release change. The earlier [single-decision trial](#2238-utc--reinforcement-learning-changed-decisions-not-consistently-for-the-better) recovered some calls but also increased unnecessary actions. The new comparison asks whether thinking before an action helps Waltzer **finish** work. [Run and recovery](src/waltzer/docs/tool-rl.md).
+
+On the workstation with CUDA hidden and Hugging Face offline, checked both v3 structured sources (8,516,598 training rows and 10,600 validation rows), the parent and base, rehearsal plans and pinned LFM3 files. Seed 271927. All selected recorded actions round-tripped through the assistant parser and recorded environment. Local course: `trained-models/waltzer/tool-rl-20261227/`.
+
+| Split | Records | What was frozen |
+|---|---:|---|
+| Training pool `0697d2d9ae12…` | 16,384 | 7,949 tasks in 1,174 schemas. 8,192 single calls and 8,192 chains of 2–7 calls. |
+| Mentor `cf7986830b84…` | 2,048 | 410 decisions after a user, 819 follow-on calls and 819 replies after results. 819,224 teacher input tokens, longest 722. No outputs yet. |
+| Replay `c56a742b17af…` | 2,048 | 512 each from reading, logic/arithmetic, conversation and unavailable-operation training. |
+| v3 development `ea6f8becb2e0…` | 384 | All 12 validation schemas. Only single calls, so this cannot measure chained execution. |
+| Chain development `08835e950cb2…` | 128 | 24 schemas reserved from the v3 training source before selecting this course. Not independently unseen by all ancestors. |
+
+**Word matching is less useful here.** Count distinct shared runs of four or more English letters in each request and tool description. The right first tool is uniquely highest on 4,677 training records, tied or beaten on 11,599, and alone on 108. On the chain panel it ties or loses on 113/128. Only 44 training workflows contain a second user turn. Multiple calls are not the same as dialogue practice.
+
+**Pilot design.** Use 128 student updates at 2e-6 from the full parent state. First generate 32 complete teacher lessons in a separate process. Give LFM3 only the current menu, visible transcript and the next recorded decision as rationale guidance. Transfer complete THINK spans with byte-aligned forward KL and hard labels. Supervise the actual call or reply in Waltzer's protocol. Don't give the answer key to the student. The teacher is a demonstrator, not the reward judge.
+
+Compare the same 32 teacher lessons, 32 rehearsals and 64 next-action labels with and without a [leave-one-out policy gradient](https://arxiv.org/abs/2402.14740). In the RL arm, draw four attempts per state. Half the groups start at the first request and half at later states. No bonus for thinking. An exact action unlocks the recorded observation, and only finishing earns full credit. Subtract already-earned credit before assigning later advantages. Strict text grading misses paraphrases and the recorded order can reject other workable routes. Track mixed-reward groups, completed tasks in both menu orders, missing-tool attempts, reading, abstention and arithmetic. No release threshold. No teacher generations, GPU measurements, restart trial or learning results yet.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

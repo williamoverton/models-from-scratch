@@ -17,6 +17,7 @@ Waltzer v1.1 is a small English language model trained from scratch. Start with 
 - [Tool calling](tool-calling.md) explains how to prepare simulated conversations, fine-tune a copy of the base model and interpret held-out results.
 - [Assistant recipe](assistant-recipe.md) replays the conversation, reasoning and tool-use curriculum on a new base, with checkpoints for comparing alternative lessons.
 - [Assistant distillation](assistant-distillation.md) uses plain user prompts to teach Waltzer from LFM3's next-token predictions, then checks the student against its saved parent.
+- [Tool reasoning and RL](tool-rl.md) combines LFM3 reasoning lessons with practice completing recorded workflows, without running proposed calls.
 
 ## Evaluate and export
 

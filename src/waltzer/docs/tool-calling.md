@@ -6,6 +6,8 @@ Train a copy of Waltzer v1.1 Base to propose calls, use supplied results and ans
 
 For a staged mix of conversation, reasoning and schema-based tool use, follow the [assistant recipe](assistant-recipe.md) instead. This guide covers the separate, open-ended schema trainer.
 
+Already have a THINK assistant? [Tool reasoning and RL](tool-rl.md) reuses the structured conversations to practise complete workflows with LFM3 feedback.
+
 Run these commands from the workspace root after [setting up the environment](getting-started.md). You need a [Base release](release.md) at `trained-models/releases/waltzer-v1.1-54M-base`. Preparation reads `config.json` and `tokenizer.json`. Training also needs CUDA and the unquantized FP32 `model.safetensors`. For another location, pass `--base-dir` to both preparation commands and set `base_dir` in [ToolConfig](../src/tool_calling/config.py) to match.
 
 ## Generate tool conversations

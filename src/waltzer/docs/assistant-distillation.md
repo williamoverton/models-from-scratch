@@ -8,6 +8,8 @@ For **[on-policy conversations](#learn-from-waltzers-own-thinking-and-answers)**
 
 The separate **[offline experiment](#choose-offline-conversations)** compares training on supplied answers with and without cached teacher probabilities. It needs less peak memory but never shows LFM3 the student's mistakes. For labeled examples with a few explicit alternatives, you can also [transfer one decision](#transfer-one-decision) without copying a different model's tool syntax. None of these studies changes the chat default.
 
+For tool use, [teach the assistant to finish a task](tool-rl.md). LFM3 demonstrates how to reason about the next recorded decision. Waltzer then samples its own attempts and learns from their outcomes.
+
 ## Start from a saved assistant
 
 Use the [CUDA environment](getting-started.md) from the workspace root. The following example uses local research artifacts, not just the published base:

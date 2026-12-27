@@ -8,6 +8,8 @@ Starting from new pretrained weights? Use the [assistant recipe](assistant-recip
 
 Already have a planning assistant? [Compare LFM3 feedback against hard labels](assistant-distillation.md) on matched continuations without replacing the original.
 
+For [tool reasoning and RL](tool-rl.md), compare full task completion, later decisions, reversed menus and attempts when the required operation is missing. Keep the two development panels separate.
+
 ## Chat in the terminal
 
 From the workspace root on the training machine, start a text-only conversation with the newest assistant (`focus-tool-direct`):
