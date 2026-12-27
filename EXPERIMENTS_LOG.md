@@ -6271,6 +6271,54 @@ Unprotected students favored THINK even on 30–31 missing-tool cases. Restoring
 
 END_THINK was outside the top 50 on every draw. Even before temperature or filtering, its **peak** probability was 0.000177 and its summed probability along this particular path was 0.000232. Top-k did remove it, but the model was already assigning almost no probability to closing. This does not estimate an unfiltered rollout: different draws would change the future prefix. Do not force a stop or claim that increasing top-k will fix it. Report `trace-both312.jsonl`, `6c70db77c0ea…`.
 
+### 13:43 UTC · Low effort across 96 paired prompts, then change just the student rate
+
+**Does the length change persist?** Yes for total length. Across the next 64 prompts alone, generation fell 19.1%. Across all 96 matched requests, 262,131 → 211,276 native tokens (−19.4%; 71/96 shorter, paired bootstrap 95% interval −806 to −258 tokens/request). Median thinking 1,022.5 → 725.5, mean 1,775 → 1,506 (63/96 shorter, mean difference interval −555 to +9). Mean final answer 953 → 693. Shorter demonstrations overall, not a guarantee of less thinking or better answers. No teaching-example quality screen.
+
+**Throughput.** Eight complete turns did not fit, down from ten. The 88 usable lessons included 37 follow-ups: 69 WildChat, 15 OpenAssistant and 4 Dolly. 105,267 thinking, 67,072 answer and 264 control targets. Explicitly aligned probability mass averaged 92.96%. Native draw time was 634.4 s at 333 pieces/s excluding alignment and launches. This is not a controlled throughput speedup against earlier runs with different parallelism. Both children consumed all 172,603 targets, receipt `e65cbf012837…`. Both inherited the original assistant and optimizer; 44,688 cumulative updates and no retries. Neither was trained on the other's answers.
+
+| Same complete demonstrations and auxiliary losses | 3e-5 | 1e-5 |
+|---|---:|---:|
+| Student seconds, excluding teacher | 40.0 | 39.9 |
+| Development prompts with top-1 THINK | 96/100 | 11/100 |
+| Top-1 CALL, relevant tool present | 62/64 | 62/64 |
+| Top-1 CALL, relevant tool absent | 25/32 | 20/32 |
+| Actual completed chat answers, first four | 0/4 | 4/4 |
+
+**Selection.** At 3e-5 (`conversation-low-effort-20261227/step-88.pt`, `c48195f60205…`) all four responses exhausted context before closing their thoughts. At 1e-5 (`conversation-low-steady-20261227/step-88.pt`, `ef3d9be3eb3f…`) none of the four thought; the short answers remained weak. The run identities differ only by rate. At 13:35:55 UTC, before either blind generation, froze the latter against `focus-tool-direct/step-6000.pt` (`3f7d22de501c…`). Local selection receipt `c9ba69087c78…`, blind split `6ef15e30c738…`. Use ordered matched prefixes, independently shuffle A/B and score the answers without seeing thinking. No replacement candidate after unblinding.
+
+**Retention.** Identical 224-task panel `ba0c18d4abc2…`, client, sampler and evaluator. No tool executed. Compare full proposals against supplied arguments, not just first-token preferences. Report `retention-steady-full.json`, `4e7086477c4a…`.
+
+| Held-out outcome | Original | Low effort, 1e-5 |
+|---|---:|---:|
+| BoolQ exact YES / NO | 44/64 | 41/64 |
+| SQuAD exact span | 0/32 | 0/32 |
+| Span after trimming outer whitespace | 9/32 | 8/32 |
+| Missing answer: exact UNKNOWN | 18/32 | 24/32 |
+| Exact call, normal / reversed menu | 19 / 19 of 32 | 18 / 20 of 32 |
+| Exact call in both orders | 17/32 | 18/32 |
+| Completed text instead of calling an unavailable tool | 26/32 | 15/32 |
+| Both orders correct and no invalid call when missing | 12/32 | 10/32 |
+
+The missing-answer gain doesn't extend to tool availability. Eleven original successes became failures with the relevant tool removed, and none moved the other way. A text response on that control need not be a good refusal. Preserving the first distribution on old menus did not preserve the full behavior.
+
+### 13:48 UTC · Blind result and handback: keep the original assistant
+
+**Method.** Compare the frozen 1e-5 child to its parent with the ordinary chat sampler, identical per-turn seeds and no token cutoff below physical context. Blind reviewers saw the last user request, the corresponding history and the two independently shuffled answers, not weights, teacher responses or thinking. Grade each answer 0 (wrong, irrelevant or no help, including failures), 1 (useful but incomplete), or 2 (useful and correct). One independent rating per pair. Replays use the same users with model-generated history and are not extra independent users.
+
+| Matched cases | Parent completed | Child completed | Parent partial / useful | Child partial / useful |
+|---|---:|---:|---:|---:|
+| Fixed context: 17 first requests + 15 follow-ups | 32/32 | 28/32 | 1 / 0 | 0 / 0 |
+| Replay from first user, own history | 13/13 | 9/13 | 0 / 0 | 0 / 0 |
+
+**Failure mode.** Four of 32 fixed trials and four of 13 replays ran out of context thinking. Every time this child opened THINK in these trials it failed to close it. The parent never opened it. The child did not win a single quality comparison. The only partial credit went to an original-model answer that identified a first priority but did not complete the ranking. The tasks included programming, composition and explanation, not just simple questions. This small, difficult panel shows no demonstrated conversational improvement; it is not an estimate of all the capabilities of a 54M model.
+
+**Decision.** Leave `focus-tool-direct/step-6000.pt` as the chat default. Shorter teacher turns modestly helped data collection, not demonstrated reasoning. Learning when to start a thought outpaced learning how to finish one. More teaching on identical settings risks making the model less usable. Next hypothesis, not a result: get LFM3's distribution after Waltzer's own partial attempts, especially just before a repeated phrase, and compare self-generated thought closure with unchanged decoding. Keep the missing-tool control alongside it.
+
+**Receipts and limits.** In `trained-models/waltzer/conversation-20261227/`, `blind-original.json` (`b8ec7621f1e4…`) and `blind-chosen.json` (`aa501a672eaf…`). Four disjoint grade packets: `confirmation-{first12,13-32,own7,own-rest}-grades.json` (`72ab9302eb2c…`, `374be60acaff…`, `b7714a4a3cba…`, `8884887af68c…`). The time guard interrupted replay 14 of 15, so only 13 complete paired replay records were graded. No individual failed response from those pairs was discarded. This was an ordered subset of 100 reserved requests, not the whole holdout.
+
+The three teacher directories are `full-turns`, `brief-turns` and `low-effort`. The latter two repeat source prompts for comparison, not more distinct users or a single cumulative student. On disk, all four recent children (combined 312, brief 30 and both low-effort 88s) have frozen snapshots and resumable `latest.pt` with optimizer state and matching position. Both GPU scopes were inactive by 13:47:42 UTC. No training was left running.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
