@@ -5980,6 +5980,26 @@ Ten of the 25 extra exact answers disappear just by trimming the edges. After no
 
 Checked the retained plans, not just the final scores. 10,473 calls used 696 distinct method names. No exact target method overlap with these 632 public calls **in the six added stages**. Among 3,291 visible question targets with menus, “Which location?” occurred three times, “Which city?” six, and the other 11 required strings never occurred. This rules out simply replaying many copies of these two exact questions overnight, not exposure before the handoff or a preference for familiar field words.
 
+### 10:17 UTC · Two follow-up diagnostics with both models frozen
+
+These are post-hoc interventions on the already reported cases, not additional independent evidence or a model selection pass. Local runner `history_schema.py` `3c02da65bc86…`. Independent output hashes `958d04d3b88f…` and `62f769f8189d…`.
+
+**Does a bad first answer explain the next mistake?** Replaced just the previous assistant message with CoQA's reference first answer, then generated the second. Its own reference was never in the prompt. On integrated, that changed 140/283 responses. Echoes fell 58→28, but normalized successes moved only 40→45 (12 gains, seven losses, change interval −3 to +13). Original moved 42→48. Among 228 selected-model histories with a nonempty wrong opening and a different second target, 26→31. Even clean histories leave most answers wrong. The first mistake matters, but correcting it is not sufficient.
+
+**Does changing only the field label break tool use?** For every one of the 329 public `location` cases, changed that parameter in *every* matching tool, not just the correct method. Same requests, descriptions, argument order, recorded clarification, answer and values. No alias collisions. Measured each side separately. The original, place, area and site are one-token fields in these questions. `search_location` is three.
+
+| Field | Retained exact question targets | Original exact asks | Integrated exact asks | Integrated exact calls once supplied | Integrated both |
+|---|---:|---:|---:|---:|---:|
+| location | 3 | 83 | 134 | 192 | 80 |
+| place | 0 | 0 | 0 | 174 | 0 |
+| area | 61 | 13 | 33 | 179 | 14 |
+| site | 229 | 170 | 197 | 186 | 119 |
+| search_location | 0 | 0 | 0 | 200 | 0 |
+
+Neither model named the requested field on all variants even once. But integrated made the correct call *after the value was supplied* on every version of 162 requests vs 155 originally. Strict schema fidelity is not the same as a human understanding the question. With `place`, integrated still said “Which location?” 128 times. Allowing any of the five labels in “Which …?” or “Which … do you mean?” and still requiring the right call yielded 75/329 for `place` and 33/329 robust across all five names (original 19). This loose diagnostic excludes “Which city?” and can overcredit imprecise questions. The behavior depends on the field vocabulary, not merely how many subwords it takes.
+
+**Last arithmetic diagnostic.** Compare these same two students on the existing public SVAMP test stories, given the expression vs inferring it from English. Also use the 217 verified one-operation examples with the original named and opaque menus in both orders. These cases were used with earlier models and are not a new independent test. Use the current THINK-capable decoder, credit commutative argument order only where valid, and never run an expression or dispatch a tool.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
