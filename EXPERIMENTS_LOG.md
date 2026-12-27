@@ -4782,6 +4782,14 @@ Rehearse one row each from `route-shuffle` and `focus-tool-direct`, excluding th
 
 The local `continue.sh` points to the new plan and a fresh `policy-dataset-20261227` child. The parent is still `focus-tool-direct/step-6000.pt` at 44,600 cumulative updates. The previous plan and parent hashes match. After GPU handoff, start with `pilot`, then `live 300` and `compare 300` if viable. Compare the child to its parent. A labels-only comparison is possible in the separate offline experiment, but the live prompts have no labels.
 
+### 27 December · 00:41 UTC · Ten hours of live LFM3 teaching
+
+**Started from the intact parent.** The authorized window ends at 10:41 UTC. The local launcher requests a clean stop three minutes before that. No rented GPU. Keep the parent and each evaluated child frozen, and choose by held-out student behaviour rather than the lowest training loss.
+
+`policy-dataset-20261227` started at cumulative update 44,600 using the prompt-only plan above, learning rate 2e-6 and teacher weight 2. The first 12 updates finished at 44,612 in 35.71 logged seconds with zero overflow retries. Peak allocation 4,495 MiB, peak reservation 4,552 MiB, 388 MiB device-wide free at the last report. Of 48 conversations, 36 ended in a complete public reply. Five stopped before a planned follow-up. There were 71 sampled turns and 2,494 sampled tokens. These are counts of generated tokens, **not** tokens imitated by the student.
+
+Over updates 2–12, sampling took 2.47 s per update and teacher scoring plus alignment took 0.11 s. Direct-answer development NLL moved from 2.85553 to 2.85603. Too early for a quality conclusion. Resumed from the pilot to 300. Compare actual follow-ups, repeats, reading, arithmetic and tool use at the same checkpoints. Also reserve fresh, ordinary two-turn conversations outside both the training dataset and the template-based development exercises.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
