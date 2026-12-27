@@ -5771,6 +5771,24 @@ Eight independent writers supplied 512 original pairs as training data, not Pyth
 - Compare the first piece distinguishing the two requested strings, mapping alternatives by meaning, not ID. Only transfer when the two tokenizers' decoded prefixes **agree byte for byte**: 234 pairs, 468 decisions, 16,704 native teacher tokens. For six other pairs keep all labels but no soft decision. 43 pairs compare stopping now to continuing. One arm adds weight 1.5, the other only has the ordinary labels.
 - `turn-surface/panel.jsonl` `970a9370d739…`, provenance `f7ee663bc5ee…`. Report both exact outputs on 36 new pairs from familiar writers and 92 pairs from the two unused writers. This is a new development diagnostic, not part of the final lockbox. Check extraction, unrelated conversations, word problems and both service paths before considering a format gain useful.
 
+### 09:11 UTC · Review at the end or throughout?
+
+`focus-woven-{live,plain}-20261227/step-1856.pt` (`db882c910e0f`, `062f132211a3`), 53,176 cumulative. Both began from the same field parent with identical first CE 0.17178607. One recovered overflow each; 392/305 seconds and peak 4,669/1,372 MiB respectively. `continuations/woven.json` `e5e7959e5023…` records 334,737 labels and 984,194 teacher input tokens since handoff: exactly the same counts as the sequential live run.
+
+| Same 1,856 updates | Sequential plain | Woven plain | Sequential + LFM3 | Woven + LFM3 |
+|---|---:|---:|---:|---:|
+| Everyday turns; follow-ups; whole | 64; 24; 12 | 64; 24; 12 | 64; 24; 12 | 64; 24; 12 |
+| Controlled turns; whole groups | 212; 20 | 213; 22 | 213; 20 | 210; 20 |
+| Final inventories /192 | 34 | 27 | 34 | 27 |
+| Signed amounts /1,152 | 1,002 | 990 | 1,003 | 993 |
+| Both word-problem formats /512 | 430 | 428 | 432 | 430 |
+| Reading /384 | 206 | 203 | 206 | 203 |
+| Both service paths /96 | 37 | 37 | 38 | 37 |
+| All four menu orders /203 | 95 | 93 | 97 | 94 |
+| Public calls exact in both orders /1,413 | 468 | 462 | 481 | 470 |
+
+Within the woven pair, LFM3 recovered eight public calls over the control, losing none. But compared with **ending** on that review it recovered two and lost 13, across eight declining services and one improving. It also lost ten signed amounts [−17, −4]. The one clear benefit of weaving was two fewer repeated replies on everyday conversations, without more correct answers. Use `e170185d7622` as the existing parent for the revision study, keeping both optimizer and RNG. This is a result about these short schedules, not a general rule against interleaving.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
