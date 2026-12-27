@@ -5919,6 +5919,34 @@ Across all alternatives `continuations/trials.json` `e5a712b730c2…` reconciles
 
 **Confirmation protocol.** Compare just the original and selected students on reserved two-turn conversations (greedy and the actual chat sampler with seeds 12345, 25981, 40882), blind A/B inspection of sampled replies to 64 public user threads, and first-two-turn CoQA validation with the model's own history. Reuse earlier frozen focus and public service checks as retention diagnostics, not fresh evidence. No real service runs. Report limitations and failures even if they contradict development selection.
 
+### 10:09 UTC · Confirmation: little evidence of better conversation
+
+Only the two frozen checkpoints from `d18028a3ac`. First look at these 48 everyday dialogues, 12 per topic. Every follow-up uses the model's own answer. Exact means the requested response, including case and format. The three seeds repeat the **same 48 conversations**, not 144 independent ones. For the intervals, average seeds within each conversation and resample whole conversations within topic.
+
+| Held back | Original | Integrated | Paired change, 95% interval per 48 dialogues |
+|---|---:|---:|---:|
+| Greedy, correct turns /96 | 24 | 25 | +1 [−5, +7] |
+| Greedy, correct follow-ups /48 | 9 | 8 | −1 [−5, +3] |
+| Greedy, both correct /48 | 4 | 5 | +1 [−2, +4] |
+| Chat sampler, correct turns /288 across three seeds | 68 | 77 | +3.0 [−2.7, +8.7] |
+| Chat sampler, correct follow-ups /144 | 28 | 32 | +1.3 [−2.3, +4.7] |
+| Chat sampler, both correct /144 | 6 | 10 | +1.3 [−1, +4] |
+| Chat sampler, wrong repeats /144 | 19 | 21 | +0.7 [−3, +4] |
+
+The selected model finished more conversations on each sampled pass (2→3, 4→5, 0→2), but the difference is small and uncertain. Zero failed generations on either side. **No convincing gain in staying on topic or avoiding repeats.** In greedy mode both models named the right pair of red socks. When a second blue sock was added the original said YES, integrated said NO to whether all four could now be paired. When a reviewer kept a mistakenly delivered soft pillow, integrated correctly answered “soft” on both questions. Exact repeats are sometimes useful.
+
+**Open chat.** Sampled normal OpenAssistant user messages, 64 threads, 80 turns, seed 383001, no answer key. Blinded checkpoint identity independently by thread (32 on each side). Four automated graders, each responsible for one disjoint group of 16 threads, one paired assessment per turn. Both replies could score zero. This is a qualitative screen, not human preference data or a benchmark of the teacher. Local `open-users/paired-ratings.json` `264b7aed032d…` contains the order, grades and reasons.
+
+| Grade | Original | Integrated |
+|---|---:|---:|
+| Actually useful | 0 | 3 |
+| Partly helpful | 4 | 3 |
+| Wrong, unhelpful or missing | 76 | 74 |
+
+Five improvements, three regressions and 72 ties. **All 16 natural follow-ups scored zero for both models.** All three top marks for integrated were short choices: “Yes.” about airflow for plants, “Kilogram” among three length units, and a requested preference between two bears. That last one is subjective. Neither could identify the first US president. The new model returned all 80 replies, the original hit its generation limit once. Median whitespace-separated length on successful replies fell from 22 to 7.5 words. Shorter is not the same as more correct.
+
+**Why the mix matters.** Decoded every masked target in the *retained six stages only*, separating calls and removing THINK spans and control tokens. Counts reconciled with the six plans and 334,737 supervised tokens. Of 51,456 presentations, 10,473 were calls. Of the 40,983 visible text answers, **32,091 were one word, 37,843 were one to three words (92.3%), and only 17 exceeded ten words**. Seven of those 17 included a prior user turn. Overall 5,204 targets contained THINK and 12,473 inputs had multiple user turns. Many opportunities to practise a tool, number or short label, almost none to explain an answer. This does not isolate a cause or imply a model-size ceiling. The next comparison needs to measure the full-answer distribution, not just how many chats are in the input.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
