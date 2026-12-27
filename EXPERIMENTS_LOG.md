@@ -5834,6 +5834,31 @@ For example, `Garden` became `Garden veggie pizza`. A balance of `$86.20` became
 
 The original reason to protect routing was borne out. On public service dialogues the teacher child filled arguments correctly given the name more often (807 → 825), **but picked the method less often** (1,008 → 918). Both-order calls 481 → 428: 61 lost, eight gained, 11 services worse and none better. Ordinary training also fell to 436. Keep the integrated parent. A clean label-copy task is not a substitute for chat and tool rehearsal.
 
+### 09:39 UTC · Shorter LFM3 path restored menus and kept its dialogue strengths, but not every skill
+
+Reused `59c263c62135…`. With the tracked decision trainer, `policy-rebuild-equation-20261227/step-1024.pt` `bda1f0b3d1df…` reached 47,160 updates and `policy-rebuild-fields-20261227/step-576.pt` `47587c8b89aa…` reached 47,736. 205 and 146 seconds, 4,638 and 4,637 MiB, zero retries, both exact file cursors. Verified each recorded parent, plan, sidecar, runner, tokenizer and teacher digest.
+
+`continuations/shorter.json` `c011c91319d7…` includes the earlier 1,536-step dialogue course. From the 44,600-update assistant: **3,136 updates**, 18,816 rows, 17,711 distinct prefixes, 128,669 supervised targets, 886,009 native teacher tokens, 8,984 aligned distribution events and 4,928 conditional decisions. 765 logged training seconds including the first stage, vs 1,178 on the integrated route.
+
+| Development | Dialogue parent | + equation course | + field course | Integrated |
+|---|---:|---:|---:|---:|
+| Everyday turns; follow-ups; whole | 61; 25; 13 | 64; 26; 13 | 65; 26; 13 | 64; 24; 12 |
+| Wrong everyday repeats | 31 | 29 | 29 | 31 |
+| Controlled turns; whole groups | 211; 31 | 215; 31 | 203; 22 | 213; 20 |
+| Reading; false UNKNOWN | 202; 50 | 197; 51 | 195; 48 | 206; 35 |
+| Matched instruction answers /256 | 42 | 36 | 34 | 48 |
+| Signed amounts /1,152 | 960 | 954 | 1,000 | 1,003 |
+| Both word-problem formats /512 | 416 | 429 | 424 | 432 |
+| Three-field menus, all four orders /100 | 22 | 31 | 39 | 36 |
+| Complete menus /203 | 76 | 89 | 97 | 97 |
+| Both service paths /96 | 38 | 34 | 37 | 38 |
+| Premature actions /96 | 20 | 34 | 11 | 14 |
+| Public calls exact in both orders /1,413 | 377 | 424 | 443 | 481 |
+
+The shorter option recovered 27 complete menus and lost six. Both-order public calls rose by 66 (91 gains, 25 losses). Still 38 behind the integrated option: 11 of 14 services worse, one better. Three controlled replies failed to finish correctly, blocking six subsequent turns. The 26 vs 24 correct everyday follow-ups come from three improvements and one regression [−2, +6]. Not enough evidence to prefer its incomplete requests, more frequent abstention or weaker reading. **Keep the integrated option ahead for now.** All three short-path checkpoints solved zero of 69 literal edits where the required answer was absent from the message.
+
+**Final development comparisons.** Run the planned midpoint and additive anti-repeat comparisons, the field/earlier-dialogue midpoint, and one 50:50 average of the two complete routes above. These last two routes have exactly the same number of correct menus but disagree on 12 requests. Does averaging preserve the short route's conversation strengths without its cost to tool calls? The averages are for inference only. Also give the earlier eight-piece on-policy LFM3 branch (`ddaa8c9da1bf…`, 14 whole dialogues but four broken replies) the already frozen 576-update review at its original 3e-6 and 1.5 weight. No changes to the decoding policy or final tests.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
