@@ -6341,6 +6341,27 @@ The three teacher directories are `full-turns`, `brief-turns` and `low-effort`. 
 
 **Separate diagnostic.** Use `conversation-low-effort-20261227/step-50.pt` (`8e53fd7f39c3…`, 44,650 total, 74/100 top-choice THINK) to get actual thinking trajectories without forcing the route. Same live settings, seed and starting conversation. This is a different starting policy, not another 4 updates appended to step 48. Inspect the probability LFM3 assigns to closing and to continuing a repetition. For scale, in this sibling's original 50 complete teacher demonstrations the median probability at the real end of reasoning was 99.33%; 47 of 50 were above 50%. That is a different prefix distribution, not a paired comparison.
 
+### 14:27 UTC · The teacher often predicts the loop once it has begun
+
+The reasoning-prone sibling (`conversation-policy-thought-20261227/step-4.pt`, `362e063720e9…`) completed one direct reply. The other three turns opened THINK on their own and none closed it. No invented endings, skipped trajectories or hard labels. All 17,859 aligned thought events contributed to gradients.
+
+| Training row, user turn (zero-based) | Waltzer thought tokens | 16-token windows repeated | Teacher probability of the observed next piece, first → last 128 | Highest probability of END_THINK anywhere |
+|---|---:|---:|---:|---:|
+| 500, 1 | 8,003 | 92.4% | 30.9% → 80.9% | 1.84% |
+| 501, 0 | 8,172 | 86.6% | 24.8% → 91.8% | 12.40% |
+| 502, 0 | 7,810 | 98.3% | 35.0% → 99.7% | 0.70% |
+
+The teacher probabilities refer to **LFM3's pieces** of the same sampled bytes, not Waltzer token IDs or a judgment of correctness. A repeated window is one already seen earlier in the same thought. These three failures are consistent with the [agreement trap](https://aclanthology.org/2026.emnlp-main.1817/), not an estimate of its frequency. We used neither early termination nor the paper's reverse-KL objective. The four draws used 24,135 student tokens, 18,930 teacher input pieces, 212.0 seconds of sampling and 9.5 seconds of scoring and transfers. Total 225.9 seconds, 4,160 MiB peak PyTorch allocation, zero retries. `op-thought.log` and `openings-opthink.json` (`cfe2aee296a1…`). Top-choice THINK rose from 74 to 77 of 100 development prompts.
+
+**Control: can they predict the right transition when given a good history?** Use `conversation_probe.py` on `full-turns` lessons 160–175, original training source rows 184–199. These are complete LFM3 examples without the extra effort instruction, disjoint from all four checkpoints' conversation updates. `op-transfer160.json` (`dc3b3845feb5…`) contains all 16 paired records per checkpoint. This is teacher forcing, not free-running chat.
+
+| Pair | Thought text NLL | Answer text NLL | Mean probability of END_THINK at the real end | Mean probability of EOD at the real answer end |
+|---|---:|---:|---:|---:|
+| Steady, before → 48 updates | 2.592 → 2.558 | 2.970 → 2.943 | 0.00167% → 0.00096% | 56.2% → 28.2% |
+| Reasoning-prone, before → 4 updates | 2.556 → 2.553 | 2.938 → 2.936 | 0.0919% → 0.1188% | 60.9% → 61.0% |
+
+Both children predicted the teacher's ordinary tokens better in each of the 16 examples, not just on the longest examples. Neither ranked the true thought ending first on any of them. Even with correct history, the 48-update child's answer stop fell from first place on 14 examples to 9. Improving the text distribution and learning when to stop are different outcomes.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
