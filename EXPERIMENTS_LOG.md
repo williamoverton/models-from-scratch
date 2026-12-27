@@ -6000,6 +6000,27 @@ Neither model named the requested field on all variants even once. But integrate
 
 **Last arithmetic diagnostic.** Compare these same two students on the existing public SVAMP test stories, given the expression vs inferring it from English. Also use the 217 verified one-operation examples with the original named and opaque menus in both orders. These cases were used with earlier models and are not a new independent test. Use the current THINK-capable decoder, credit commutative argument order only where valid, and never run an expression or dispatch a tool.
 
+### 10:22 UTC · The signed-amount gain did not generalize to SVAMP stories
+
+Ran the earlier [SVAMP](https://huggingface.co/datasets/ChilleD/SVAMP/tree/5e0bf1e5e7c0e9c4bc39180d224f41f3f801b7ef) test split with the current THINK-capable greedy decoder. No complete normalized story from either SVAMP split occurred inside the 70,477 user-message presentations in the six retained stages, even with digits masked. This says nothing about pretraining, related story structures or earlier exposure. Local `natural_arithmetic.py` `09254f89f214…` reused the original question wording, menus and aliases; scores `4db31d9f078c…` and `242662681c2e…`. No tools or dataset expressions executed. Only a correct proposed action received its static result.
+
+| Public diagnostic | Original | Integrated |
+|---|---:|---:|
+| Number from the story /300 | 45 | 33 |
+| Number given the equation /300 | 135 | 138 |
+| One operation, direct from the story /217 | 43 | 30 |
+| One operation, named calculator, initial order /217 | 57 | 52 |
+| Same, both orders /217 | 34 | 31 |
+| Opaque calculator aliases, initial order /217 | 40 | 34 |
+| Same, both orders /217 | 14 | 10 |
+| Both names and both orders /217 | 12 | 7 |
+
+The story regression is real on this set: two gains, 14 losses, paired difference −12 [−20, −5] resampling by operation. On 12 of those losses the student could still calculate the supplied equation. For example, when two children were initially on a bus and the new total was ten, it answered `10` to how many more, but `8` given `10 - 2`. Both returned plain digits nearly every time (299 and 296/300). Not a formatting artefact.
+
+For 50 cases with both required operands at most 20 **plus distractors**, the new model got 50/50 supplied equations, 6/50 stories. With readable calculators it selected the right method 35 times, the right operands in the right order (or a legal commutation) nine times and both six times. Every correct call produced the correct final answer. **The main gap here is turning the story into the right calculation.** Do not mistake the strong in-distribution balance score for general arithmetic reasoning or replace the original default on that basis.
+
+As a retrospective diagnosis, trace the public **development** partition through the six saved stages and the matched label-only or live alternatives. No additional training or selection, no intermediate models on the 300 questions. The equation-only control used a different teacher-side prompt plan but all 2,048 student tasks and 4,096 rehearsal rows were equal. The assignment comparison, unlike the other three, changes batch layout as well as loss; interpret as a recipe contrast.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
