@@ -5050,6 +5050,44 @@ On the everyday panel the penalty broke 15 existing repeats. Eleven were still w
 
 **Research lead.** [MAIGO](https://aclanthology.org/2026.emnlp-main.962/) and [canonical-context distillation](https://arxiv.org/abs/2605.30251) ask whether a less contaminated view of the same evidence helps. Our independent questions let us compare two views without resolving ambiguous pronouns. Fix the 49,720-update student's generated earlier replies across arms, including errors. Compare the same labels alone or mixed with LFM3 distributions on those label prefixes. Only the teacher view varies between the two mixed arms: complete raw exchange vs original evidence plus the latest question. No previous assistant answer or previous question in the latter. This uses a **frozen student history**, not a reproduction of their on-policy methods.
 
+### 04:22 UTC · The teacher recovered a few follow-ups but lost tool decisions
+
+`policy-paired-20261227` and its `-control-` sibling both took 768 updates
+from `b3ab727f6113` at 7e−6 with the same two protected rows per update.
+The live arm added LFM3 forward KL (0.4) on up to eight teacher tokens.
+Of 3,072 draws, 58 couldn't proceed past Waltzer's first response;
+3,014 yielded teacher paths, 16,930 aligned events. 770 s vs 112 s,
+zero retries. No teacher answer was graded.
+
+| Dev at 50,488 cumulative updates | Parent | Review only `fc23d7b83daa` | Live `ddaa8c9da1bf` |
+| --- | ---: | ---: | ---: |
+| Everyday turns /192 · follow /96 · both /96 | 61 · 21 · 11 | 60 · 21 · 10 | 62 · 25 · 14 |
+| Everyday protocol errors · wrong repeats | 0 · 32 | 0 · 34 | 4 · 32 |
+| Controlled /672 · repeats /288 | 199 · 135 | 191 · 137 | 195 · 124 |
+| Passage /384 · false UNKNOWN /96 | 203 · 34 | 198 · 34 | 201 · 39 |
+| Exact in all four orders /203 · both tool paths /96 | 89 · 40 | 82 · 36 | 73 · 32 |
+| Balance questions /1,152 · complete groups /384 | 978 · 253 | 980 · 254 | 990 · 255 |
+| Focus /2,304 | 1,352 | 1,351 | 1,304 |
+
+Against the control, 6 previously incomplete conversations became fully
+correct and 2 went the other way. Paired 95% intervals in **counts**:
+whole conversations +4 [−1, 10], controlled echoes −13 [−24, −2],
+all-orders −9 [−16, −3], focus −47 [−74, −21]. The best development
+text likelihood of this pair (2.435 vs 2.631) does not buy reliable
+actions. Keep the parent.
+
+Next isolate *which history the teacher sees*. Frozen parent replies
+(`f88f9f55d5a4`, source `85bd1ec09c74`) replace 1,534/1,536 earlier
+answers, including 1,078 differing from the authored one. Two invalid
+replies leave the recorded history in place. The questions refer to
+the initial evidence, so the final label stays valid. For 201 genuinely
+different-answer pairs, *repeating the model's mistake would now be
+correct*. This is another reason not to apply a blanket echo penalty.
+Compare hard labels alone with LFM3 on those same labeled prefixes,
+either the evidence + current question or the full student transcript.
+All arms share 9,876 targeted tokens including end markers and the same
+rehearsal. This is a fixed student-history snapshot, not online sampling.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
