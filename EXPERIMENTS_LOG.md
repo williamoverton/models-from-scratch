@@ -6795,6 +6795,29 @@ The mean conceals two regimes. END_THINK loss is already 2.085 on 49 Nemotron ca
 
 **Next.** Resumed from the exact 2,500 cursor. A further 160,401 public turns are ready for mixed-length training (160,943,779 targets of which 81,324,871 are thought pieces). Unlike the tool source, the Nemotron instruction/chat median barely differs across phases. The main change there is new contexts, not a curriculum from tiny to enormous responses.
 
+### 01:16 UTC · Closing the block is learnable. Calling the right tool is harder.
+
+**Session pacing.** At the user's request paused at update 4,279, confirmed the saved optimizer cursor was 4,279, and resumed there with idle time after successful optimizer steps until 09:00 GMT. No change to learning rate or objective. Before: an instantaneous 96% GPU use, 81°C, 86% fan. The adjusted 60-second mean was 68.37% use, 77.7°C, 76.37% fan, 172 W. Another minute later in the run averaged 67% use. The original 10:21:16 deadline still applies.
+
+**Finished the first pool**, `open-sft-short-20261228/step-10000.pt` (`f4de9f29df5e…`, 60,232 total updates, 2,073.9 training seconds including pacing, 3,609 MiB peak, six recovered overflows). All 9,000 public demonstrations plus 500 original decisions and 500 other reviews. On the 320 held-out reference paths whole-turn loss fell to 2.127, thought content 2.360, END_THINK 4.037, action 1.634 and final stop 1.741. The 49 Nemotron calls reached 0.899 closing loss but 64 chat responses still averaged 8.387. Among 121 long thoughts (513+ tokens), only 12 had more than 10% probability on the supplied closing token, up from one at 2,500. Length and source are confounded.
+
+**Natural sampling, same settings and seeds.** All 32 open tool prompts now elicited a nonempty thought and all 32 closed. Median thought length 23.5 on Nemotron, 35.5 on SmolTalk2. This does **not** mean all turns finished: one exhausted its context after closing. Of 14 Nemotron call targets, one correct name and zero exact calls. For the drone weather question it selected the live weather service but supplied `117.3` instead of `-117.3` for 117.3°W. SmolTalk2 had 13/15 correct names and 1/15 exact queries. Seven malformed or unfinished actions across the two sources. Waltzer proposed a tool on all three turns that should have returned text. On the paired original 8 + 8 tasks: 5/16 first decisions, 1/16 solved, 4/4 thoughts closed. It got portable equipment stock right, **but not when the tool order was reversed**.
+
+| Development comparison | Parent | Short 10K |
+|---|---:|---:|
+| CoQA normalized exact /80 | 25 | 27 |
+| Follow-up given own first response /40 | 15 | 13 |
+| Both reading answers /40 | 3 | 3 |
+| Reading word F1 | 43.58% | 42.95% |
+| Correct name and fields in both menu positions /48 | 20 | 9 |
+| Returns text if operation missing /48 | 48 | 27 |
+| Both positions plus no false call /48 | 20 | 8 |
+| Invalid or unfinished turns /144 | 12 | 43 |
+
+The 48 service requests are the earlier development panel, not the reserved confirmation set. The joint criterion gained one and lost 13. When the target was absent, Waltzer tried calling a tool in 16 of 20 turns with thinking and one of 28 without. All 11 context exhaustions occurred on turns with thinking. This is an association, not a randomized comparison of thinking versus not thinking.
+
+**Response.** Preserve this branch, then try a short SFT refresher from exactly this checkpoint. The first 256 six-row updates from the original training-only `release-fields-20261227` plan (`dc62ae0a12fc…`, 39,646 supervised targets) include 594 field proposals, 270 absent-tool examples, 270 reading answers and 402 other examples. Use 5e-6. Check whether it restores these earlier skills *and* whether the new reasoning behavior survives. No generation settings or public references changed.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
