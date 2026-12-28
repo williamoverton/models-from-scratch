@@ -7113,6 +7113,71 @@ on average. Reduced just the training duty setting two points; next three
 minutes averaged 67.3% GPU busy, 77.1°C and 84.0% fan. No driver or global
 fan settings changed. Pacing still expires at 09:00 GMT.
 
+### 08:22 UTC · Better tool recognition under reasoning, worse old menus
+
+`open-sft-even-20261228/step-20000.pt` (`926c6210d487`, 123,560 cumulative)
+added 18,000 full public turns in 5,282 s. Eight mixed-precision retries,
+3,605 MiB peak. Totals for the main trace stream: 63,000 presentations,
+141,801,449 input tokens, 63,291,747 labels, 31,907,796 inside thinking.
+The separate reviews and direct practice aren't counted as more public turns.
+
+Compared with the last pre-review 45,000-turn checkpoint, reference turn
+loss fell 1.900 → 1.857, action 1.477 → 1.449 and close 1.917 → 1.573.
+Action improved on 271/320 examples. But independently sampling the 14
+post-result replies produced only one nonempty answer and 12 more calls.
+For the 22 genuine follow-on calls the model assigned the call token mean
+probability .992 **after the teacher's reasoning**, yet attempted just 16
+using its own thinking. Reference loss is not a test of executing the task.
+
+Fork twice at 5e-6 from this checkpoint. The new direct-practice branch
+`open-after60-polish-20261228/step-1536.pt` (`673ad782de9a`) took 592 s,
+the familiar fields branch `open-after60-polishorig-20261228/step-1536.pt`
+(`5ef9f0831dec`) 569 s, both without a retry and ending at 125,096.
+
+| Diagnostic | Before this session | New practice | Familiar fields |
+|---|---:|---:|---:|
+| Public decision type / 75 | 28 | 53 | 48 |
+| Correct tool name / 46 | 2 | 30 | 24 |
+| Valid next call / 22; post-result text / 14 | 1; 13 | 18; 4 | 16; 5 |
+| Structured tool: name / 25; whole call / 25 | 2; 0 | 10; 3 | 7; 3 |
+| Structured argument fields correct / 33 | 1 | 4 | 5 |
+| Search tool / 21; mean query word F1 including misses | 0; .000 | 20; .444 | 17; .419 |
+| Public decisions + nine long requests: closed / started | 0/0 | 81/81 | 79/81 |
+| Exhausted context / 84; nonempty long answers / 9 | 2; 9 | 1; 9 | 3; 7 |
+| CoQA / 80; both questions / 40; word F1 | 25; 3; .436 | 25; 3; .456 | 28; 5; .497 |
+| All measured formatting conditions / 24 | 15 | 10 | 14 |
+| Old whole calls both orders / 48; text on absence / 48 | 20; 48 | 10; 29 | 12; 29 |
+| Scripted first decisions, fully solved / 16 | 4; 0 | 6; 1 | 6; 1 |
+
+**Why split search from structured calls?** 21 of the 46 are web search.
+“Birth year” and “birth date” can lead to the same sources but miss exact
+string scoring. The word metric is a case-folded multiset overlap, not search
+success. No tools were executed. For structured calls, require exact argument
+strings in position under the right name. The unreviewed student chose the
+weather tool for 117.3°W but sent positive longitude. That is a real error.
+Similarly, closing the thought did not stop nonsense; the new-practice branch
+wrote “1000m + 6000m = 16000 meters” when asked about a radio tower.
+
+The new-practice review improved close loss on 320/320, stop on 312/320.
+On **older positive** menus it was exact 7/50 when it chose to think and
+21/46 when it didn't. That's a selected subset, not a causal comparison.
+The previous fields arm retained more reading, formatting and old menu
+performance, but its three additional correct reading answers were all
+yes/no; both arms got 11/53 free-text spans. Keep both. Neither clearly
+supersedes the starting assistant for app use.
+
+**Last full stream.** Continue familiar fields at 5e-6 for 15,000 updates
+from block 3500 using 750 of the remaining 1,000 blocks (13,500 new public
+turns, plus 1,500 direct/review). The planned `finish` and `begin8` reviews
+use exactly the same 9,216 inputs in order (`fb6417a0c16b15`), including the
+second fresh direct set. Compare the earlier transition mask (`6a5bf578b2ba57`)
+to also reinforcing the first eight real reasoning tokens of tool examples
+(`186322f40c55f2`, +20,032 labels over 2,880 rows). No injected words, token
+cutoffs or forced reasoning. In the first half of `even`, 71.6% of Nemotron
+post-result call and reply openings could be matched on the first token,
+14.4% on the first four, just .9% on eight. This suggests an earlier point
+at which to teach the decision, not that any particular prefix is correct.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
