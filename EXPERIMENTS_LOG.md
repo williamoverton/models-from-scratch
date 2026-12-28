@@ -7548,6 +7548,24 @@ experiments already exposed some familiar questions, so don't claim
 universal novelty. No threshold or automatic promotion. Continue a
 winner only if the generated answers warrant it.
 
+### 22:59 UTC · Ordinary recovery continuation reached 8,000 updates
+
+`overnight-20261228-ordinary/step-8000.pt` (`04e1d7ca52b2…`) reached
+135,656 cumulative updates. The checkpoint has all 489 AdamW states and
+the planned per-source cursors. The RTX 2080 took 1,882 training seconds
+with five FP16 retries, no dropped batches and 3,791 MiB peak allocation.
+
+| Supplied-history probe | Recovery | +4,000 | +8,000 |
+| --- | ---: | ---: | ---: |
+| With history, nats/token | 1.969 | 1.921 | 1.906 |
+| Last question only | 2.127 | 2.063 | 2.043 |
+| Difference | 0.158 | 0.141 | 0.137 |
+| Replies helped by history, of 64 | 54 | 49 | 49 |
+
+Shorter inputs improved faster than full histories. Predicting these
+answers got easier, but this alone doesn't show better use of context.
+The history arm starts again from recovery, not from this snapshot.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
