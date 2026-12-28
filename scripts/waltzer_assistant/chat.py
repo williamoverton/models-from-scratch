@@ -57,6 +57,8 @@ def main() -> None:
                         help='Penalty factor for recent answer tokens; 1 disables it')
     parser.add_argument('--phrase-penalty', type=float, default=ReplySettings.phrase_penalty,
                         help='Logit cost per repeated four-token phrase across replies; 0 disables it')
+    parser.add_argument('--copy-weight', type=float, default=ReplySettings.copy_weight,
+                        help='Copy odds relative to the vocabulary: 0 disables copying, 100 is normal, 200 doubles the odds')
     parser.add_argument('--max-new-tokens', type=int,
                         help='Optional shorter limit including thinking and stop; otherwise use the remaining context')
     parser.add_argument('--seed', type=int, help='Repeatable per-request seed')
@@ -65,7 +67,7 @@ def main() -> None:
     try:
         settings = ReplySettings(temperature=args.temperature, top_k=args.top_k, top_p=args.top_p,
                                  repetition_penalty=args.repetition_penalty, phrase_penalty=args.phrase_penalty,
-                                 max_new_tokens=args.max_new_tokens, seed=args.seed)
+                                 copy_weight=args.copy_weight, max_new_tokens=args.max_new_tokens, seed=args.seed)
     except ValueError as error:
         parser.error(str(error))
 

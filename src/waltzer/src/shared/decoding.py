@@ -1,7 +1,7 @@
 """Single-sequence CUDA decoding for previews, releases and assistant turns."""
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isfinite
 
 import torch
@@ -20,6 +20,7 @@ class Sampling:
     top_k: int = 50
     top_p: float = 0.95
     repetition_penalty: float = 1.15
+    copy_weight: float = field(default=100.0, kw_only=True)
 
     def __post_init__(self) -> None:
         if not isfinite(self.temperature) or self.temperature < 0:
@@ -30,6 +31,8 @@ class Sampling:
             raise ValueError("Top-p must be in (0, 1].")
         if not isfinite(self.repetition_penalty) or self.repetition_penalty < 1:
             raise ValueError("Repetition penalty must be finite and at least 1.")
+        if not isfinite(self.copy_weight) or self.copy_weight < 0:
+            raise ValueError("Copy weight must be finite and non-negative.")
 
     def draw(self, scores: torch.Tensor, generator: torch.Generator, out: torch.Tensor) -> None:
         """Write one ID per row; keep the token that crosses the nucleus threshold."""
@@ -65,7 +68,7 @@ class GraphDecode:
                  forbidden_token: int | None = None, first_token_mask: torch.Tensor | None = None,
                  policy: TokenPolicy | None = None) -> None:
         self.model = model
-        self.cache = DecodeCache()
+        self.cache = DecodeCache(copy_scale=sampling.copy_weight / 100)
         self.autocast_dtype = autocast_dtype
         self.sampling = sampling
         self.policy = policy

@@ -119,7 +119,8 @@ class _MixerState:
 class DecodeCache:
     """Keep graph decode state for one prefilled inference sequence."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, copy_scale: float = 1.0) -> None:
+        self.copy_scale = copy_scale
         self._mixers: list[_MixerState] = []
         self._graph: _GraphAttentionCache | None = None
 
@@ -556,7 +557,7 @@ class LanguageModel(nn.Module):
 
         Capture the graph after prefill; prefilling again replaces its buffers.
         """
-        return self._cached_logits(token_ids, cache._prefill_states(), None)
+        return self._cached_logits(token_ids, cache._prefill_states(), None, cache.copy_scale)
 
     @torch.inference_mode()
     def forward_graph_token(
@@ -568,11 +569,14 @@ class LanguageModel(nn.Module):
         This updates mixer buffers, not the caller's position counter.
         """
         assert cache._graph is not None
-        return self._cached_logits(token_ids, iter(cache._mixers), cache._graph.step(position))
+        return self._cached_logits(token_ids, iter(cache._mixers), cache._graph.step(position), cache.copy_scale)
 
-    def _cached_logits(self, token_ids, states, step):
+    def _cached_logits(self, token_ids, states, step, copy_scale):
         """Project the newest cached state, omitting scores for earlier prompt tokens."""
         vectors = self._cached_hidden(self.embeddings(token_ids), states, step)
+        if copy_scale == 0:
+            # Vocabulary-only decoding needs neither pointer projections nor their cache.
+            return self.prediction(self.final_norm(vectors[:, -1]), self.embeddings.token_embedding.weight).float()
 
         # Keep one pointer key and input ID per position, independent of the loop caches.
         hidden = self.final_norm(vectors)
@@ -589,6 +593,10 @@ class LanguageModel(nn.Module):
             keys, token_ids = key_buffer, id_buffer
             mask = step.attention[key_buffer.size(1)][1]
         mass = self.pointer(hidden[:, -1:], keys, mask)
+        if copy_scale != 1:
+            # Scale copy vs vocabulary odds, preserving the relative weights of past positions.
+            copied = mass.sum(-1, keepdim=True)
+            mass = mass / (copied + (1 - copied).clamp_min(0) / copy_scale)
         logits = self.prediction(hidden[:, -1], self.embeddings.token_embedding.weight)
         return self.pointer.mix(logits, token_ids, mass[:, 0])
 

@@ -12,7 +12,7 @@ For [tool reasoning and RL](tool-rl.md), compare full task completion, later dec
 
 ## Chat in the terminal
 
-From the workspace root on the training machine, start a text-only conversation with the newest assistant (`focus-tool-direct`):
+From the workspace root on the training machine, start a text-only conversation with the default assistant (`focus-tool-direct`):
 
 ```sh
 uv run --locked python scripts/waltzer_assistant/chat.py
@@ -27,8 +27,17 @@ uv run --locked python scripts/waltzer_assistant/chat.py --seed 42 --temperature
 ```
 
 - `--temperature 0` picks the highest score **after** penalties and control filtering. `--top-k` and `--top-p` only affect sampling.
+- `--copy-weight 100` keeps the learned [copy head](architecture.md#the-copy-head) unchanged. `0` bypasses it, `50` halves the odds of copying, and `200` doubles them. For example, a 20% copy probability becomes 33% at `200`, not 40%. The vocabulary can still produce a word from the prompt even with the copy head off. This setting only affects generation, not the saved weights.
 - `--repetition-penalty 1` disables the current answer's token penalty. `--phrase-penalty 0` disables the cross-turn phrase penalty. Both penalties are soft, so names and numbers can still repeat.
 - Chat uses the remaining checkpoint context by default. Use `--max-new-tokens` only to set a shorter limit for the whole turn, including thinking and the stop token. THINK checkpoints use word boundaries automatically. Use `--spaced` for earlier checkpoints trained with them.
+
+To try the Smol-SmolTalk checkpoint without the copy head, run this command. Repeat with `100` or `200` and the same seed and messages to compare.
+
+```sh
+uv run --locked python scripts/waltzer_assistant/chat.py \
+  trained-models/waltzer/assistant-rd-20261225/smol-chat-20261228/step-18110.pt \
+  --spaced --seed 42 --copy-weight 0
+```
 
 To chat with the earlier reference instead, pass its checkpoint:
 
@@ -50,7 +59,7 @@ from tool_calling.inference import Assistant, ReplySettings
 lab = Path("trained-models/waltzer/assistant-think-20261225")
 assistant = Assistant.from_checkpoint(lab / "focus-tool-direct/step-6000.pt")
 history = [{"role": "user", "content": "What is 5 plus 6? Just the number."}]
-answer = assistant.reply(history, settings=ReplySettings(seed=42))
+answer = assistant.reply(history, settings=ReplySettings(seed=42, copy_weight=100))
 print(answer)
 ```
 
