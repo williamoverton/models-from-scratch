@@ -6841,6 +6841,54 @@ The refresher didn't erase the closing token. It mainly changed **where Waltzer 
 
 **Decision:** retain both. Start `open-sft-mixed-20261228` from the 256-step checkpoint (60,488 total), the one with zero context exhaustions across both menu panels and better Nemotron routing. Keep 1e-5, the same source proportions and full targets. Start at block 500 to continue rather than recycle the original course's review stream. Try 20,000 additional updates before deciding whether to increase the frequency of rehearsal. The 768-step checkpoint remains a useful alternate for old tasks. No default changes.
 
+### 03:08 UTC · Twenty thousand broader updates: the difference between closing and answering
+
+`open-sft-mixed-20261228/step-20000.pt` (`d29e90de3621`, total 80,488) continued the
+256-update recovery checkpoint at 1e-5, starting at block 500. Took 86.6 min on the 2080:
+eight mixed-precision retries, 3,608 MiB peak allocated. GPU busy averaged 71.5% over
+90 s at the previous pacing, 66.6% over 120 s after nudging that to 0.75 active time.
+The 18,000 public turns in this stage supplied 18,043,645 target tokens including
+9,133,532 thought tokens. Cumulative public exposure **on this branch** is 27,000
+turns, 26,171,392 targets, 13,411,493 in thoughts, excluding the separate direct
+rehearsals. These are presentations, not a claim of unique problems.
+
+The broader teachers helped even when prompts were held out. Across 320 reference
+turns, mean closing-token loss fell from 4.024 to 2.265, full-turn loss from 2.132
+to 1.965 (319 improved), and action loss to 1.521 (295 improved). Conditional on
+the correct trace, the median probability of closing at the right boundary was 97%
+for 33–128 thought tokens but only 9.5% for 513+. Getting a teacher's preceding
+tokens and finding an exit from the model's own text are different problems.
+
+- Same 32 public tool decisions, unforced: 32 nonempty thoughts closed. For the
+  14 Nemotron reference calls it got four names and one exact call, for 15
+  SmolTalk calls all names but zero exact queries. **None** of the three expected
+  text responses after a tool produced one. Both Nemotron cases repeated a call
+  already in the prompt, including one where the tool had explained its limitation.
+- Old menu panel: 7/48 correct in both orders vs 20/48 before trace SFT, 28/48 text
+  when absent vs 48/48, 7/48 joint. Only 7/64 available-menu turns with thoughts
+  were exact, compared with 16/32 without. Those subsets differ in difficulty;
+  that alone doesn't establish that thinking causes errors. Two exhausted context.
+  Old scripted episodes: 6/16 first calls correct, none completed. CoQA 24/80
+  exact (11 then 13), mean word F1 .391, all 80 stopped.
+- First three held-out instructions, three chat and three SmolTalk constraints,
+  each allowed the remaining 8K window: 9 starts, 6 closes, 5 nonempty answers.
+  One ran out *after* closing. A finished answer still ignored a lowercase-only
+  request. Tool-only completion made the issue look much more solved than it is.
+
+Next compare two children from **this** checkpoint, each 1,536 × 6 at 5e-6.
+`open-rehearse-field-20261228` (`0477de213328`) replays zero-based batches
+[256,1792) of the frozen field course. `open-rehearse-result-20261228`
+(`5834bfd443e1`) keeps the first two batches of every three in the same positions
+(shared digest `37c970c7de8b`) but spends the third on **what to do after a result**.
+From v3 `tool-rl-20261227/train.jsonl`, shuffle eligible chained then single
+examples with Python RNG seed 281227. Take one randomly selected post-result call
+from the first 1,536 chains, the final answer from the next 768 and from 768
+single-call cases. Mask everything through the relevant assistant marker, keep
+through EXECUTE or EOD. Sort by decision kind and length, batch in sixes and
+shuffle batches with a fresh RNG of the same seed. No validation/chain probe
+schema or ID overlap. Same 9,216 rows per child, 246,603 vs 236,844 targets.
+No extra penalty for repeats: a second call is sometimes exactly what's needed.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
