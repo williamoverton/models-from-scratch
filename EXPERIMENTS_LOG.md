@@ -6889,6 +6889,35 @@ shuffle batches with a fresh RNG of the same seed. No validation/chain probe
 schema or ID overlap. Same 9,216 rows per child, 246,603 vs 236,844 targets.
 No extra penalty for repeats: a second call is sometimes exactly what's needed.
 
+### 03:20 UTC · The targeted post-result refresher didn't win
+
+Both 1,536-step children finished with 82,024 lifetime updates, 3,319 MiB peak
+allocation and no retries. Same tests, no forced thoughts, no external tool execution.
+
+| Development measure | Mixed 20k | Ordinary field | Replace one in three with post-result |
+|---|---:|---:|---:|
+| Seconds of extra training | 0 | 216 | 230 |
+| 320 reference turns: mean turn / close loss | 1.965 / 2.265 | 1.976 / 2.201 | 1.976 / 2.113 |
+| Public tools: thought closes / starts out of 32 | 32/32 | 28/28 | 27/27 |
+| Nemotron correct names / 14 | 4 | 4 | 4 |
+| Text when a public tool result needed a reply / 3 | 0 | 1 | 1 |
+| First correct / whole episodes solved of 16 | 6 / 0 | 7 / 0 | 6 / 0 |
+| Older menus: both orders / missing / joint of 48 | 7 / 28 / 7 | 13 / 45 / 12 | 11 / 43 / 10 |
+| Missing argument boundaries / 144 menu turns | 7 | 13 | 29 |
+| CoQA exact / 80, word F1 | 24, .391 | 23, .387 | 23, .421 |
+
+Targeted training loss on the extra follow-on calls fell from .322 to .182 and
+on final answers from .771 to .636 (early vs late reporting windows). That did
+not turn into more completed held-out episodes. There are only three expected
+public post-tool replies in the quick panel. Expand that comparison before
+inferring how often it can tell when it should stop calling.
+
+Keep `open-after20-result-20261228/step-1536.pt` (`7daef21e6b2c`) for comparison.
+Continue `open-after20-field-20261228/step-1536.pt` (`d0487bbf0097`) because it
+recovered more menu decisions and made fewer malformed calls. Started
+`open-sft-forward-20261228` at block 1,500, 8e-6 for the next 20k mixed updates.
+This rate change is part of continued training, not a controlled LR comparison.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
