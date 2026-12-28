@@ -7024,6 +7024,52 @@ replies (2/3 vs 1/3). That disappeared on all 14. None of these counts implies
 the text was correct. Continue with the planned balanced and focused reviews
 rather than baking the targeted v3 pulse into the recipe.
 
+### 06:08 UTC · Giving transitions extra weight helped finish responses
+
+Both planned reviews trained for 1,536 × 6 at 5e-6 from `forward` 20k,
+ending at 103,560 total. `open-after40-balanced-20261228/step-1536.pt`
+(`5799d1f7ae6f`) used 604 s and 3,814 MiB, `open-after40-focus-20261228/step-1536.pt`
+(`8e7251f96df2`) 589 s and 3,212 MiB. No retries. 120 one-second readings
+averaged 70.2% GPU busy and 76.5°C during balanced review.
+
+| Same inputs and sampling seeds | Balanced, full replay | Focused replay |
+|---|---:|---:|
+| 320 references: close / stop loss | 1.856 / 1.263 | .867 / .666 |
+| 320 references: entire turn / action loss | 1.898 / 1.477 | 1.906 / 1.493 |
+| Median P(close) at correct boundary, 513+ thought pieces | .188 | .602 |
+| 75 public tool choices: close / start | 70/71 | 71/71 |
+| Right type, right name, exact call | 48/75, 26/46, 1/46 | 49/75, 24/46, 1/46 |
+| Valid next call / 22, expected text after a result / 14 | 16, 3 | 17, 3 |
+| Nine text requests: close / start, nonempty answer | 8/9, 3/9 | 9/9, 8/9 |
+| Exhausted context across these 84 prompts | 8 | 1 |
+| Generated tokens across the 84, median completed thought length | 60,002, 36 | 11,903, 37 |
+| Old menus: context exhausted / 144; both orders, missing, joint / 48 | 7; 12, 40, 11 | 3; 11, 41, 10 |
+| CoQA exact / 80; SmolConstraints fully met / 24 | 22, 13 | 22, 12 |
+| Scripted first decisions, fully solved / 16 | 5, 0 | 7, 1 |
+
+The focused review improved reference close loss on 320/320 and stop loss on
+314/320. Importantly, the median *sampled* thought didn't collapse. Most of the
+saved work came from fewer exhausted windows. On the nine text requests, five
+of six balanced timeouts happened **after** thinking. Focus still failed the
+lowercase request and returned only a JSON fence on the placeholder task.
+These are completion gains, not a solution to instruction following.
+
+The pre-session assistant chose the right type on 28/75, named 2/46, made zero
+exact calls, answered on 13/14 completed-result prompts and made a valid follow-on
+call only 1/22 times. It nearly always answered; the new student too often calls.
+The focused branch's three post-result answers were all SmolTalk, none Nemotron.
+
+**Next:** continue focus at 7e-6, block 2500. In `open-even-20261228`, schedule
+two Nemotron examples per (last speaker × target kind) cell every 20 updates.
+Other four public streams, direct training and review keep their original cursors.
+The 16,000-row tool plan `3292a009b4ed` is in the inverse of `Pool` shuffle
+order, so even after shuffling and resuming it gives two per cell. Verified
+all 2,000 blocks. Select previously unused **complete** token rows in original
+draw order starting at index 20,000, exclude warm and previous mixed token rows
+and repeats. 255 Nemotron presentations in the previous 45,000 had repeated
+within-source token sequences. Continue counting exposures rather than claiming
+unique tasks. Train the first 1,000 blocks before deciding whether to continue.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
