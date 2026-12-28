@@ -7387,6 +7387,74 @@ threads contain 69 user turns. No complete normalized user sequence in the
 first four groups matched the training pool. Two of the five extra familiar
 questions (Paris and 1+1) do occur there; don't count those as transfer.
 
+### 18:55 UTC · Better prediction loss, worse recall in chat
+
+Stopped at **18,110 updates**. The resumable snapshot is
+`assistant-rd-20261225/smol-chat-20261228/step-18110.pt`
+(`bb307c066942…`). Trained on 54,330 conversations (11.8% of the pool),
+122,640 assistant replies, 45,306,838 input positions and 37,246,840
+supervised targets. The loader encountered 423 overlength records. Eight
+FP16 retries; peak allocated memory 3,765 MiB.
+
+Mean token loss on the same 32 supplied test histories fell from 1.9121
+at the base to 1.7302 at step 2,000, 1.6335 at 8,000 and **1.5652** at
+18,110. Generating both sides of the comparison with the same user turns
+and letting the assistant live with its own previous answers told a
+different story.
+
+| Sampled chat, seed 281228 | Open recovery 2,560 | Smol-SmolTalk 18,110 |
+| --- | ---: | ---: |
+| Correct fact attributed to the user on turn two | 4/8 | 0/8 |
+| Useful everyday replies | 1/24 | 0/24 |
+| Reading questions with the core answer | 5/16 | 6/16 |
+| Met all requested formatting constraints | 5/8 | 5/8 |
+| Finished the turn within the available context | 69/69 | 67/69 |
+| Median re-encoded answer length, completed turns | 16 | 114 |
+
+Use these as diagnostics, not a leaderboard. Shuffled, checkpoint-blind
+model grading for the first three rows, one draw per turn. Everyday replies
+had to address the request without serious errors or inventions. Reading
+credit was more generous: the answer could be present alongside inventions.
+For example, the fresh model got Utah right but made up the events after
+the move. The judge even credited “the Fidos” when it called them toys.
+That one-question difference isn't evidence of better comprehension.
+Format checks counted bullets, words, required endings, titles and bracketed
+placeholders, not correctness. Prompts, replies and `judgments.jsonl` are
+under `trained-models/waltzer/smol-chat-eval-20261228/`.
+
+The intermediate step 8,000 also scored **0/8** for speaker-aware recall.
+It retrieved Evie but said “My dog's name is Evie.” The final snapshot
+introduced itself as Jeff and invented his biography on the follow-up.
+Both assistants invented train times. On the familiar questions both knew
+Paris, but only recovery got 1+1 and Sally's apples right. The fresh model
+ran out of context on Sally and on a formatting request.
+
+**Keep recovery as the stronger of these two for follow-up questions.**
+This was a fresh start versus a much longer mixed post-training history,
+not a matched test of adding Smol-SmolTalk to recovery. No checkpoint was
+replaced. The one-hour branch learned to write longer answers, not to
+reliably track who said what.
+
+### 18:59 UTC · Adjusting the copy head at inference
+
+`chat.py --copy-weight 100` keeps the learned mixture. With learned total
+copy probability `p` and multiplier `w = weight / 100`, the new probability
+is `w*p / (1 - p + w*p)`. This preserves relative position scores; `0`
+bypasses the pointer altogether. Training and saved tensors are unchanged.
+
+On the fresh checkpoint, the share going to copying just before a name
+in a fixed prefix was 63.2% normally, 46.2% at `50`, 77.4% at `200` and
+zero at `0`. Prompt and three cached predictions agreed with the separately
+normalized mixture within 0.00000036 absolute probability. On the Evie
+conversation with seed 42, implicit default and explicit `100` produced
+identical transcripts. None of `0`, `100` or `200` recovered her name.
+One draw can't isolate the cause of the speaker errors.
+
+```bash
+uv run --locked python scripts/waltzer_assistant/chat.py --spaced --seed 42 \
+  --copy-weight 0 trained-models/waltzer/assistant-rd-20261225/smol-chat-20261228/step-18110.pt
+```
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
