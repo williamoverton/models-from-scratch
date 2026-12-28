@@ -6937,6 +6937,57 @@ batch memberships, order and shared batches have been kept fixed for the rerun.
 supplemental prefix and all 1,536 call targets, no final-answer targets. All 2,579
 arguments now have the separator.
 
+### 04:04 UTC · Which decisions actually receive gradient?
+
+At 10,000 forward updates this branch has consumed 36,000 full public turns:
+35,093,491 supervised tokens including 17,901,544 in thoughts. The second 5k
+averaged 259 ms/update, four retries cumulatively, no early closes in the small
+reference probe's top 50 immediately before the final thought token. This
+doesn't measure what happens when sampling from an imperfect prefix.
+
+The two 20k mixed schedules together (blocks [500,2500), **including the next
+10k updates**) have this exact mix of public tool decisions, determined from
+the frozen inputs, not inferred from the source names:
+
+| Previous speaker | Next target | Rows | Mean target tokens |
+|---|---|---:|---:|
+| User | Call | 7,102 | 189 |
+| User | Text | 2,135 | 756 |
+| Tool | Another call | 5,194 | 135 |
+| Tool | Text | 3,569 | 876 |
+
+There are more calls than replies. On top of that, one decision's loss is the
+mean over all its target tokens. An individual closing marker in a 135-token
+call gets about 6.5 times the weight of the same marker in an 876-token reply.
+That could help explain why a complete public trace leads to another call even
+when the result suffices. It isn't proof.
+
+**Freeze a second-exposure experiment, not a change to the full demonstrations.**
+Two children will see the same 9,216 rows in the same 1,536 six-row updates.
+Alternate public and field batches; field batches [1792,2560) are identical
+(shared hash `068abb4c6c04`). Use only completed public training turns that fit a
+native 2,304-input microbatch *for this additional review*, never trimming one.
+Take the first 528 Nemotron and 48 SmolTalk turns in each of the four cells,
+plus the first 768 each from instructions, chat and SmolTalk constraints, in
+the existing per-source draw order from block 500. Last selected block 1767.
+Sort each group by length, batch in sixes in lexical group order, shuffle public
+batches with seed 281228. All of these turns already got full supervision.
+
+- `open-rehearse-balanced-20261228` (`4e4af37baca6`): plain SFT, 3,374,567 total labels.
+- `open-rehearse-focus-20261228` (`4f49f660092d`): retain END_THINK, the first
+  action token, final stop, first name token, delimiters and first argument
+  tokens. For each other public target in order retain loss if `randrange(8)==0`
+  with seed 281229. 549,275 labels, same complete inputs, fields unchanged.
+  This changes both relative weight and noise; compare the **same full**
+  held-out labels and unforced responses, not raw training losses.
+
+For sampled tool evaluation, append 43 cases from the rest of the two frozen
+64-turn development panels: every remaining tool-result prefix plus all
+remaining text targets. This brings the panel to 22 necessary follow-on calls,
+14 expected post-result replies, 15 user-to-text and 24 first/user calls,
+without rerunning the first 32 or changing seeds (case IDs determine draws).
+This is a stratified diagnostic, not a real-world task distribution.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
