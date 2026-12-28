@@ -6818,6 +6818,29 @@ The 48 service requests are the earlier development panel, not the reserved conf
 
 **Response.** Preserve this branch, then try a short SFT refresher from exactly this checkpoint. The first 256 six-row updates from the original training-only `release-fields-20261227` plan (`dc62ae0a12fc…`, 39,646 supervised targets) include 594 field proposals, 270 absent-tool examples, 270 reading answers and 402 other examples. Use 5e-6. Check whether it restores these earlier skills *and* whether the new reasoning behavior survives. No generation settings or public references changed.
 
+### 01:29 UTC · How much rehearsal?
+
+Same `open-sft-review-20261228` trajectory from short 10K, not two seeds. The second sample continued from 256 to 768 using the next 3,072 original examples, including 1,212 positive proposals and 666 absent-service examples. `step-256.pt` (`fff8f18d21d2…`, 35.1 s) and `step-768.pt` (`4023d81d6c39…`, 105.4 s total), no overflow retries.
+
+| Same development panels | Short 10K | +256 | +768 |
+|---|---:|---:|---:|
+| Reading exact /80 | 27 | 26 | 27 |
+| Reading word F1 | 42.95% | 44.65% | 46.41% |
+| Correct fields in both positions /48 | 9 | 15 | 17 |
+| Text when service absent /48 | 27 | 35 | 38 |
+| Both positions and no false attempt /48 | 8 | 11 | 15 |
+| Menu turns hitting context /144 | 11 | 0 | 0 |
+| Public thoughts closed / opened on 32 | 32/32 | 29/29 | 25/27 |
+| Public turns hitting context /32 | 1 | 0 | 5 |
+| Correct Nemotron name /14 | 1 | 5 | 3 |
+| First local task decision /16 | 5 | 4 | 7 |
+| Local tasks solved /16 | 1 | 1 | 1 |
+| Supplied END_THINK NLL /320 | 4.037 | 4.024 | 3.996 |
+
+The refresher didn't erase the closing token. It mainly changed **where Waltzer starts thinking**. The first 256 updates reduced thinking from 75 to 26 of the 144 menu turns and recovered six two-order calls without losing any. The longer refresher reduced thinking to 11 and raised the joint score, but had five public context exhaustions, three of them after closing or without ever thinking. Neither got an exact Nemotron payload on these prompts. One `get_fruit_info('santol')` instead of `'santol fruit'` may be fine, but losing the west longitude sign or replacing 3,600 with 1 is not.
+
+**Decision:** retain both. Start `open-sft-mixed-20261228` from the 256-step checkpoint (60,488 total), the one with zero context exhaustions across both menu panels and better Nemotron routing. Keep 1e-5, the same source proportions and full targets. Start at block 500 to continue rather than recycle the original course's review stream. Try 20,000 additional updates before deciding whether to increase the frequency of rehearsal. The 768-step checkpoint remains a useful alternate for old tasks. No default changes.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
