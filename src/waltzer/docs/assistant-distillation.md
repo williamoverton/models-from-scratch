@@ -79,11 +79,13 @@ Ctrl+C or SIGTERM pauses after the current update. Repeat the command with the *
 ```sh
 tail -f "$warm/progress.jsonl"
 # In another terminal, with an immutable snapshot:
+uv run --locked python "$scripts/open_trace_score.py" "$warm/step-10000.pt" \
+  "$data" "$data/reports/short-loss.json"
 uv run --locked python "$scripts/open_trace_eval.py" "$warm/step-10000.pt" \
   "$data/tools-dev.jsonl" "$data/reports/short-tools.json" --rows 16
 ```
 
-`dev_close_nll` and `dev_close_top50` use the supplied reasoning prefix. `dev_early_top50` checks **one token earlier**, not every premature stop. Use the sampled report to count natural starts, nonempty closures, correct calls and actual answers. Word overlap alone cannot grade an open-ended chat. Compare with the same parent prompts and seeds, then run the separate [tool and reading evaluations](tool-rl.md) before choosing a checkpoint.
+The training log probes four decisions per source. `dev_close_nll` and `dev_close_top50` use the supplied reasoning prefix. `dev_early_top50` checks **one token earlier**, not every premature stop. `open_trace_score.py` scores each region on all 320 supplied development turns, averaging by decision. `open_trace_eval.py` samples without those references. Use it to count natural starts, nonempty closures, correct calls and actual answers. Word overlap alone cannot grade open-ended chat. Compare with the same parent prompts and seeds, then run the separate [tool and reading evaluations](tool-rl.md) before choosing a checkpoint.
 
 ## Learn from complete LFM3 turns
 
