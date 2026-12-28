@@ -1,4 +1,4 @@
-"""Compare ordinary assistant SFT with extra weight on context-dependent follow-ups."""
+"""Compare token weighting, follow-up emphasis and equal reply weights in chat SFT."""
 
 import posttrain
 import torch
@@ -27,27 +27,44 @@ def without_history(model, inputs, targets, turn):
         return trace_losses(model, inputs[:, user:], targets[:, user:], assistant - user).mean()
 
 
+def _reply_spans(tokens, controls):
+    """Slice shifted labels from each assistant's first prediction through its stop."""
+    assistant, user = controls['<ASSISTANT>'], controls['<USER>']
+    start = None
+    for i, token in enumerate(tokens):
+        if token == assistant:
+            start = i
+        elif token == user and start is not None:
+            # At i-1 the target was replaced by EOD, but the next input stays USER.
+            yield start, i
+            start = None
+    yield start, len(tokens) - 1
+
+
 class Objective:
     """Supervise all replies for chats, or only the specified decision for rehearsal."""
 
-    def __init__(self, rows, tokenizer, chat, prioritize):
+    def __init__(self, rows, tokenizer, chat, variant):
         self.chat = ChatLoss(rows, tokenizer) if chat else None
         self.lengths = [len(row['tokens']) - 1 for row in rows]
         self.counts = [sum(row['loss_mask']) for row in rows]
         self.turns = [None] * len(rows)
+        self.replies = []
         if self.chat:
             for i, row in enumerate(rows):
                 self.counts[i] += row['tokens'].count(self.chat.user) - 1
-                if prioritize:
+                if variant == 'history':
                     self.turns[i] = followup(row['tokens'], tokenizer.control_token_ids)
+                elif variant == 'turns':
+                    self.replies.append(list(_reply_spans(row['tokens'], tokenizer.control_token_ids)))
         self.total = sum(self.counts)
         self.metrics = {'input_tokens': sum(self.lengths), 'supervised_tokens': self.total}
 
     def backward(self, model, scaler, inputs, targets):
-        """Reweight within a conversation, never changing its total weight in the batch."""
+        """Only chat batches change reduction. Rehearsal keeps its ordinary token loss."""
         if self.chat:
             self.chat.add_stops(inputs, targets)
-        if not any(self.turns) and inputs.size(1) <= MICROBATCH_TOKENS:
+        if not self.replies and not any(self.turns) and inputs.size(1) <= MICROBATCH_TOKENS:
             return posttrain._backward(model, scaler, inputs, targets)[1]
 
         total = torch.zeros((), device=inputs.device)
@@ -58,14 +75,19 @@ class Objective:
             isolated = without_history(model, x, y, turn) if turn else None
             with autocast():
                 losses = trace_losses(model, x, y, 0)
-                value = losses.sum()
-                if turn and isolated is not None:
-                    # No gradient through selection. Half the weight stays on all responses.
-                    final = losses[turn[1]:].mean()
-                    gap = isolated - final.detach()
-                    gaps.append(gap)
-                    value = torch.where(gap > 0, (value + self.counts[i] * final) * 0.5, value)
-                loss = value / self.total
+                if self.replies:
+                    # Each conversation has one vote; divide it evenly among its replies.
+                    means = torch.stack([losses[a:b].mean() for a, b in self.replies[i]])
+                    loss = means.mean() / len(self.lengths)
+                else:
+                    value = losses.sum()
+                    if turn and isolated is not None:
+                        # No gradient through selection. Half the weight stays on all responses.
+                        final = losses[turn[1]:].mean()
+                        gap = isolated - final.detach()
+                        gaps.append(gap)
+                        value = torch.where(gap > 0, (value + self.counts[i] * final) * 0.5, value)
+                    loss = value / self.total
             scaler.scale(loss).backward()
             total += loss.detach()
         if gaps:

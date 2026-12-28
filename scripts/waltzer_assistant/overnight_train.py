@@ -36,6 +36,8 @@ BALANCED = {'smol': 5, 'wildchat': 3, 'oasst2': 1, 'reading': 4, 'reasoning': 2,
 MIXES = {'balanced': BALANCED,
          'grounded': {**BALANCED, 'smol': 4, 'wildchat': 2, 'reading': 6},
          'retention': {**BALANCED, 'smol': 4, 'wildchat': 2, 'tools': 4, 'format': 2}}
+# Replace three of Smol's five slots *before* shuffling. Other sources keep their positions.
+TRAIN_MIXES = {**MIXES, 'personal': {'hicupid': 3, **BALANCED, 'smol': 2}}
 
 
 class Pool:
@@ -44,6 +46,7 @@ class Pool:
     def __init__(self, path, receipt):
         if _sha256(path) != receipt['sha256']:
             raise ValueError(f'Changed data: {path}')
+        self.sha256 = receipt['sha256']
         self.table = pa.ipc.open_file(pa.memory_map(str(path))).read_all()
         if len(self.table) != receipt['stats']['rows'] or not len(self.table):
             raise ValueError(f'Invalid pool: {path}')
@@ -73,8 +76,8 @@ def draws(pools, mix, position):
         offset = 0
 
 
-def load_course(root, work):
-    """Bind every draw to the same parent, tokenizer, panels and pack receipts."""
+def load_course(root, work, mix=BALANCED):
+    """Validate the frozen pilot course and any additional pools requested for this run."""
     lab = root / LAB
     base = ToolBase.load(lab / 'base')
     base.read_tokenizer()
@@ -84,7 +87,7 @@ def load_course(root, work):
     reserved, _ = held_out(root, work)
     exclusions = _reserved_digest(reserved)
     receipts, pools = {}, {}
-    for source in SOURCES:
+    for source in dict.fromkeys((*SOURCES, *mix)):
         path = work / f'{source}.json'
         info = json.loads(path.read_bytes())
         identity = info['identity']
@@ -92,7 +95,8 @@ def load_course(root, work):
         if (identity['tokenizer'] != base.tokenizer_sha256 or identity['reserved'] != exclusions or
                 any(files.get((work / f'{name}.jsonl').resolve()) != digest for name, digest in panels.items())):
             raise ValueError(f'Different tokenizer or panel for {source}')
-        receipts[source] = _sha256(path)
+        if source in SOURCES:
+            receipts[source] = _sha256(path)
         pools[source] = Pool(work / f'{source}.arrow', info)
     course = {'parent': RECOVERY, 'tokenizer': base.tokenizer_sha256, 'pools': receipts,
               'panels': panels, 'seed': SEED, 'batch': BATCH, 'mixes': MIXES}
@@ -121,7 +125,7 @@ def preview(pools, tokenizer, context):
     """Count the actual paired pilot draws, including real stop labels and all long records."""
     totals = defaultdict(Counter)
     for _, source, rows in islice(draws(pools, BALANCED, {}), PILOT):
-        obj = Objective(rows, tokenizer, source in CHAT, True)
+        obj = Objective(rows, tokenizer, source in CHAT, 'history')
         if max(obj.lengths) > context or min(obj.counts) <= 0:
             raise ValueError(f'Invalid complete example in {source}')
         totals[source].update(updates=1, rows=len(rows), inputs=sum(obj.lengths), targets=obj.total,
@@ -163,7 +167,8 @@ def train(args, stop):
     """Resume the named run, or fork an immutable parent with its optimizer and source counts."""
     root, work = args.root, args.work
     lab = root / LAB
-    base, pools, course = load_course(root, work)
+    mix = TRAIN_MIXES[args.mix]
+    base, pools, course = load_course(root, work, mix)
     tokenizer = Tokenizer.load(base.directory / 'tokenizer.json')
     path = work / 'course.json'
     frozen = json.loads(path.read_bytes())
@@ -172,8 +177,8 @@ def train(args, stop):
         raise ValueError('Training inputs differ from the prepared course')
     with probe.open('rb') as stream:
         examples = list(map(json.loads, stream))
-    mix = MIXES[args.mix]
     identity = {'course': _sha256(path), 'variant': args.variant, 'mix': args.mix,
+                'extra_pools': {name: pools[name].sha256 for name in mix if name not in SOURCES},
                 'code': {name: _sha256(Path(__file__).with_name(name + '.py')) for name in
                          ('overnight_train', 'overnight_loss', 'posttrain', 'smol_chat', 'open_trace_train')}}
     parent = args.parent or lab / PARENT
@@ -189,7 +194,7 @@ def train(args, stop):
     def batches(position, _model):
         """Only a successful update commits the next position in the shared trainer."""
         for cursor, source, rows in draws(pools, mix, position or start):
-            yield cursor, source, rows, Objective(rows, tokenizer, source in CHAT, args.variant == 'history')
+            yield cursor, source, rows, Objective(rows, tokenizer, source in CHAT, args.variant)
 
     name = args.run or f'{work.name}-{args.variant}'
     run = lab / name
@@ -221,10 +226,10 @@ def main():
     for command in (stage, run):
         command.add_argument('root', type=Path)
         command.add_argument('work', type=Path)
-    run.add_argument('variant', choices=('ordinary', 'history'))
+    run.add_argument('variant', choices=('ordinary', 'history', 'turns'))
     run.add_argument('--run')
     run.add_argument('--parent', type=Path)
-    run.add_argument('--mix', choices=MIXES, default='balanced')
+    run.add_argument('--mix', choices=TRAIN_MIXES, default='balanced')
     run.add_argument('--rate', type=float, default=5e-6)
     run.add_argument('--steps', type=int, default=sys.maxsize)
     run.add_argument('--save-every', type=int, default=4000)

@@ -120,6 +120,30 @@ uv run --locked python "$scripts/overnight_train.py" train "$root" "$work" histo
 
 `latest.pt` saves every 500 successful updates. Frozen snapshots default to every 4,000. Ctrl+C or SIGTERM finishes the current update and saves a snapshot. Repeat the same command to resume. `--steps` is a total for that branch, not additional steps. Without it, training continues until stopped unless you set `--minutes` for this invocation. `progress.jsonl` includes per-source loss and follow-up loss on 64 supplied test histories. Don't rank checkpoints by loss alone.
 
+### Separate reply length from the choice of training examples
+
+`turns` averages the loss of each complete reply including its stop,
+averages those replies within a conversation, then averages the three
+conversations. A long explanation and a short acknowledgement in the
+same chat now have equal weight. No tokens are removed. Reasoning,
+reading, calls and other single-decision rehearsal batches are unchanged.
+
+```sh
+uv run --locked python "$scripts/overnight_train.py" train "$root" "$work" turns \
+  --run overnight-20261228-turns --steps 8000
+uv run --locked python "$scripts/overnight_train.py" train "$root" "$work" turns \
+  --run overnight-20261228-personal --mix personal --steps 8000
+```
+
+The second command requires the HiCUPID pack above. `personal` replaces
+three of the five Smol-SmolTalk updates per 20 with preference dialogues.
+All other sources keep their batch positions and examples. The extra
+pool's checksum is part of that run's checkpoint, not a change to the
+frozen pilot course. Compare the same loss on both mixes before drawing
+a conclusion about the data. A run also pins its trainer code. After
+changing code, use a frozen `--parent` and a new `--run` rather than
+overwriting the previous run.
+
 ### Compare answers before continuing
 
 Run the development sampler for each frozen candidate. It uses chat defaults, including copy weight 100, a matched seed per turn and Waltzer's own earlier answers. Tool calls are scored, never executed.

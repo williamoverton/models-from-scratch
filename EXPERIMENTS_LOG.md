@@ -7608,6 +7608,44 @@ triples. Historical assistant answers have a median 31 words, follow-ups
 18. These are synthetic preferences, not evidence that Waltzer can
 remember personal details in real chat. Watch for repetitive lead-ins.
 
+### 23:41 UTC · Neither matched continuation is an upgrade
+
+The history branch (`4192f34845fc…`) reached step 8,000 in 1,952
+training seconds. Same parent, 24,000 rows, 5e-6 rate and source cursors
+as ordinary. Five FP16 retries. The student gave extra weight to 4,742 of
+5,521 eligible final replies across 3,123 multi-turn batches. Supplied
+follow-up loss ended at 1.9054 vs 1.9056 ordinary; history helped on
+50/64 vs 49/64. It took more work to produce nearly the same result.
+
+| Development, 281228 | Recovery | Ordinary 8k | History 8k |
+| --- | ---: | ---: | ---: |
+| Useful conversational turns /40 | 2 | 1 | 2 |
+| Recall with correct speaker /8 | 4 | 2 | 1 |
+| Grounded answers /16 | 5 | 5 | 6 |
+| Useful and follows instructions /8 | 2 | 0 | 1 |
+| Correct arithmetic /12 | 2 | 2 | 2 |
+| Correct tools in both orders or honest absence /16 | 9 | 7 | 7 |
+| Closed thoughts / opened | 16/18 | 9/10 | 9/10 |
+| Weighted points /100 | 28.48 | 17.73 | 17.54 |
+
+`pilot-review` contains 223 anonymized qualitative judgements, with
+identical histories and answers graded once. Six failed or unreachable
+turns in each report. History could retrieve “Devon” but answered
+“My name is Devon.” It got one more reading turn right yet lost three
+speaker attributions. A speaker question moves the weighted result by
+3.125 points. Don't treat one seed or the small difference between the
+two children as a ranking. Keep recovery as the parent.
+
+**Next, isolate two effects.** Give each chat one third of the chat batch
+and each complete reply an equal share of its chat, including the stop.
+Leave the non-chat losses untouched. On the exact 8k pilot order this
+moves ≤32-token replies from 0.36% to 4.26% of Smol's average batch
+weight without dropping longer texts. Then repeat that objective with
+`personal`: change only 1,200 Smol batches into 3,600 HiCUPID chats.
+Checked spans against masks and stops in both full draw sequences.
+They cover 22,868 vs 54,429 chat replies. Only those 1,200 source
+positions changed. `reply-supervision.json` records the counts.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
