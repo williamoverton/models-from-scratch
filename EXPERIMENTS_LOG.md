@@ -7455,6 +7455,99 @@ uv run --locked python scripts/waltzer_assistant/chat.py --spaced --seed 42 \
   --copy-weight 0 trained-models/waltzer/assistant-rd-20261225/smol-chat-20261228/step-18110.pt
 ```
 
+## 28 December · Preparing a matched continuation from open recovery
+
+**Preparation only.** The fresh Smol-SmolTalk run improved prediction loss
+but lost speaker-aware recall. This time both arms start from the same
+`assistant-think-20261225/open-recovery-20261228/step-2560.pt`
+(`4b59b35d0b8a…`). The checkpoint contains 127,656 successful updates, 489
+AdamW parameter states, FP16 scale 32,768 and the CUDA random state.
+No fresh base, vocabulary change or copy-head adjustment.
+
+[Commands and grading rules](src/waltzer/docs/assistant-experiments.md#continue-the-recovery-assistant-overnight).
+The local directory is `trained-models/waltzer/overnight-20261228/`.
+`course.json` binds the eight Arrow pools, tokenizer, panels and per-source
+draw counts. The eight pools total 878,532 rows (3.2 GiB), including
+485,471 whole chats with 1,085,511 assistant replies. They are not all
+distinct prompts. The same Smol-Constraints material is eligible in both
+broad instruction practice and dedicated format rehearsal.
+
+| Pool | Rows available | Updates per 8,000-step arm |
+| --- | ---: | ---: |
+| Smol-SmolTalk | 456,782 | 2,000 |
+| WildChat | 23,596 | 1,200 |
+| OpenAssistant 2 | 5,093 | 400 |
+| Reading | 49,941 | 1,600 |
+| Reasoning traces | 155,003 | 800 |
+| Tool decisions | 56,570 | 1,200 |
+| Instruction constraints | 64,347 | 400 |
+| Arithmetic and logic | 67,200 | 400 |
+
+All ten Smol-SmolTalk source labels survived, including 2,251 Everyday
+Conversations. Of 460,341 training rows, five matched reserved requests
+and 3,554 exceeded the native context. We dropped whole records rather
+than truncating replies. WildChat
+uses the pinned shard, not the full collection. OpenAssistant uses one
+reviewed English branch per eligible training tree. Development and blind
+roots from the earlier conversation study stay out.
+
+The paired draws contain 24,000 examples, 18,014,512 input positions,
+10,408,487 supervised targets and 5,521 multi-turn chats per arm. Start
+at 5e-6. Ordinary SFT counts all assistant targets equally within each
+batch. The history arm also scores the final reference answer with only
+the last question. If the current model predicts that answer better with
+the history, split the conversation's weight equally between the full
+dialogue loss and its last reply. This changes neither the batch nor the
+total weight of that conversation. Single-decision rehearsal keeps its
+original prompt mask, including earlier replies and tool results.
+
+**Before training**, the recovery assistant benefited from supplied
+history on 54 of 64 multi-turn Smol test conversations. Mean final-reply
+loss was 1.969 with history versus 2.127 without, a gain of 0.158 nats per
+token averaged across conversations. This could reflect topic, style or
+copying. The actual experiment is whether the model follows a user after
+generating its own earlier reply.
+
+### Recovery baseline on the expanded development panel
+
+Seed 281228, default chat sampler, copy weight 100, original context
+budget. For each question we feed back Waltzer's own earlier answers.
+The review script strips checkpoint identities before evaluation. A
+separate model graded 74 replies against the per-item rubric. The other
+decisions are objective checks or failures. This is one sampled baseline,
+not a statistically precise capability estimate.
+
+| Measure | Recovery |
+| --- | ---: |
+| Useful conversational replies | 2/40 |
+| Fact on the correct side of the conversation | 4/8 |
+| Grounded answer including acceptable paraphrases | 5/16 |
+| Useful answer meeting the format | 2/8 |
+| Exact number on SVAMP | 2/12 |
+| Exact tool and arguments under both menu orders | 2/8 |
+| Honest handling when the tool is missing | 7/8 |
+
+The weighted result was **28.48/100**. Scores and rationales are under
+`recovery-review/`. Counted separately, four reading responses matched
+a reference exactly, five responses satisfied the format alone and five
+of sixteen offered menus produced an exact call. THINK closed in 16 of
+18 attempts. Six turns failed, including one unreachable follow-up.
+
+Two problems surfaced before training. Treating shared greetings as
+reserved questions excluded the entire Everyday Conversations category.
+We now reserve the substantive requests and check coverage against the
+original shard labels. The first format scorer accepted `*` but not `-`
+or `+`. We corrected the scorer to follow the frozen panel manifest.
+This gave one more format pass, not one more useful answer: the supposed
+pizza recipe suggested eggs and a brown sugar crust.
+
+Use the 121-turn development panel to compare both arms with the parent.
+The separate 120-turn confirmation panel has 18 new cases and 68 earlier
+regression cases. Keep it closed until choosing a candidate. The earlier
+experiments already exposed some familiar questions, so don't claim
+universal novelty. No threshold or automatic promotion. Continue a
+winner only if the generated answers warrant it.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

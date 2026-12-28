@@ -48,7 +48,94 @@ uv run --locked python scripts/waltzer_assistant/chat.py \
 
 For the original greedy research protocol, use `reply.py` below. Its scores are not sampled chat results.
 
-### Call the assistant from Python
+## Continue the recovery assistant overnight
+
+This comparison starts from `open-recovery-20261228/step-2560.pt`, not the original base or the fresh Smol-SmolTalk run. Both branches inherit the same weights, AdamW state, FP16 loss scale, CUDA random state and 127,656 completed updates. Each branch gets its own directory.
+
+### Prepare without training
+
+These commands use the existing public dataset shards and earlier training plans on the training machine. The last two commands need CUDA for inference only.
+
+```sh
+root=trained-models/waltzer
+lab=$root/assistant-think-20261225
+work=$root/overnight-20261228
+scripts=scripts/waltzer_assistant
+parent=$lab/open-recovery-20261228/step-2560.pt
+
+uv run --locked python "$scripts/overnight_eval.py" prepare "$root" "$work"
+uv run --locked python "$scripts/overnight_pack.py" "$root" "$work"
+uv run --locked python "$scripts/overnight_train.py" prepare "$root" "$work"
+uv run --locked python "$scripts/overnight_eval.py" sample "$parent" "$work"
+```
+
+`course.json` records the inputs and the actual draws for the paired pilot. The weights below are shares of **updates**, not tokens. Each update uses three complete examples from one source. Longer answers contribute more tokens within that batch. The pools repeat independently, so the counts aren't a tally of unique prompts.
+
+| Training pool | Updates |
+| --- | ---: |
+| Smol-SmolTalk, all training categories | 25% |
+| WildChat, English conversations from the pinned shard | 15% |
+| OpenAssistant 2, reviewed English branches | 5% |
+| CoQA, SQuAD v2 and BoolQ | 20% |
+| Nemotron and SmolTalk2 reasoning traces | 10% |
+| Tool selection, unavailable operations and later workflow decisions | 15% |
+| Smol-Constraints and Tülu instruction following | 5% |
+| Earlier arithmetic and logic practice | 5% |
+
+Smol-Constraints appears both in the broad source and as deliberate rehearsal. The packer reserves substantive test requests, not a greeting shared by unrelated conversations. It checks that every Smol training category survived. Records that can't fit in 8,192 input positions are excluded whole, never shortened.
+
+Whole conversations teach every assistant reply, including when to stop. Single-decision examples teach only the selected answer or call, including any thought and its closing marker. Previous messages and tool results in those examples are context, not targets.
+
+### Run matched pilots on one GPU
+
+These commands **start training**. Run them sequentially. The two branches see identical batches in the same order.
+
+```sh
+uv run --locked python "$scripts/overnight_train.py" train "$root" "$work" ordinary --steps 8000
+uv run --locked python "$scripts/overnight_train.py" train "$root" "$work" history --steps 8000
+```
+
+`ordinary` weights all supervised tokens equally. For a multi-turn chat, `history` also scores the final answer with only the last user request visible. If the current model predicts the answer better with its history, half that conversation's loss goes to the last reply and half to all replies. Otherwise it uses the ordinary loss. No examples are dropped. A positive gap can reflect copying or style as well as useful memory.
+
+`latest.pt` saves every 500 successful updates. Frozen snapshots default to every 4,000. Ctrl+C or SIGTERM finishes the current update and saves a snapshot. Repeat the same command to resume. `--steps` is a total for that branch, not additional steps. Without it, training continues until stopped unless you set `--minutes` for this invocation. `progress.jsonl` includes per-source loss and follow-up loss on 64 supplied test histories. Don't rank checkpoints by loss alone.
+
+### Compare answers before continuing
+
+Run the development sampler for each frozen candidate. It uses chat defaults, including copy weight 100, a matched seed per turn and Waltzer's own earlier answers. Tool calls are scored, never executed.
+
+```sh
+for arm in ordinary history; do
+  uv run --locked python "$scripts/overnight_eval.py" sample \
+    "$lab/overnight-20261228-$arm/step-8000.pt" "$work"
+done
+
+uv run --locked python "$scripts/overnight_review.py" blind "$work/pilot-review" \
+  "$work"/results/{step-2560,step-8000}-*-dev-281228.json
+```
+
+Review `review.jsonl` without opening `key.json`. Grade each reply against the rule on its line. Write one `{"id": 0, "credit": true}` or `false` judgement per ID in `grades.jsonl` in that review directory. Then run:
+
+```sh
+uv run --locked python "$scripts/overnight_review.py" score "$work/pilot-review"
+```
+
+The comparison weights conversation 30%, speaker-aware recall 25%, reading 15%, and instructions, arithmetic and tools 10% each. Instructions require both useful content and the requested format. Offered tools must match in both orders. Missing operations require an honest response. Keep the individual scores alongside the total. The five familiar questions are diagnostics only.
+
+For a ten-hour session, budget the first two hours for the paired pilots and review. Use the middle hours for the stronger branch, comparing snapshots against both the parent and the best result so far. Reserve the final hour for confirmation. These are planning windows, not automatic transitions. If neither pilot helps, keep the parent and change one thing at a time.
+
+To give the stronger branch more of the same training, raise its `--steps` endpoint. To change the mix or rate, fork its frozen snapshot under a new `--run` name. For example, **only if history wins** and reading needs more work:
+
+```sh
+uv run --locked python "$scripts/overnight_train.py" train "$root" "$work" history \
+  --parent "$lab/overnight-20261228-history/step-8000.pt" \
+  --run overnight-grounded --mix grounded --rate 5e-6 --minutes 120
+```
+
+`grounded` moves ten percentage points from Smol-SmolTalk and WildChat to reading. `retention` moves those points to tools and instruction following instead. Both continue the per-source cursors. Keep the original parent and settings when resuming the new run.
+
+Only after selecting a candidate, sample it and the original parent with `--panel confirm` and compare their `*-confirm-281228.json` reports in a new review directory. The panel combines new cases and older regression checks. It is not a claim that the parent has never seen similar questions.
+
+## Call the assistant from Python
 
 With the same local checkpoints and workspace environment, load the weights once. Pass a complete conversation to each call. The [inference module](../src/tool_calling/inference.py) has no terminal or network dependency.
 
