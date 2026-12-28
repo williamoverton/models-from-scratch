@@ -86,6 +86,27 @@ Smol-Constraints appears both in the broad source and as deliberate rehearsal. T
 
 Whole conversations teach every assistant reply, including when to stop. Single-decision examples teach only the selected answer or call, including any thought and its closing marker. Previous messages and tool results in those examples are context, not targets.
 
+### Add preference follow-ups for a separate experiment
+
+The original pilots need no additional download. For a comparison using
+[HiCUPID](https://huggingface.co/datasets/arranonymsub/HiCUPID/tree/6cc320840161fc67ceb3ae99fcb3b600f1093e5f)
+(Apache-2.0), use only its two training shards:
+
+```sh
+hf download arranonymsub/HiCUPID --repo-type dataset \
+  --revision 6cc320840161fc67ceb3ae99fcb3b600f1093e5f \
+  --include 'dialogue/train-*.parquet' --include 'qa/train-*.parquet' \
+  --local-dir "$root/overnight-20261228/hicupid"
+uv run --locked python "$scripts/overnight_pack.py" "$root" "$work" hicupid
+```
+
+The `persona` questions each link to one ten-exchange conversation.
+Waltzer sees that conversation and the final follow-up with the original
+personalized answer, not the underlying profile, reference links or
+alternative answer. The packer checks each user message against the same
+reservations as the pilots. It omits calendar examples that model actions
+without tool calls and profile questions that require combining six chats.
+
 ### Run matched pilots on one GPU
 
 These commands **start training**. Run them sequentially. The two branches see identical batches in the same order.

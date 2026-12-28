@@ -21,8 +21,9 @@ from tool_calling.prepare_data import ENCODED_SCHEMA, _sha256
 from tool_calling.tool_base import ToolBase
 
 LAB = 'assistant-think-20261225'
-CHAT = ('smol', 'wildchat', 'oasst2')
-SOURCES = (*CHAT, 'reading', 'reasoning', 'tools', 'format', 'logic')
+BASE_CHAT = ('smol', 'wildchat', 'oasst2')
+SOURCES = (*BASE_CHAT, 'reading', 'reasoning', 'tools', 'format', 'logic')
+CHAT = (*BASE_CHAT, 'hicupid')
 
 
 def resolved(files):
@@ -188,6 +189,6 @@ if __name__ == '__main__':
     parser.add_argument('sources', nargs='*', metavar='SOURCE')
     args = parser.parse_args()
     for name in args.sources or SOURCES:
-        if name not in SOURCES:
-            parser.error(f'Expected one of {SOURCES}')
+        if name not in SOURCES and name not in CHAT:
+            parser.error(f'Unknown training source: {name}')
         pack(args.root, args.work, name)

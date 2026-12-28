@@ -10,12 +10,20 @@ import pyarrow.parquet as pq
 from conversation_pack import SOURCES
 from tool_calling.prepare_data import _sha256
 
+HICUPID = {
+    'dialogue': '7962b9cf9a21fd27ccc8eb5fb6f7160d6a7c513165653d10a2e83d75e31e51d0',
+    'qa': '18827615fe53f142970dfe903aa3e6740ac61fde1fa001fd2651d57ed7a0cd26',
+}
+
 
 def paths(root: Path, source: str) -> list[Path]:
     """List the training shards in stable row order, never the test split."""
     if source == 'smol':
         data = root / 'assistant-rd-20261225/sources/smol-smoltalk/data'
         return [data / f'train-{i:05d}-of-00004.parquet' for i in range(4)]
+    if source == 'hicupid':
+        data = root / 'overnight-20261228/hicupid'
+        return [data / name / 'train-00000-of-00001.parquet' for name in HICUPID]
     if source not in ('wildchat', 'oasst2'):
         raise ValueError(f'Unknown dialogue source: {source}')
     return [root / 'conversation-20261227/raw' / Path(SOURCES[source][2]).name]
@@ -86,9 +94,47 @@ def _oasst2(path, stats):
         yield tree, _branch(root, children) if root else []
 
 
+def _hicupid(shards, stats):
+    """Append each preference question to its own user's complete supporting dialogue."""
+    for path in shards:
+        if _sha256(path) != HICUPID[path.parent.name]:
+            raise ValueError(f'Unexpected HiCUPID train shard: {path}')
+
+    # Both pinned shards are grouped by user, with turn IDs in chronological order.
+    history, questions = shards
+    turns = _rows(history, ['user_id', 'dialogue_id', 'user', 'assistant', 'type'], stats)
+    cases = _rows(questions, ['user_id', 'dialogue_id', 'question_id', 'question', 'personalized_answer', 'type'], stats)
+    user = itemgetter('user_id')
+    for (uid, rows), (owner, queries) in zip(groupby(turns, user), groupby(cases, user), strict=True):
+        if uid != owner:
+            raise ValueError('HiCUPID user mismatch')
+        conversations = defaultdict(list)
+        for row in rows:
+            if row['type'] == 'persona':
+                conversations[row['dialogue_id']].extend(
+                    {'role': role, 'content': row[role]} for role in ('user', 'assistant')
+                )
+
+        # Schedule histories claim to have used tools. Profile cases combine six histories.
+        for query in queries:
+            if query['type'] != 'persona':
+                continue
+            dialogue, = query['dialogue_id']
+            messages = conversations[dialogue]
+            if not messages:
+                raise ValueError('Missing HiCUPID preference history')
+            yield f'hicupid:{uid}:{query["question_id"]}', 'hicupid', [
+                *messages, {'role': 'user', 'content': query['question']},
+                {'role': 'assistant', 'content': query['personalized_answer']},
+            ]
+
+
 def _candidates(root, source, stats):
     """Respect earlier tree-level reservations, even if a different branch is selected."""
     shards = paths(root, source)
+    if source == 'hicupid':
+        yield from _hicupid(shards, stats)
+        return
     if source == 'smol':
         for path in shards:
             for i, row in enumerate(_rows(path, ['source', 'messages'], stats)):

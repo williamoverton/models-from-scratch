@@ -7566,6 +7566,48 @@ Shorter inputs improved faster than full histories. Predicting these
 answers got easier, but this alone doesn't show better use of context.
 The history arm starts again from recovery, not from this snapshot.
 
+### 23:11 UTC · Does chat training teach Waltzer to keep talking?
+
+The ordinary continuation did worse on generated answers with seed
+281228. Correct speaker-aware recalls fell from 4/8 to 2/8, and useful
+answers following the specified format from 2/8 to 0/8. Across **all**
+completed turns of the personal-fact exchanges, including the first
+replies, median length rose from 6 to 48.5 whitespace-separated words.
+Waltzer invented a biography for Jeff. This isn't evidence that longer
+answers are intrinsically bad. It's a reason to check what dominates the
+gradient.
+
+| Chat source in these exact 8k updates | Median reply tokens, including stop | Share of replies ≤32 tokens | Share of targets in those replies | Mean share of chat batch loss weight going to its longest labelled row |
+| --- | ---: | ---: | ---: | ---: |
+| Smol-SmolTalk | 310 | 2.5% | 0.15% | 57.2% |
+| WildChat | 315 | 4.7% | 0.21% | 61.6% |
+| OpenAssistant 2 | 223 | 9.1% | 0.68% | 56.2% |
+
+There are two separate problems to test: weighting *within* these batches
+and the scarcity of relevant short exchanges in the data itself.
+[NVIDIA's Nemotron 3 Super SFT recipe](https://docs.nvidia.com/nemotron/latest/nemotron/super3/sft.html)
+switches to equal conversation weights late in SFT.
+[Wang et al.](https://proceedings.neurips.cc/paper_files/paper/2025/file/0cc540ef357216738768caaa7301b615-Paper-Conference.pdf)
+found that instruction tuning can reduce reliance on user context.
+Neither result guarantees a gain on a 54M model.
+
+**Separate source experiment.** Packed [HiCUPID's train shards](https://huggingface.co/datasets/arranonymsub/HiCUPID/tree/6cc320840161fc67ceb3ae99fcb3b600f1093e5f)
+(Apache-2.0) with the normal training tokenizer. Join by **user and
+dialogue**, not just dialogue ID. Every one of the 25,000 preference
+questions has a single ten-exchange history and its own personalized
+follow-up. No hand-written prompts, no metadata or alternative answers.
+No test shards. No calendar transcripts claiming unexecuted actions.
+Multi-profile examples combine six histories; 4,904/5,000 answers start
+with “Considering your”. Leave them out.
+
+The result (`hicupid.arrow`, `0517dc1feb6e…`) has 275,000 complete
+assistant replies, 11,246,824 supervised labels, maximum 1,096 input
+positions. No held-out request collisions under the normal exclusions.
+20,970 distinct full histories, 25,000 distinct history/question/answer
+triples. Historical assistant answers have a median 31 words, follow-ups
+18. These are synthetic preferences, not evidence that Waltzer can
+remember personal details in real chat. Watch for repetitive lead-ins.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
