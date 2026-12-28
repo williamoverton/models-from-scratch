@@ -7333,6 +7333,60 @@ The last evaluation finished at 10:20:10 GMT, inside the 00:21:16–10:21:16
 session window. No Waltzer GPU work left running. The plans, checkpoints and
 per-request reports are local; no publication or default checkpoint change.
 
+## 28 December · One hour of plain conversation training from the 10B base
+
+**Question.** Can Waltzer learn to respond to the person speaking, rather
+than repeat their words as its own? The previous assistant called itself Jeff
+after the user introduced himself. It also missed a dog's name from the
+previous turn. Use those as diagnostics only. No examples written for this
+experiment go into the training data.
+
+### 17:55 UTC · A fresh optimizer and one public corpus
+
+Reset to `assistant-rd-20261225/base` (`bff8a79425e5…`, 10,000,793,600
+pretraining positions, 53,744,638 parameters). No assistant ancestor, extra
+vocabulary, tool menu, reasoning block, teacher or rehearsal. Use the original
+tokenizer with a leading space on user text (`chat.py --spaced`).
+
+```bash
+lab=trained-models/waltzer/assistant-rd-20261225
+PYTORCH_ALLOC_CONF=expandable_segments:True uv run --locked python \
+  scripts/waltzer_assistant/smol_chat.py "$lab" smol-chat-20261228 --minutes 60
+```
+
+Training window 17:55:43–18:55:43 UTC on the RTX 2080, including development
+loss and checkpoint writes. Fresh fused AdamW, 200-update warmup to 3e-5,
+three conversations per update. Save the latest state every 500 successful
+updates and immutable snapshots every 2,000 and on pause. Same command
+continues from the saved model, optimizer and next shuffled batch.
+
+- Use all four [Smol-SmolTalk training shards](https://huggingface.co/datasets/HuggingFaceTB/smol-smoltalk/tree/f73fe857d519ff6ac5af2ea67c4d3834da7b8bcc)
+  as the sampling pool: 460,341 conversations, 1,031,866 assistant replies.
+  Only 2,252 conversations have the `everyday-conversations` source. The
+  collection is mostly synthetic instructions, not transcripts of ordinary
+  chats. The hour is a time budget, not a promise of an epoch.
+- Shuffle without replacement (seed 281228), skip whole records wider than
+  8,192 input positions, bucket 96 eligible records at a time by length and
+  shuffle the batches. Fold system instructions into the first user message;
+  discard a trailing unanswered user message only. Never shorten an answer.
+- Supervise **all** assistant text plus one stop per reply. At an intermediate
+  turn boundary the model predicts EOD, but the next input is the user marker,
+  exactly as in interactive chat. This avoids repeating the prefix or teaching
+  the model to emit a user marker. Use the ordinary masked token mean, with
+  activation recomputation and tiled vocabulary projection on long rows.
+- First 32 fitting test conversations: 22,224 supervised positions. Mean
+  token loss 1.9121 at the base, 1.8037 after 500 updates. These are supplied
+  histories, not a measure of whether generated conversations make sense.
+
+**Free generation plan.** Freeze `smol-chat-eval-20261228/prompts.jsonl`
+(`ed70afb72670…`) before sampling. Use normal chat settings with fixed
+per-turn seeds and feed back the model's own answers. Compare with
+`open-recovery-20261228/step-2560.pt`. Score ordinary conversation, recall
+with the correct speaker, reading and instructions separately. The 41
+threads contain 69 user turns. No complete normalized user sequence in the
+first four groups matched the training pool. Two of the five extra familiar
+questions (Paris and 1+1) do occur there; don't count those as transfer.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
