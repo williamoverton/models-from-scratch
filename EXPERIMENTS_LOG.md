@@ -7242,6 +7242,46 @@ tools and copy arguments while retaining public thinking? The last diagnostic
 is at the session deadline, not a shorter generation budget per example.
 Keep the parent, both 63k siblings and both 76.5k endpoints regardless.
 
+### 10:14 UTC · Candidate selection before the remaining first calls
+
+Pick `open-recovery-20261228/step-2560.pt` (`4b59b35d0b8a`) to try for a
+balance of simple direct tasks and reasoning. Keep its immediate parent
+`open-after60-polish-20261228/step-1536.pt` (`673ad782de9a`) for recognizing
+tools under long natural instructions. No change to chat defaults. All these
+checkpoints live under `trained-models/waltzer/assistant-think-20261225/`.
+
+Recovery took 257 s (3,319 MiB peak, one retry). At 127,656 lifetime updates
+it adds 77,424 to `release-fields-20261227/step-2560.pt`. It descends from
+the **63,000-turn** branch, not the longer 76,500-turn fork. The best
+checkpoint for predicting supplied text wasn't the best at completing a task.
+
+| Same development prompts | Pre-session | 63k polish | Recovery |
+|---|---:|---:|---:|
+| Old exact calls, both menu orders / 48 | 20 | 10 | 16 |
+| Text when correct tool absent / 48 | 48 | 29 | 47 |
+| Both orders and text when absent / 48 | 20 | 9 | 15 |
+| Full format adherence / 24 | 15 | 10 | 14 |
+| Reading exact / 80; word F1 | 25; .436 | 25; .456 | 24; .425 |
+| Public correct response kind / 75 | 28 | 53 | 43 |
+| Public right name / 46; exact structured calls / 25 | 2; 0 | 30; 3 | 19; 2 |
+| Correct structured fields / 33 | 1 | 4 | 7 |
+| Closed / started out of 84 | 0/0 | 81/81 | 81/81 |
+| Long requests with nonempty replies / 9 | 9 | 9 | 8 |
+| Solved scripted tasks / 16 | 0 | 1 | 0 |
+
+The recovery model stopped using THINK on most short, direct calls. It still
+chose it on 72 of 75 public decisions and all nine open replies. No incomplete
+old menus or public tool turns, but one general answer exhausted context
+*after* closing. On 320 supplied responses, close loss .778 → .681, opening
+loss .049 → .563. The selected model improved some direct skills by calling
+less often, sometimes wrongly: when another call was actually needed it made
+a valid one 11/22 vs 18/22 before recovery. It isn't a reliable assistant.
+
+Freeze those choices. Compare against `remaining-dev.jsonl` (`da62b9036284`):
+the 53 user-to-call cases not sampled in the 75 above, alternating sources.
+All were already part of the 320 reference-loss calculations. This is new
+free generation, not an untouched test set. No tuning on this comparison.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
