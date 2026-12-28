@@ -6718,6 +6718,41 @@ Then give each snapshot the exact 96 new training demonstrations, stopping just 
 
 **Why investigate loss weighting next?** The opening label gets one third of the demonstration objective. The closing event shares the reasoning third with the rest of the block. The median ratio of the opening coefficient to the sum of the closing KL and label coefficients is about 1,116:1 on these examples. This is not a measured gradient ratio or proof of causation. The opening loss fell from 11.24 to 1.43 across the first and last windows, while reasoning KL moved only 2.44 to 2.31. Before adding more steps or RL, compare explicit closing supervision with the current objective. Check both the intended stop and premature endings, then require actual answers after thinking. No follow-on run started.
 
+### 2026-12-27–28 UTC — Give END_THINK its own learning signal
+
+**Question.** Does Waltzer keep thinking because we gave the opening marker a third of a demonstration but averaged its only ending into a long trace? The 128 cached LFM3 lessons had a median 1,121.5 Waltzer reasoning tokens. At the demonstrated end, LFM3's median stop probability was 98.4%. At earlier aligned positions the median *sum* of its stop probabilities per lesson was 0.000104.
+
+**Intervention.** [Split the boundary weight](design-log/2026-12-27-waltzer-tool-think-boundaries.md) between opening and stopping. Give the latter 70% summed teacher stop/continue cross-entropy and 30% label loss at the demonstrated end. Keep the original reasoning (including its end) and action losses. Track empty blocks and correct decisions following a closed block separately. No forced stops, temperature changes, shorter traces or RL.
+
+**Matched replay.** Code `a644e23c06`, parent `release-fields-20261227/step-2560.pt` at total 50,232, `tool-rl-20261227` course, `--no-rl --steps 512 --save-every 128`, learning rate 2e-6. New child `tool-stop-control-20261227`, not a continuation of `tool-rl-control-20261227`. The initial opening, reasoning and action losses matched exactly. At every saved point the parent, course, teacher receipt and settings matched the control; only the objective and evaluation source hashes changed. Each logged demonstration loss matched its components to within 0.000006. The RTX 2080 used 3,258 MiB peak allocated, retried two FP16 updates and spent 74.49 seconds updating weights; generating the uncapped evaluations took most of the wall time. Final checkpoint `step-512.pt` SHA-256 `2791ecbcde5fbb0d83f688852e7537f63d81bcff45ab0b64a2a3234e27917c1c`.
+
+Means per 32 demonstrations, weighted by lessons in each logging interval. Losses are in nats. The total is not comparable across objectives.
+
+| Updates | Opening | Closing | Stop/continue sum | Action |
+|---|---:|---:|---:|---:|
+| 1–128 | 13.22 | 18.08 | 13.35 | 0.743 |
+| 129–256 | 5.66 | 15.75 | 12.41 | 0.635 |
+| 257–384 | 3.67 | 13.58 | 11.07 | 0.630 |
+| 385–512 | 2.16 | 12.03 | 10.39 | 0.605 |
+
+**Does it recognise the end when given the right text?** At update 384 we supplied the next 32 intact lessons, before either run trained on them. Mean loss on END_THINK conditional on ordinary text or stop fell from 18.17 to 12.55. Median rank improved from 28,327 to 5,505, but not one ending ranked in the top 50. Estimated probability of continuing through the entire supplied prefix without stopping early was 99.95% versus 99.68%. This measures stop decisions along the teacher's path, not whether Waltzer can generate that path.
+
+At update 512, on the same 96 **already trained** demonstrations as the earlier diagnostic, conditional end loss fell from 18.07 to 9.99. Median stop probability rose from 1.70e-8 to 3.70e-5. Just 3/96 endings reached the top 50 and only 1/96 survived the temperature 0.9, top-50, top-p 0.95 probe without repetition adjustments. The end beat the position 32 tokens earlier on 95/96 traces but beat **every** earlier position on only 9/96. A blanket boost to the stop logit could also trigger many premature endings.
+
+**Does Waltzer finish the task on its own?** Same eight single and eight chained development cases, original menu order and identical random streams. Entries are old → revised. The checkpoints reuse the same tasks, not independent samples.
+
+| Step | First decision correct /16 | Blocks closed / started | Tasks solved /16 |
+|---|---|---|---|
+| 128 | 5 → 6 | 0/0 → 0/0 | 1 → 1 |
+| 256 | 6 → 4 | 0/3 → 0/1 | 0 → 0 |
+| 384 | 6 → 4 | 0/3 → 0/3 | 1 → 1 |
+| 500 | 7 → 4 | 1/4 → 0/3 | 1 → 1 |
+| 512 | 7 → 4 | 0/5 → 0/3 | 1 → 1 |
+
+The revised checkpoint generated 24,287 tokens versus 40,144 at 512 because it started fewer blocks, not because it finished them. Neither solved a chain. On 1,243 held-out decision prefixes with correct history supplied, mean opening probability fell from 2.91% to 0.50% initially, 83.3% to 61.3% when another call was needed and 46.8% to 26.5% before a final answer. Local reports are `opening-stop-control-*`, `stop-control-teacher-boundaries-*` and `stop-survival-{original,revised}-step-*` under the course directory.
+
+**Decision.** Better learning signal, not a better assistant. Keep the original checkpoints and chat selection. For a next experiment, teach the ending before reinforcing more openings, contrast the correct end against tempting earlier positions in the same trace, and check first-call accuracy as well as natural closures. No further training started.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
