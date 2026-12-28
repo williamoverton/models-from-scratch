@@ -6988,6 +6988,42 @@ remaining text targets. This brings the panel to 22 necessary follow-on calls,
 without rerunning the first 32 or changing seeds (case IDs determine draws).
 This is a stratified diagnostic, not a real-world task distribution.
 
+### 05:09 UTC · Correctly spaced post-result review and 45,000 public turns
+
+Reran the 1,536 × 6 experiment at 5e-6 from exactly the same `mixed` checkpoint.
+`open-after20-aligned-20261228/step-1536.pt` (`035051e56eab`) took 230 s with
+zero retries. Missing argument separators on the old 144 turns fell from 29
+in the invalid trial to 12, comparable with ordinary rehearsal's 13.
+Both menu orders were now exact on 15/48 vs 13/48 ordinary, joint 14 vs 12,
+missing-tool text 43 vs 45. Reading was 22/80 vs 23/80 (.400 vs .387 F1).
+5/16 vs 7/16 correct first calls, neither solved an episode. Don't infer a
+large difference from these small moves.
+
+The preselected ordinary checkpoint continued to `open-sft-forward-20261228/step-20000.pt`
+(`d42abb130583`, 102,024 total, 85.8 minutes, 8 retries, 3,608 MiB).
+Public counts from the emitted intervals agree with the frozen draws:
+45,000 presentations, 99,262,282 input tokens, 43,969,590 targets including
+22,410,142 in thoughts. The 320 held-out reference turns improved from 1.976
+to 1.900 (315/320), action loss from 1.530 to 1.477 (276/320), closure from
+2.201 to 1.917. For thoughts longer than 512 tokens, median probability of
+closing at the teacher's boundary rose from .095 at mixed 20k to .167 here.
+
+| Same 75 public prompts | Ordinary | Corrected post-result | Ordinary + 20k |
+|---|---:|---:|---:|
+| Closures / started | 64/69 | 64/67 | 71/73 |
+| Hits context limit | 6 | 3 | 3 |
+| Valid call from user prompt / 24 call targets | 19 | 19 | 18 |
+| Text from user prompt / 15 text targets | 9 | 7 | 8 |
+| Valid next call after a result / 22 call targets | 14 | 13 | 16 |
+| Text after a result / 14 text targets | 2 | 2 | 3 |
+| Right response type / 75 | 44 | 41 | 45 |
+| Correct name / exact arguments and name, of 46 calls | 21 / 1 | 21 / 2 | 22 / 2 |
+
+The corrected model looked better on just the first three public post-result
+replies (2/3 vs 1/3). That disappeared on all 14. None of these counts implies
+the text was correct. Continue with the planned balanced and focused reviews
+rather than baking the targeted v3 pulse into the recipe.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
