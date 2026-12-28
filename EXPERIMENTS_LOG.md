@@ -6775,6 +6775,26 @@ That's **4,277,961 thought tokens** among 8,127,747 supervised public tokens in 
 
 **Baseline.** Fixed sampling seeds, first 16 development decisions in each tool source. On Nemotron the parent produced four valid proposals, two correct names, **0/14 exact calls** and five errors. On SmolTalk2 it returned text for all 16 and **0/15 exact calls**. It did not start a thought on any of the 32. The original course's first eight single and eight chained development cases measured 4/16 first decisions and 0/16 completed tasks. A different 20-case diagnostic (four per source, correct reasoning supplied) measured 15.216 nats on THINK, 19.872 on END_THINK, 7.379 on the first token after it and 1.836 on the final stop. Zero correct closures ranked in the top 50. Track the preceding position too: raising every stop probability could shorten generation without improving the decision.
 
+### 00:31 UTC · First complete thoughts, not yet correct tool selection
+
+`open-sft-short-20261228/step-2500.pt` (`753a56a3145a…`), 449.46 training seconds, 3,569 MiB peak allocated. Three FP16 retries reused their original rows. `open_trace_score.py` (`38e49d6c1c`) measured all 320 development decisions with the correct prefix. Mean nats per turn, equal weight per decision:
+
+| Supplied reference | Parent | +2,500 |
+|---|---:|---:|
+| Opening marker | 14.737 | 1.431 |
+| Thought content | 3.094 | 2.585 |
+| Closing marker | 19.640 | 8.419 |
+| First action token | 8.239 | 4.073 |
+| Action content | 2.302 | 1.794 |
+| Final stop | 1.649 | 1.903 |
+| Whole turn | 2.959 | 2.319 |
+
+The mean conceals two regimes. END_THINK loss is already 2.085 on 49 Nemotron calls and 0.535 on 50 SmolTalk2 calls, but still 14.459 on multi-turn instructions and 14.545 on chat. The cost of stopping at EXECUTE improved; the cost at the end of text worsened. Whole-turn loss improved on all 320, while the final stop improved on just 62.
+
+**Let it generate instead.** First six held-out prompts per tool source. Five of five Nemotron thoughts and five of six SmolTalk2 thoughts closed naturally, none empty. One SmolTalk2 thought continued for 8,089 tokens and hit the context. Eight well-formed proposals, zero exact matches on 11 call targets. Four correct names, all `web_search`. In the full SmolTalk2 development panel all 50 call targets use that one operation. An alternative search query may be equally useful, and identifying that tool alone tells us little about routing. The Nemotron panel has 45 different names across 49 call targets. Keep it separate from SmolTalk2 and from the older executable-by-replay task panels. No external actions taken.
+
+**Next.** Resumed from the exact 2,500 cursor. A further 160,401 public turns are ready for mixed-length training (160,943,779 targets of which 81,324,871 are thought pieces). Unlike the tool source, the Nemotron instruction/chat median barely differs across phases. The main change there is new contexts, not a curriculum from tiny to enormous responses.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
