@@ -7178,6 +7178,36 @@ post-result call and reply openings could be matched on the first token,
 14.4% on the first four, just .9% on eight. This suggests an earlier point
 at which to teach the decision, not that any particular prefix is correct.
 
+### 09:23 UTC · Last full-label stage: 76,500 public turns
+
+`open-sft-late-20261228/step-15000.pt` (`c2b642e3052d`) reached 140,096
+lifetime updates. It used 3,597 s of training, 3,603 MiB peak allocation and
+seven recovered retries. This stage added 14,618,898 public labels including
+7,238,098 reasoning tokens. Main-stream totals on this lineage, **excluding**
+all old tasks, extra reviews and discarded siblings:
+
+| Public training source | Complete assistant turns presented |
+|---|---:|
+| Nemotron tools | 34,000 |
+| Nemotron instructions | 21,250 |
+| Nemotron chat | 12,750 |
+| SmolTalk tools | 4,250 |
+| SmolTalk instruction constraints | 4,250 |
+
+173,922,417 input positions, 77,910,645 supervised tokens, 39,145,894
+inside thinking. On the fixed 320 development responses, full-turn loss
+fell 2.959 → 1.857 → 1.837 (before this session, 63k, 76.5k), action loss
+2.302 → 1.449 → 1.436. The last stage plus its preceding review improved
+full-turn loss on 305/320 and action loss on 275/320. Median probability of
+closing at the demonstrated boundary was still only 24.0% on long thoughts
+(513+ tokens), almost unchanged from the previous full stage.
+
+Removed pacing at the user's request at 08:58:43 GMT. No restart. Measured
+65.4% GPU utilization at 08:50–08:57 vs 91.3% at 09:00–09:03, 77.0°C vs
+79.5°C. Mean training update times over steps 5,901–7,900 and 8,001–10,000
+were 278 and 201 ms. Driver fan readings sometimes exceeded nominal 100%;
+no hardware or software thermal slowdown reported at 08:59:53.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
