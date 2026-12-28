@@ -6753,6 +6753,28 @@ The revised checkpoint generated 24,287 tokens versus 40,144 at 512 because it s
 
 **Decision.** Better learning signal, not a better assistant. Keep the original checkpoints and chat selection. For a next experiment, teach the ending before reinforcing more openings, contrast the correct end against tempting earlier positions in the same trace, and check first-call accuracy as well as natural closures. No further training started.
 
+## 28 December · Can many complete demonstrations teach Waltzer to finish thinking?
+
+### 00:21 UTC · Start from the reading and tool assistant
+
+**Question.** After 512 updates on a small LFM3 course, Waltzer still ran through the end of the context on every sampled thought in the final comparison. Can it learn the transition from reasoning to a useful action by imitating many more intact examples? Try ordinary next-token SFT, not RL, live generation, a learned judge or a bonus for ending early.
+
+The parent is `release-fields-20261227/step-2560.pt` (`c07bce66a144…`, 50,232 prior updates). Restore weights, AdamW, scaler and CUDA state. Preserve the existing chat choice and all ancestors. Local RTX 2080, 00:21:16–10:21:16 UTC including evaluation time. [Recipe, download commands and recovery](src/waltzer/docs/assistant-distillation.md#learn-from-public-reasoning-traces). Preparation `524c8b42db`, trainer `7950d2b47b`.
+
+**Data.** Downloaded 89,888,640,716 bytes across five requested splits and verified each source against its published SHA-256. These are the complete selected files, not all the unrelated splits in the upstream repositories. Choose random offsets across each Nemotron file. Partition by a stable hash of the normalized opening user request *before* selecting a decision. Keep 64 distinct held-out requests per split. This does not claim that every tool name or paraphrase is novel. The short phase uses the shortest eligible thought by character length within each sampled training conversation; the mixed phase admits multiple decisions from other conversations. Neither cuts a thought or fabricates a stop. A single fixed-signature tool call or a text response must round-trip through the native parser, including the observed stop. Do not execute public calls.
+
+| Source | Updates /20 | Short turns | Median thought tokens | Total supervised tokens |
+|---|---:|---:|---:|---:|
+| Nemotron v4 Agentic tools | 8 | 4,000 | 68 | 1,030,801 |
+| Nemotron v4 multi-turn instructions | 5 | 2,500 | 611 | 3,660,503 |
+| Nemotron v4 chat | 3 | 1,500 | 706.5 | 2,977,380 |
+| SmolTalk2 agent tools | 1 | 500 | 34 | 27,957 |
+| SmolTalk2 multi-turn reasoning | 1 | 500 | 350 | 431,106 |
+
+That's **4,277,961 thought tokens** among 8,127,747 supervised public tokens in the opening pool. These are *available*, not counts already trained. Every shuffled block also has one original v3 tool decision and one reading, logic, dialogue or no-tool rehearsal. Equal update weight per turn, equal token weight within the turn, not equal token counts per source. Only the current reply is supervised. Long rows recompute hidden blocks and tile the vocabulary projection; the copy head still sees all causal history. Start at 1e-5 with no change to the 8,192-token context.
+
+**Baseline.** Fixed sampling seeds, first 16 development decisions in each tool source. On Nemotron the parent produced four valid proposals, two correct names, **0/14 exact calls** and five errors. On SmolTalk2 it returned text for all 16 and **0/15 exact calls**. It did not start a thought on any of the 32. The original course's first eight single and eight chained development cases measured 4/16 first decisions and 0/16 completed tasks. A different 20-case diagnostic (four per source, correct reasoning supplied) measured 15.216 nats on THINK, 19.872 on END_THINK, 7.379 on the first token after it and 1.836 on the final stop. Zero correct closures ranked in the top 50. Track the preceding position too: raising every stop probability could shorten generation without improving the decision.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

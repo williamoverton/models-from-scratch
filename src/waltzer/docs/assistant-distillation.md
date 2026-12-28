@@ -1,6 +1,8 @@
-# Continue an assistant with LFM3 feedback
+# Continue an assistant with demonstrations or LFM3 feedback
 
 [Waltzer guides](README.md) · [Assistant recipe](assistant-recipe.md) · [Experiment log](../../../EXPERIMENTS_LOG.md#26-december--can-lfm3-teach-the-existing-assistant)
+
+For **[supervised training on public traces](#learn-from-public-reasoning-traces)**, use recorded Nemotron and SmolTalk2 demonstrations. This needs only Waltzer on the GPU. It learns the text of the demonstration, not the teacher's probability distribution.
 
 For **[complete demonstrations](#learn-from-complete-lfm3-turns)**, LFM3 writes both its reasoning and its answer to a real user request. Waltzer learns the sampled text and the teacher's next-token probabilities. Use this path to teach a conversational assistant from examples of how a larger model responds.
 
@@ -28,6 +30,60 @@ cache="$work/scores"
 - Use a frozen `step-N.pt` from a [planning fork](assistant-experiments.md#compare-direct-answers-and-planning). Its lab needs `base/`, `focus-lock.json`, the `route-shuffle` and `focus-tool-direct` JSONL plans and both plan sidecars. Keep the parent and its optimizer. Don't pass a base release, an averaged weights file or `latest.pt`.
 - For live training, use a training-only JSONL file or directory. The old `pool/` is only needed for the separate reading evaluation and offline seed export. Keep its manifest, `validation-{span,missing,yes,no}.jsonl` and `train-{chat,format,dialogue}.jsonl`. The [assistant recipe](assistant-recipe.md) doesn't contain these text datasets.
 - Leave generated files private. A cache contains decodable training text. Check the [Liquid licence](https://huggingface.co/LiquidAI/LFM3-1.7B/blob/f72dfe953f534820b0cbbbff63b003fd2d43ced5/LICENSE), including its commercial-use threshold, and the original datasets' terms before redistribution or commercial use.
+
+## Learn from public reasoning traces
+
+Start with the saved THINK assistant above and a prepared [tool course](tool-rl.md). The course supplies rehearsal examples and separate evaluation tasks. No live tools or teacher are involved. These are large downloads (89.9 GB before preparing plans and checkpoints). Check the terms for [Nemotron Agentic](https://huggingface.co/datasets/nvidia/Nemotron-SFT-Agentic-v4), [Nemotron Instruction Following Chat](https://huggingface.co/datasets/nvidia/Nemotron-SFT-Instruction-Following-Chat-v4) and [SmolTalk2](https://huggingface.co/datasets/HuggingFaceTB/smoltalk2) before reusing or publishing artifacts.
+
+```sh
+course="$root/tool-rl-20261227"
+parent="$lab/release-fields-20261227/step-2560.pt"
+data="$root/open-traces-20261228"
+warm="$lab/open-sft-short-20261228"
+mixed="$lab/open-sft-mixed-20261228"
+export HF_HUB_OFFLINE=0
+hf download --type dataset nvidia/Nemotron-SFT-Agentic-v4 \
+  --revision 18b60c5a9925a85b6c45a6b6ca53e57a18701a51 \
+  --local-dir "$data/sources/Nemotron-SFT-Agentic-v4" data/tool_calling.jsonl README.md
+hf download --type dataset nvidia/Nemotron-SFT-Instruction-Following-Chat-v4 \
+  --revision 53cb67a8ecb33dc445f9f3a2d23460d02ec7c3c6 \
+  --local-dir "$data/sources/Nemotron-SFT-Instruction-Following-Chat-v4" \
+  data/chat.jsonl data/multi_turn_instruction_following.jsonl README.md
+hf download --type dataset HuggingFaceTB/smoltalk2 \
+  --revision fc6cc2103c066455aade5d7fbb346039ae36ca5e \
+  --local-dir "$data/sources/smoltalk2" \
+  SFT/smolagents_toolcalling_traces_think-00000-of-00001.parquet \
+  SFT/multi_turn_reasoning_if_think-00000-of-00001.parquet README.md
+```
+
+Prepare each source once. Use a fresh data directory name for a new set of plans. The converter verifies the five files and splits by opening user request before choosing a turn. In the first phase it prefers the shortest available thought per conversation. In the second it samples other conversations and can teach several decisions from each. Neither phase trims a thought or invents its ending. The whole prefix and target must fit the model. The adapter skips unsupported actions such as parallel calls or nested arguments.
+
+```sh
+for source in tools instructions chat smol_tools smol_if; do
+  uv run --locked python "$scripts/open_trace_pack.py" "$lab" "$data" "$source" --phase short --blocks 500
+  uv run --locked python "$scripts/open_trace_pack.py" "$lab" "$data" "$source" --phase mixed --blocks 9000
+done
+```
+
+Each block shuffles 20 updates: eight Nemotron tool decisions, five multi-turn instructions, three chat responses, one from each SmolTalk2 split, one original tool decision and one earlier reading, logic, dialogue or no-tool example. These are **turn proportions**, not token proportions. A small pool cycles. Each public update averages next-token loss over one complete thought and its following action, including both markers and the final stop. Previous answers, prompts and tool observations supply context only.
+
+```sh
+uv run --locked python "$scripts/open_trace_train.py" "$parent" "$data" "$course" "$warm" \
+  --phase short --steps 10000 --rate 1e-5
+uv run --locked python "$scripts/open_trace_train.py" "$warm/step-10000.pt" "$data" "$course" "$mixed" \
+  --phase mixed --steps 25000 --rate 1e-5
+```
+
+Ctrl+C or SIGTERM pauses after the current update. Repeat the command with the **original parent** and the same output directory to resume. `--steps` is cumulative in that directory. Use `--until` with an ISO timestamp including a UTC offset to stop at a particular time. To change the rate or phase, start a separate child from a frozen step. `--start-block` can skip previously seen blocks within the same phase. Long inputs use activation checkpointing and vocabulary tiles, not a shorter context.
+
+```sh
+tail -f "$warm/progress.jsonl"
+# In another terminal, with an immutable snapshot:
+uv run --locked python "$scripts/open_trace_eval.py" "$warm/step-10000.pt" \
+  "$data/tools-dev.jsonl" "$data/reports/short-tools.json" --rows 16
+```
+
+`dev_close_nll` and `dev_close_top50` use the supplied reasoning prefix. `dev_early_top50` checks **one token earlier**, not every premature stop. Use the sampled report to count natural starts, nonempty closures, correct calls and actual answers. Word overlap alone cannot grade an open-ended chat. Compare with the same parent prompts and seeds, then run the separate [tool and reading evaluations](tool-rl.md) before choosing a checkpoint.
 
 ## Learn from complete LFM3 turns
 
