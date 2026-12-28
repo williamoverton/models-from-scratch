@@ -7070,6 +7070,49 @@ and repeats. 255 Nemotron presentations in the previous 45,000 had repeated
 within-source token sequences. Continue counting exposures rather than claiming
 unique tasks. Train the first 1,000 blocks before deciding whether to continue.
 
+### 06:56 UTC · Does fresh direct practice help a student learning from long answers?
+
+At update 10,000 of `even`, 54,000 full public turns in this lineage,
+53,536,437 labels including 27,105,470 thinking pieces. The small fixed
+reference probe already lost most of the transition boost (close loss .715
+at entry, 1.957 after 2,500 updates, 1.864 at 10,000). First action after
+thinking was comparatively stable (1.944 → 1.926). Plan another transition
+review **after** ordinary full supervision, not a limit on thought length.
+
+Both `open-rehearse-polish-20261228` (`7c387094e68da8`) and `polishorig`
+(`2a18e589699511`) share `d5751412b6279c`: 768 six-example updates drawn from
+the first 1,000 `even` blocks. Keep whole records, including the same history.
+Ahead of time, sample without repeating those prompt token sequences, only
+from rows that fit the replay trainer. Seed 281230. Give 864 slots to answering
+after a result, 576 each to the other three Nemotron tool choices; 288 SmolTalk
+tool turns, 576 each instructions, chat and Smol-Constraints. 371,650 extra
+target positions including 193,057 inside thinking. Alternate with 768 updates
+of direct answers. The control draws these from the previous fields course.
+The new arm changes the following practice, **not** the shared thought traces:
+
+- 768 more train-only service requests. Each gets the same menu twice with
+  the correct tool moved, then the correct tool removed. Use the original
+  questions. Exclude old requests and reserved names, descriptions and queries.
+- 512 CoQA train stories (172 CNN, 170 each Wikipedia and Gutenberg).
+  Use the sixth, seventh and eighth exchanges, with the full story and all
+  prior exchanges. Previously used stories are allowed; these are later
+  questions. Exclude validation stories, RACE and MCTest, and keep the original
+  answers. This adds 1,536 context-dependent replies per arm using new data.
+- 384 more Smol-Constraints instructions and 384 natural replies from 192
+  SmolTalk conversations. These are turns two and three, keeping the opening.
+  Two disjoint sets of direct-practice prompts prepared for separate reviews;
+  9,216 distinct token prefixes, no exact match against the 320 public probes.
+
+These are two *practice recipes*, not an isolated comparison of the effect of
+novelty. The direct answer mix, order, and label counts also differ (103,405
+new-arm labels vs 119,235 old-arm labels). Check actual reading, calls, and
+generated answers, not just likelihood under a supplied thought.
+
+At 06:51 GPU busy averaged 69.5% for 90 s but fan speed still reached 85.8%
+on average. Reduced just the training duty setting two points; next three
+minutes averaged 67.3% GPU busy, 77.1°C and 84.0% fan. No driver or global
+fan settings changed. Pacing still expires at 09:00 GMT.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
