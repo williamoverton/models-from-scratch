@@ -21,6 +21,12 @@ def paths(root: Path, source: str) -> list[Path]:
     return [root / 'conversation-20261227/raw' / Path(SOURCES[source][2]).name]
 
 
+def smol_labels(root):
+    """Check coverage against the upstream shard labels, not a hard-coded category list."""
+    return {name for path in paths(root, 'smol')
+            for name in pq.read_table(path, columns=['source']).column('source').unique().to_pylist()}
+
+
 def _rows(path, columns, stats):
     """Stream only the columns required to build conversations."""
     for batch in pq.ParquetFile(path).iter_batches(1024, columns=columns):

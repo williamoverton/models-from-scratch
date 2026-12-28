@@ -6,6 +6,7 @@ uv run --locked python scripts/waltzer_assistant/overnight_pack.py ROOT WORK [SO
 import argparse
 import json
 from collections import Counter
+from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -24,6 +25,11 @@ CHAT = ('smol', 'wildchat', 'oasst2')
 SOURCES = (*CHAT, 'reading', 'reasoning', 'tools', 'format', 'logic')
 
 
+def resolved(files):
+    """Compare file identities independently of relative or absolute CLI paths."""
+    return {Path(path).resolve(): digest for path, digest in files.items()}
+
+
 def held_out(root, work):
     """Reserve test questions, not all conversations sharing a greeting or a topic."""
     study = root / 'release-study-20261227'
@@ -39,8 +45,18 @@ def held_out(root, work):
         with path.open('rb') as stream:
             for case in map(json.loads, stream):
                 questions = case.get('questions') or [m['content'] for m in case['messages'] if m['role'] == 'user']
+                # A greeting alone isn't the held-out task. Protect the actual exchange.
+                if len(questions) > 1 and normalized(questions[0]) in {
+                    'hi', 'hey', 'hi there', 'hello', 'hello friend', 'good evening',
+                }:
+                    questions = questions[1:]
                 reserved.update(normalized(text) for text in questions)
     return reserved, {str(path): _sha256(path) for path in files}
+
+
+def _reserved_digest(held):
+    """Bind the effective exclusions, not just the panel files that supplied them."""
+    return sha256(json.dumps(sorted(held)).encode()).hexdigest()
 
 
 def _traces(root):
@@ -113,10 +129,14 @@ def pack(root, work, source):
         hashes = json.loads((old / 'pool/manifest.json').read_bytes())['sources']
         if any(hashes[str(Path(p).relative_to(old / 'sources'))] != h for p, h in inputs.items()):
             raise ValueError('Smol-SmolTalk training shards changed')
-    identity = {'inputs': inputs, 'panels': panels, 'tokenizer': base.tokenizer_sha256}
+    identity = {'inputs': inputs, 'panels': panels, 'tokenizer': base.tokenizer_sha256,
+                'reserved': _reserved_digest(held)}
     if receipt.exists():
         saved = json.loads(receipt.read_bytes())
-        if saved['identity'] != identity or _sha256(path) != saved['sha256']:
+        previous = saved['identity']
+        if (previous['tokenizer'] != base.tokenizer_sha256 or previous.get('reserved') != identity['reserved']
+                or resolved(previous['panels']) != resolved(panels) or resolved(previous['inputs']) != resolved(inputs)
+                or _sha256(path) != saved['sha256']):
             raise ValueError(f'Changed pool or inputs: {path}. Choose a new work directory.')
         print('REUSE', source, saved['stats'], flush=True)
         return
@@ -151,6 +171,8 @@ def pack(root, work, source):
                 output.write_batch(pa.RecordBatch.from_pylist(batch, schema=ENCODED_SCHEMA))
         if not counts:
             raise ValueError(f'No eligible training data for {source}')
+        if source == 'smol' and (missing := overnight_dialogues.smol_labels(root) - counts.keys()):
+            raise ValueError(f'Entire Smol-SmolTalk categories excluded: {sorted(missing)}')
         temporary.flush()
         path.hardlink_to(temporary.name)
     info = {'identity': identity, 'sha256': _sha256(path), 'stats': stats, 'counts': counts}

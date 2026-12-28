@@ -159,16 +159,23 @@ def prepare(root, work):
 
 def format_ok(text, conditions):
     """Measure only the explicit constraints, never the correctness of the answer."""
-    counts = {'bullets': len(re.findall(r'(?m)^\s*\*[ \t]+\S', text)), 'words': len(text.split()),
-              'placeholders': len(re.findall(r'\[[^\[\]\n]+\]', text)),
-              'angle_title': bool(re.search(r'<<[^<>\n]+>>', text))}
+    text = text.strip()
+    if not re.search('[a-zA-Z]', text):
+        return False
+    # Match the frozen format panel's definitions, not the example bullet character.
+    counts = {'bullets': len(re.findall(r'(?m)^[ \t]*[*+-][ \t]+\S', text)), 'words': len(text.split()),
+              'placeholders': len(re.findall(r'\[[^\[\]\r\n]*[a-zA-Z][^\[\]\r\n]*\]', text)),
+              'angle_title': bool(re.search(r'<<[^<>\r\n]*[a-zA-Z][^<>\r\n]*>>', text)),
+              'lowercase': text.islower()}
     for rule in conditions:
         kind, value = rule['kind'], rule['value']
         if kind == 'suffix':
             ok = text.endswith(value)
         elif kind == 'postscript':
-            ok = any(line.strip().startswith(value) for line in text.splitlines())
+            ok = bool(re.search(r'(?m)^[ \t]*' + re.escape(value) + r'[ \t]+\S', text))
         else:
+            if kind == 'word_occurrences':
+                counts[kind] = len(re.findall(r'\b' + re.escape(rule['word']) + r'\b', text, re.IGNORECASE))
             ok = {'eq': operator.eq, 'ge': operator.ge, 'lt': operator.lt}[rule['op']](counts[kind], value)
         if not ok:
             return False
