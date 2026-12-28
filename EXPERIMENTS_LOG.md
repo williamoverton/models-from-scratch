@@ -7208,6 +7208,40 @@ Removed pacing at the user's request at 08:58:43 GMT. No restart. Measured
 were 278 and 201 ms. Driver fan readings sometimes exceeded nominal 100%;
 no hardware or software thermal slowdown reported at 08:59:53.
 
+### 10:05 UTC · Did more weight on the first eight thinking tokens help?
+
+No clear win. `open-after75-finish-20261228/step-1536.pt` (`6cc4e403a7d9`,
+434 s) vs `open-after75-begin8-20261228/step-1536.pt` (`4067d4c2f2cd`,
+432 s). Same 140,096-update parent, 1,536 × 6 at 5e-6, 3,192 MiB peak each,
+zero retries. Both finished at 141,632. No forced stops or tool execution.
+
+| Same development prompts | Transition review | Also emphasize first eight |
+|---|---:|---:|
+| Reference close / first action / entire turn loss | .626 / 2.206 / 1.843 | .629 / 2.202 / 1.842 |
+| Long reference thoughts: median P(close) | .648 | .644 |
+| Public decisions: correct response kind / 75 | 53 | 50 |
+| Search tool / 21; structured name, exact / 25 | 20; 5, 0 | 18; 6, 1 |
+| Valid next call / 22; post-result answer / 14 | 16; 5 | 16; 5 |
+| Nonempty long answers / 9; exhausted context / 84 | 6; 5 | 9; 2 |
+| Closed / started out of 84 | 79/82 | 80/82 |
+| CoQA / 80; word F1; all format conditions / 24 | 23; .416; 12 | 24; .433; 12 |
+| Old menus, both orders / missing / joint out of 48 | 10 / 18 / 5 | 10 / 23 / 7 |
+| Exhausted old menus / 144; scripted tasks solved / 16 | 2; 0 | 5; 0 |
+
+The opening treatment changed **which** four post-result prompts got text in
+each direction, without changing the count. One more yes/no question correct,
+same 12/53 passage spans. More general completions didn't mean they were useful:
+one answer actually printed the word it was asked to exclude. Endings are much
+more learnable than making the right decision at the start of reasoning.
+
+**Final recovery experiment:** choose the earlier 63k `polish` checkpoint
+for its better structured tool recognition and fewer runaways on the public
+panel. Fork `open-recovery-20261228`, rehearse the complete 2,560-update
+ordinary fields plan at 7e-6. Can it recover the ability to decline absent
+tools and copy arguments while retaining public thinking? The last diagnostic
+is at the session deadline, not a shorter generation budget per example.
+Keep the parent, both 63k siblings and both 76.5k endpoints regardless.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
