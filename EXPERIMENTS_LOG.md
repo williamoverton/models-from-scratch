@@ -7282,6 +7282,57 @@ the 53 user-to-call cases not sampled in the 75 above, alternating sources.
 All were already part of the 320 reference-loss calculations. This is new
 free generation, not an untouched test set. No tuning on this comparison.
 
+### 10:18 UTC · All 128 public tool histories, plus nine general prompts
+
+On the added 53 user requests, pre-session / polish / recovery named 5 / 34 /
+35 of 53, including 5 / 11 / 12 of 24 structured tools. Exact structured calls
+2 / 4 / 5. All 128 tool history IDs now have one matched sample per checkpoint.
+
+| Development measure | Pre-session | 63k polish | Recovery |
+|---|---:|---:|---:|
+| Right response kind / 128 | 35 | 90 | 79 |
+| Right tool name / 99 requests requiring a call | 7 | 64 | 54 |
+| Search tool / 50; query word F1 including misses | 0; .000 | 43; .450 | 36; .383 |
+| Structured tool name / 49 | 7 | 21 | 18 |
+| Structured tool with every argument exactly right / 49 | 2 | 7 | 7 |
+| Correct structured argument positions / 58 | 4 | 9 | 10 |
+| Closed / started out of 137 prompts | 0/0 | 132/133 | 130/130 |
+| Exhausted physical context / 137 | 2 | 3 | 1 |
+
+All 130 recovery thoughts were nonempty. On public tools alone, 121/121
+finished, and zero of 128 requests exhausted context. The recovered model
+proposed `get_alerts("CA")` and `calculate_age("1990-05-15")` exactly on
+two of the added requests. Two other exact structured calls had no arguments.
+No external tool was run. Recognizing a web search request accounts for most
+of the improvement in name matching. Binding the right values and deciding
+when there's enough evidence to answer remain separate problems.
+
+To try the balanced checkpoint in the local **text-only** chat:
+
+```bash
+uv run --locked python scripts/waltzer_assistant/chat.py \
+  trained-models/waltzer/assistant-think-20261225/open-recovery-20261228/step-2560.pt
+```
+
+### 10:20 UTC · Session end and what still fails
+
+Expanded the earlier scripted check to 24 individual and 24 chained tasks per
+model, counting the original eight in each once. The starting model solved
+1/24 individual tasks, recovery 2/24. Both solved **0/24 chains**. On chains
+the first decision was right 9 → 8 times; 18/24 recovery failures chose the
+wrong tool. Neither model began a thought on these scripted tasks. Success on
+the public trace format did not transfer to planning on this different format.
+
+Next I'd train and evaluate paired, complete trajectories where the previous
+result changes whether the next action is another call or an answer. Keep tool
+schemas disjoint across training and evaluation. Score correct arguments and
+the final grounded reply, not the presence of a thought. Don't replace the
+starting assistant just for lower reference loss or perfect thought closure.
+
+The last evaluation finished at 10:20:10 GMT, inside the 00:21:16–10:21:16
+session window. No Waltzer GPU work left running. The plans, checkpoints and
+per-request reports are local; no publication or default checkpoint change.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
