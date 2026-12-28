@@ -6918,6 +6918,25 @@ recovered more menu decisions and made fewer malformed calls. Started
 `open-sft-forward-20261228` at block 1,500, 8e-6 for the next 20k mixed updates.
 This rate change is part of continued training, not a controlled LR comparison.
 
+### 03:26 UTC · Correction: the first post-result comparison is confounded
+
+The 29 missing argument boundaries warranted inspecting the actual labels. I used
+`lesson_plan.encode` directly on raw v3 records when constructing **only** the
+post-result supplement. The assistant uses `cf_plan.prefix` and `completion`,
+which apply `spaced_case`: user strings and tool arguments start with one
+separator space. The unaligned branch supervised 0/2,579 spaced tool arguments.
+**Don't treat its score as evidence against post-result teaching.** No descendants
+of this branch continued training.
+
+All supervised argument boundaries in the existing course were correctly spaced:
+11,053/11,053 in fields, 3,790/3,790 and 72,013/72,013 in short/mixed Nemotron,
+406/406 and 4,140/4,140 in SmolTalk. The raw training tasks, decision offsets,
+batch memberships, order and shared batches have been kept fixed for the rerun.
+`open-rehearse-aligned-20261228` (`437b19093f6a`, same shared digest) frames the
+3,072 supplemental decisions with the deployed helpers. This changed every
+supplemental prefix and all 1,536 call targets, no final-answer targets. All 2,579
+arguments now have the separator.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
