@@ -143,6 +143,31 @@ conversations, two Smol and one WildChat. `memory` substitutes one batch of the
 LFM3 dialogues for one Gemma batch. All other sources keep the original
 counts and the same positions across those two runs.
 
+### Teach short answers from earlier user messages
+
+After generating the Forage histories above, you can practise answering a
+specific follow-up without learning the teacher's writing style. Each
+[annotation](../../../scripts/waltzer_assistant/forage_spans.tsv) names a
+training scenario, the question's turn, an earlier user turn and the
+start and exclusive end of the answer in that earlier message. Turns
+and character offsets start at zero. No development answers are used.
+
+```sh
+lab="$root/assistant-think-20261225"
+uv run --locked python "$scripts/forage_spans.py" "$root" "$work" recall --passes 2
+uv run --locked python "$scripts/posttrain.py" "$lab" recall --steps 92 \
+  --rate 7e-6 --parent "$lab/open-recovery-20261228/step-2560.pt"
+```
+
+These 276 questions come from the pinned [Forage memory training split](https://huggingface.co/datasets/Emergent-Knowledge/forage)
+(Apache-2.0). We used a classifier to select cases where an earlier
+phrase could answer the whole question. The annotations are approximate:
+a matching word alone is not always enough. The plan keeps the original
+dialogue up to the question, but scores only the selected phrase and
+stop token. Six conversations per update give 46 updates per pass.
+Check longer answers as well as recall: even two passes can make the
+model answer unrelated questions with a single word.
+
 ### Emphasize words that depend on history
 
 To compare objectives while rehearsing more of the earlier recovery

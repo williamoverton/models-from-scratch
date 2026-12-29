@@ -7985,6 +7985,55 @@ indices. `overnight-20261228-human` (`0280698f2439…`) has 5,304 updates,
 ordinary loss with vocabulary tiling for long rows. This adds data **and**
 updates, not a pure human-versus-model experiment.
 
+### 06:17 UTC · Direct answers led development, but also made Waltzer terse
+
+Every row below starts from the same recovery checkpoint. `facts-281228`
+and `facts-281229` compare the first three continuations. `human-281228`
+and `human-281229` use the same parent and draws for the last two. The
+scores pool two draws on the **same** questions, not two independent
+test sets.
+
+| Training | Useful chat /80 | Facts /16 | Reading /32 | Instructions /16 | Maths /24 | Tools /32 | Points |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Recovery | 2 | 7 | 14 | 5 | 3 | 20 | 28.88 |
+| Six passes of answers | 8 | 12 | 15 | 2 | 3 | 22 | 38.16 |
+| Replay alone | 5 | 6 | 14 | 2 | 4 | 21 | 27.29 |
+| Replay + six passes | 4 | 7 | 16 | 2 | 4 | 20 | 29.10 |
+| Two passes of answers | 9 | 12 | 15 | 3 | 2 | 24 | 39.37 |
+| Replay + six passes + Dolly | 7 | 9 | 16 | 2 | 0 | 20 | 31.69 |
+
+* **Six passes**, `answers-only/step-276.pt` `3506ff409f91…`: 115 s.
+  Got both swapped pet names on one draw. On that same draw it wrote
+  “Jen” for Jeff and “ivie” for Evie. It also suggested “outdoors”
+  when asked how to keep feet warm. 20/40 ordinary follow-ups got
+  just one word (recovery: zero). Don't equate shorter with better.
+* **Replay**, `answers-control/step-2531.pt` `752b4a0667af…`: 239 s.
+  Interleaving the answer batches (`answers-blend/step-2807.pt`,
+  `f0e2aafea4be…`, 352 s) added only 1.81 points vs replay alone,
+  approximate paired interval −4.09 to +7.69. Its late training loss
+  on the fact targets was about 0.19. Fitting them didn't guarantee
+  transfer to new questions.
+* **Two passes**, `answers-early/step-92.pt` `49973ccbcf83…`: 39 s.
+  +10.49 points vs recovery (+2.67 to +19.19), but only +1.21 vs
+  six passes (−5.31 to +7.83). 17/40 one-word follow-ups. This is
+  the new development leader, not yet a release choice. Intervals
+  resample matched cases with draws and turns together and do **not**
+  correct for choosing among many experiments.
+* **Dolly mix**, `human/step-5304.pt` `f859b5fbd309…`: 647 s, 3,664 MiB
+  peak. Longer follow-ups (median 26 words; only two single words),
+  but no exact arithmetic answers on either draw. No clear win over
+  the same training without Dolly (+2.58 points, −4.25 to +9.25).
+
+[Reusable plan](scripts/waltzer_assistant/forage_spans.py) and
+[run commands](src/waltzer/docs/assistant-experiments.md#teach-short-answers-from-earlier-user-messages).
+The 276 training offsets reconstruct the two-pass plan (`f8750cdbcbac…`)
+byte for byte against the actual first 92 batches: 477,198 input
+positions, 1,896 labels, no overlaps in 2,792 user turns. GPU training
+used the overnight ordinary objective for memory-efficient long
+examples. Next measure one pass, the wider public recall panel, and
+whether LFM3 putting these same facts into sentences preserves the
+gain without the single-word habit.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
