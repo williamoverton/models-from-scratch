@@ -7834,6 +7834,53 @@ stop positions of every turn. Both branches present 24,000 rows.
 `memory` has 34,588 and 7,447,431 respectively, with 1,200 Forage draws
 (179 repeats). This is update-matched, **not** token-matched.
 
+### 03:53 UTC · Shorter conversations often replace an answer with small talk
+
+Same optimization as the earlier equal-reply pilots, starting at
+`4b59b35d0b8a…`. `compact` (`41d3fea7cf94…`) and `memory`
+(`b653f2949762…`) each reached +8,000 and 135,656 cumulative updates.
+They took 1,653 and 1,690 training seconds, five recovered updates and
+3,791 MiB peak each. Their supplied-history losses were almost identical
+(1.936 vs 1.935), and 49/64 examples in both benefited from history.
+
+| Dev, 2 draws | Recovery | Compact | Memory |
+| --- | ---: | ---: | ---: |
+| Useful conversational turns /80 | 2 | 2 | 4 |
+| Attributed facts /16 | 7 | 0 | 1 |
+| Grounded answers /32 | 14 | 15 | 14 |
+| Useful and formatted /16 | 5 | 2 | 4 |
+| Arithmetic /24 | 3 | 2 | 1 |
+| Tools /32 | 20 | 13 | 13 |
+| Mean points | 28.88 | 13.93 | 16.60 |
+
+Score sheets `compact8-{1,2}` and `memory8-{1,2}`. On one draw the
+teacher branch replied “Her name is Evie.” On another it didn't get
+any of the eight. It also wrote “I live in Leeds, United Kingdom” and
+“I live in Bristol, England” about **the user's** cities. This is
+why giving credit for the place name alone would mislead. The simple
+chat loss fell 2.71 → 2.21 in the control, but that model often asked a
+generic question instead of using the information. Neither replaces
+recovery. Continue comparing on the separate public memory diagnostic.
+
+**Next, change the training signal.** Compare equal replies and
+[absolute log-probability change](https://aclanthology.org/2025.findings-naacl.79/)
+on the same `anchored` stream. Helm et al. studied long-context
+pretraining on much larger models. Our adaptation keeps 75% of ordinary
+equal-reply loss. For a multi-turn chat the remaining quarter is
+distributed across the final reply in proportion to how much the history
+changes the predicted token's log probability. Use the magnitude: a
+wrong guess made *more* confident by context also needs correction.
+Don't differentiate through that score. No history or no change means
+ordinary equal replies. No change to inference.
+
+`fields` (`02d6fb604f0b…`) retains 14,425 direct recovery decisions,
+omitting nested replay and 167 reserved rows. Use it for 40% of updates
+to keep short answers and tool calls prominent. Double Forage to 10%
+and keep 10% reasoning. `coverage-8000-anchored.json` records 13,712,972
+input positions, 7,291,751 targets per branch, including 23,492 chat
+replies. This tests the loss *within* a different mix, not the individual
+effect of each changed source. Use `turns` as the matched control.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
