@@ -36,8 +36,10 @@ BALANCED = {'smol': 5, 'wildchat': 3, 'oasst2': 1, 'reading': 4, 'reasoning': 2,
 MIXES = {'balanced': BALANCED,
          'grounded': {**BALANCED, 'smol': 4, 'wildchat': 2, 'reading': 6},
          'retention': {**BALANCED, 'smol': 4, 'wildchat': 2, 'tools': 4, 'format': 2}}
-# Replace three of Smol's five slots *before* shuffling. Other sources keep their positions.
-TRAIN_MIXES = {**MIXES, 'personal': {'hicupid': 3, **BALANCED, 'smol': 2}}
+# Put replacement slots first so paired runs shuffle their shared sources identically.
+COMPACT = {'simple': 5, **BALANCED, 'smol': 2, 'wildchat': 1}
+TRAIN_MIXES = {**MIXES, 'personal': {'hicupid': 3, **BALANCED, 'smol': 2},
+               'compact': COMPACT, 'memory': {'forage': 1, **COMPACT, 'simple': 4}}
 
 
 class Pool:

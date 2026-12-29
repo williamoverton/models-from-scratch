@@ -23,7 +23,7 @@ from tool_calling.tool_base import ToolBase
 LAB = 'assistant-think-20261225'
 BASE_CHAT = ('smol', 'wildchat', 'oasst2')
 SOURCES = (*BASE_CHAT, 'reading', 'reasoning', 'tools', 'format', 'logic')
-CHAT = (*BASE_CHAT, 'hicupid')
+CHAT = (*BASE_CHAT, 'hicupid', 'simple', 'forage')
 
 
 def resolved(files):

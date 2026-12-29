@@ -24,6 +24,10 @@ def paths(root: Path, source: str) -> list[Path]:
     if source == 'hicupid':
         data = root / 'overnight-20261228/hicupid'
         return [data / name / 'train-00000-of-00001.parquet' for name in HICUPID]
+    if source == 'simple':
+        return [root / 'overnight-20261228/simple/data/train-00000-of-00001.parquet']
+    if source == 'forage':
+        return [root / 'overnight-20261228/forage/teacher/dialogues.jsonl']
     if source not in ('wildchat', 'oasst2'):
         raise ValueError(f'Unknown dialogue source: {source}')
     return [root / 'conversation-20261227/raw' / Path(SOURCES[source][2]).name]
@@ -142,6 +146,18 @@ def _candidates(root, source, stats):
         return
 
     path, = shards
+    if source == 'simple':
+        if _sha256(path) != '9ab227b784e6ef79f8560efbd214aaa7c6973c9746c1ab9a58ccc0f46d9abbb7':
+            raise ValueError(f'Unexpected Simple Everyday Conversations train shard: {path}')
+        for i, row in enumerate(_rows(path, ['messages'], stats)):
+            yield f'simple:{i}', source, row['messages']
+        return
+    if source == 'forage':
+        with path.open('rb') as stream:
+            for row in map(json.loads, stream):
+                stats['raw_rows'] += 1
+                yield row['id'], source, row['messages']
+        return
     if _sha256(path) != SOURCES[source][3]:
         raise ValueError(f'Unexpected source: {path}')
     held = set()

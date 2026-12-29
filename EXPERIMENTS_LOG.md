@@ -7800,6 +7800,40 @@ the examples make it clear who gave which piece of information.
   official RL score and not proof of correct attribution. It is not
   part of the selection score. Do not select prompts from it for training.
 
+### 02:36 UTC · The teacher turns contain substantially more callbacks
+
+Local LFM3-1.7B, native direct generation, seed 291226, 128 conversations
+per scheduling group, 16 lanes initially 4,096 positions each. Ran 45
+waves in 1,669.5s, generating 883,531 native tokens. All 5,410
+attempted replies ended at EOS. In 139 different threads a reply also
+generated an unmatched `</think>` despite the template's already-closed
+thought. Retained the raw waves locally but omitted those entire threads
+rather than inventing a missing boundary. No grading of the teacher.
+No content-based length limit. We did not attempt the 185 subsequent
+turns in the omitted threads.
+
+The resulting `forage/teacher/dialogues.jsonl` (`156a98de9945…`) has
+1,021 complete conversations and 4,907 replies. User messages and order
+match the training source throughout. All fit Waltzer (max 5,941
+positions). Median answer 83 words, versus 17 with Gemma. No new
+reserved question matches. Packed SHA prefixes `300869684b66…` for
+Forage and `c0ec75596eb5…` for Simple Everyday Conversations.
+
+A rough check for **opportunities**, not correctness: does a follow-up
+reply use a digit string or a title-cased word from an earlier user
+message, absent from the current question? Count title-cased words of
+at least three characters after the first word. Forage: 1,826 number
+and 1,696 word hits in 3,886 follow-ups. Gemma: 38 and 571 in 40,823.
+So there really is a difference in the signal, though also in answer
+length, domain and writing style.
+
+`coverage-8000-compact-memory.json` replays the actual source sampler.
+Only 400 of 8,000 update slots change source. Validated the mask and
+stop positions of every turn. Both branches present 24,000 rows.
+`compact` has 33,518 chat replies and 6,491,709 total supervised labels.
+`memory` has 34,588 and 7,447,431 respectively, with 1,200 Forage draws
+(179 repeats). This is update-matched, **not** token-matched.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

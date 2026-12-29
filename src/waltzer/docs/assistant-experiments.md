@@ -107,6 +107,42 @@ alternative answer. The packer checks each user message against the same
 reservations as the pilots. It omits calendar examples that model actions
 without tool calls and profile questions that require combining six chats.
 
+### Teach short conversations and personal recall
+
+Use the complete training split of [Simple Everyday Conversations](https://huggingface.co/datasets/AIMadeSimpleResearch/simple-everyday-conversations)
+(Gemma-generated replies). To test whether the assistant also benefits
+from practising recall, take the user turns in [Forage's memory training split](https://huggingface.co/datasets/Emergent-Knowledge/forage).
+Both datasets are Apache-2.0. Forage supplies scoring rules, **not**
+assistant demonstrations. The teacher never sees the rules, future
+questions or the evaluation split.
+
+```sh
+raw="$root/overnight-20261228"
+hf download AIMadeSimpleResearch/simple-everyday-conversations --repo-type dataset \
+  --revision 7d0fc8907a2fb3031aafa4ffce2076ba104864b7 \
+  --include 'data/train-*.parquet' --local-dir "$raw/simple"
+uv run --locked python "$scripts/overnight_pack.py" "$root" "$work" simple
+
+hf download Emergent-Knowledge/forage --repo-type dataset \
+  --revision bf82ba4aba92c33ae7e96dd10949859a4c7555b5 \
+  data/memory/train.jsonl --local-dir "$raw/forage"
+uv run --locked --group distillation python "$scripts/forage_chat.py" "$root" "$work"
+uv run --locked python "$scripts/overnight_pack.py" "$root" "$work" forage
+```
+
+The teacher step uses the GPU. It runs [local LFM3](assistant-distillation.md)
+in native direct-answer mode, feeding its own earlier replies back into
+the next turn. It waits for the natural stop and omits a whole thread if
+a reply is incomplete. Repeat the command to resume. These are plain
+SFT examples, not teacher logits. The original reasoning traces remain
+in both mixes.
+
+Run `turns` with `--mix compact` or `--mix memory`, using a different
+`--run` for each. Per 20 updates, `compact` uses five batches of Gemma
+conversations, two Smol and one WildChat. `memory` substitutes one batch of the
+LFM3 dialogues for one Gemma batch. All other sources keep the original
+counts and the same positions across those two runs.
+
 ### Run matched pilots on one GPU
 
 These commands **start training**. Run them sequentially. The two branches see identical batches in the same order.
