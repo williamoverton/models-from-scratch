@@ -8268,6 +8268,51 @@ the actual sample, seed 291229. `recap` plan `9a1db8518570…`, 184
 updates, `recap-dialogue` `8ceb12079185…`, 230. Neither matched a
 reserved request. No new prompts, sampler changes or test feedback.
 
+### 08:47 UTC · Longer conversations and the final shortlist
+
+**Transfer of the leading two-pass evidence run.** On the same 128
+Forage scenarios, Waltzer completed 567/596 turns (recovery 513),
+closed 38 of 44 reasoning blocks, and achieved 39/247 crude keyword
+hits. Useful answers to questions about earlier statements rose from
+**8 to 25 out of 101**. All eight earlier successes were retained.
+Seventeen gains across seventeen scenarios, +16.83 percentage points
+[10.19, 24.44]. Of 80 questions both reached, 8 → 22. Compared with
+the six unspaced passes, 20 → 25 [−2.27, 12.50 points]. The improvement
+over that shorter-answer alternative isn't conclusive.
+
+It recalled the PDF size `40MB`, the cat Mango, and a 50-minute race
+goal. But “Pepper” for suitable houseplants was a match for the name
+of the user's cat, not an answer. One-word replies still made up
+320/567 completions. On the separate opening/continuation check,
+useful turns went from 2 to 9/252 (5 openings and 4 later turns).
+This is a **retrieval gain**, not a working everyday assistant.
+Blind sheets `memory-benchmark/evidence-two` and `social-evidence-two`.
+These are local judgements, not official Forage scores.
+
+**The retention arms didn't beat it.** `retention-281228` and
+`retention-281229`, pooled:
+
+| Checkpoint | Chat /80 | Facts /16 | Reading /32 | Instructions /16 | Maths /24 | Tools /32 | Points |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `recap/step-184.pt` (`e806c919940b…`) | 8 | 11 | 18 | 2 | 2 | 20 | 36.96 |
+| `recap-dialogue/step-230.pt` (`7bc1c098d700…`) | 6 | 12 | 18 | 2 | 2 | 20 | 37.77 |
+
+Both ran from the original recovery state (48 and 51 seconds).
+Service-call training loss ended at .004 and .003, yet both got
+4/16 positive requests right in both menu orders. Low loss on
+rehearsed calls was a poor guide to choosing a tool.
+
+**Selection before confirmation.** No further training. Repeat the
+three highest two-draw development scores against recovery with two
+more matched sampling seeds, 291230 and 291231. These are extra
+decodes, not more independent prompts. Compare `evidence` at 92
+updates, `aligned` at 276, and `answers-early` at 92. Rank by the
+original weighted score over all four draws. If a single memory
+decision would reverse the ranking, prefer the better demonstrated
+longer-dialogue transfer and fewer one-word follow-ups. Lock one
+checkpoint before the confirmation panel. No threshold and no tuning
+on confirmation.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
