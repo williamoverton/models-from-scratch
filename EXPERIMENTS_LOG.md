@@ -8603,6 +8603,40 @@ these labels, just a preference. Start with 4,000 updates per arm (6,000
 paired prompts and 6,000 ordinary records). The comparison matches data
 and updates, **not** wall time or compute. No new special cases.
 
+### 13:21 UTC · Completed 24,000 broad updates and checked the stream
+
+`broad-20261229/step-24000.pt` (`fce8b022fbc0…`) is update 151,748.
+5,258.5 active seconds total, eight retried FP16 overflows. Reconstructed
+the complete stream across both restarts from the source order, seed and
+saved positions. Its 50,231,449 input and 29,417,705 supervised tokens
+match the training counters exactly. 72,000 records, 128,728 user turns,
+24,327 records with history, 9,896 with supervised thinking and 8,902
+with a tool call. Replaced 284 excluded draws. Receipt `census-24000.json`
+(`b13f20d8f1a4…`). The overnight parent still has its original SHA-256.
+
+No pool wrapped. The fast drop in the short logic examples (mean logged
+loss 0.984 in the first half, 0.113 in the second) did not extend to
+open reasoning traces (2.066, 2.073). The logic pool averages 11 target
+tokens per row, compared with about 997 for the traces. Fitting one is
+not evidence of learning the other.
+
+All nine main validation sources improved again, macro 1.8743, pooled
+1.9823. History-conditioned loss reached 1.9001; 50/64 benefited from
+history, with an average gain of 0.1380. Evaluate actual answers twice
+before ranking the three frozen points.
+
+**Separate preference diagnostic, fixed before scoring.** Read the
+official UltraFeedback test replies *only for evaluation*. Searched
+every user turn in all ten frozen pools and reserved evaluation requests.
+Of 2,000 test rows, omit 19 overlapping prompts, 269 without a strict
+preference, ten identical answers, three empty records. Keep all 1,699
+others (`ultrafeedback/evaluation-only.jsonl`, `377a96adaac3…`).
+Measure how often the log odds of the preferred completion improve vs
+the common starting checkpoint. Break out the 968 longer, 715 shorter
+and 16 equal-length winners. A model that systematically lengthens
+answers can improve the aggregate while losing most shorter winners.
+This diagnostic does not pick the best assistant.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
