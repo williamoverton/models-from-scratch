@@ -1,6 +1,6 @@
 # Waltzer nano-model experiments
 
-**Selected model:** [Waltzer v1.1](src/waltzer/README.md) is the model called `read-copy` in these experiments. See [the one-billion-position comparison](#23-december--base-and-copy-at-one-billion-positions) and [the decision](design-log/2026-12-23-waltzer-v1-1-copy-head.md). The shortlist and trial names below describe the experiments as run.
+**Waltzer v1.1 is complete.** [Final checkpoints and findings](#29-december--waltzer-v11-closeout) · [Model card](src/waltzer/README.md) · [Why we chose `read-copy`](design-log/2026-12-23-waltzer-v1-1-copy-head.md). The question, window and shortlist below describe the original architecture search.
 
 **Question:** Which two general-purpose looping base models below 60 million trainable parameters should we try on a larger GPU? They must work on the RTX 2080. Judge language across domains, coherence, reasoning, use of changing context and learning per hour. Test whether separate copies can learn to use unfamiliar tools from their definitions. We're not training a fixed toolbox into the base or delivering a finished chat model.
 
@@ -8963,6 +8963,31 @@ To chat with the retained model:
 uv run --locked python scripts/waltzer_assistant/chat.py \
   trained-models/waltzer/assistant-think-20261225/overnight-20261228-evidence/step-92.pt
 ```
+
+## 29 December · Waltzer v1.1 closeout
+
+**Keep `waltzer-v1.1-54M-base` as a text completion model.** The [two-pass core and copy head](src/waltzer/docs/architecture.md) have 53,744,638 trainable parameters. The [8K decision](design-log/2026-12-23-waltzer-8k-context.md) changed the context, not the vocabulary. The [1K ablation](#23-december--base-and-copy-at-one-billion-positions) chose the architecture. There was no matching 10B run without copying.
+
+### Which weights to use
+
+All paths below are local to the training machine, relative to `trained-models/`. The prefixes identify SHA-256 digests of the named files. Keep the snapshots separate.
+
+| Use | File | SHA-256 prefix |
+| --- | --- | --- |
+| Base comparison and [FP32 export](src/waltzer/docs/release.md#select-a-checkpoint) | `releases/waltzer-v1.1-54M-base-1215000/model.safetensors` | `813d9b7db4b5` |
+| Resume the original pretraining run with its optimizer | `waltzer/evaluations/w11-8k-01/04d44227276df3155a739ec91f0e345156656ac60a6c1478bd9b488f5700d3b0/pretrain-latest.pt` | `04d44227276d` |
+| Reproduce the assistant's starting weights | `waltzer/assistant-rd-20261225/base/model.safetensors` | `bff8a79425e5` |
+| [Chat with the retained assistant](src/waltzer/docs/assistant-experiments.md#chat-in-the-terminal) | `waltzer/assistant-think-20261225/overnight-20261228-evidence/step-92.pt` | `fad78b5b1015` |
+
+The [best validation checkpoint](#25-december--continuing-the-8k-run-to-10b-tokens) scored **2.624223** at update 1,215,000 (9,953,280,000 targets). It supplied the [matched tool-only repeat](#25-december--tool-calling-after-10b-tokens). Pretraining stopped at 1,220,800 (10,000,793,600 targets), between validations. The general assistant descended from that last save. Both base exports use tokenizer `2ebd9a2014ca…`. The [expanded assistant](design-log/2026-12-25-waltzer-assistant-thinking.md) uses tokenizer `29e3eb30983a…` and 53,777,470 parameters. Its `step-92` means 92 updates on this branch, 127,748 on the expanded run.
+
+### What carried over
+
+- **Pretraining helped prediction.** From 5B to 10B, the mean of ten validation readings fell from 2.659766 to 2.628921. Every source improved. The tool-only repeat learned faster early, but weighting distinct requests equally removed the apparent endpoint advantage.
+- **Reading transferred better than conversation.** On [final confirmation](#1617-utc--final-confirmation-and-recommendation), the retained assistant answered 27/48 reading questions and completed both turns usefully in 1/88 exchanges. It made the right call in both menu orders 16/24 times and handled a missing operation honestly 11/24 times. All proposals stayed offline.
+- **Keep the earlier snapshot.** Another 4,000 broad updates changed the score by −2.95 points (paired 95% interval −7.12 to +1.21). The [matched dialogue experiment](#1451-utc--completed-the-matched-high-dialogue-branch) increased follow-up supervision but left both branches at 1/56 useful follow-ups on development. [Supplying a better first answer](#1537-utc--does-a-better-first-reply-rescue-the-follow-up) rarely rescued the next one.
+
+The research assistant remains a comparison point, not a standalone release. No change to chat defaults. Use the existing confirmation cases as regressions from now on. The [v1.2 experiment plan](src/waltzer/docs/v1.2-plan.md) starts by testing whether Waltzer can generate a good follow-up at all when given several attempts.
 
 ## Research notes and hypotheses
 

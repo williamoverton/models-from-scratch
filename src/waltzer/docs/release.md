@@ -8,6 +8,18 @@ Run these commands from the workspace root, in the same shell. Use the trained `
 
 Use a checkpoint trained with an **8,192-token context**. The 32,768-token pack width does not determine model context. Archived 1,024-token checkpoints such as `copy-01` are incompatible with this release.
 
+The [v1.1 reference](../../../EXPERIMENTS_LOG.md#29-december--waltzer-v11-closeout) is `w11-8k-01` at update **1,215,000**. Its local FP32 bundle is `trained-models/releases/waltzer-v1.1-54M-base-1215000`. The suffix identifies the update, not a different architecture. Check **Released checkpoint** in the bundled README before comparing results. On the training machine the unsuffixed directory holds the earlier 650,000-update comparison.
+
+To rebuild the reference from the archived snapshot on that machine, set these variables and skip to [building a bundle](#build-a-standalone-bundle):
+
+```sh
+run=trained-models/waltzer/remote/w11-8k-01
+snapshot=3cd709b42b53d0b864401bc27603365dc4865d33d395fecc12539f4db73c685b
+checkpoint="trained-models/waltzer/evaluations/w11-8k-01/$snapshot/pretrain-best.pt"
+```
+
+### Other checkpoints
+
 For a local run, select the lowest validation loss or change `pretrain-best.pt` to `pretrain-latest.pt` for the last save. A completed checkpoint is safe to read while training continues.
 
 ```sh
@@ -32,7 +44,7 @@ Choose a new destination for each export. The default with `--include-weights` i
 
 ```sh
 release=src/waltzer/release
-bundle=trained-models/releases/waltzer-v1.1-54M-base
+bundle=trained-models/releases/waltzer-v1.1-54M-base-export
 uv run --locked python "$release/prepare.py" --checkpoint "$checkpoint" \
   --include-weights --output "$bundle"
 uv run --locked python "$bundle/generate.py" 'The city of Nottingham' --max-new-tokens 64

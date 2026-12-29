@@ -18,10 +18,10 @@ If you don't have the wheel, build it from the [pinned Turing fork](https://gith
 
 ## Continue a prompt
 
-You need an assembled `waltzer-v1.1-54M-base` directory containing `generate.py`, `config.json`, `tokenizer.json`, `model.safetensors` and the bundled code. The repository contains the [release template](../release/README.md), not the trained weights. If you have a pretraining checkpoint, [build a local bundle](release.md#build-a-standalone-bundle) first.
+You need a directory containing `generate.py`, `config.json`, `tokenizer.json`, `model.safetensors` and the bundled code. The repository contains the [release template](../release/README.md), not the trained weights. This example uses the [selected v1.1 checkpoint](release.md#select-a-checkpoint). If you [build a different bundle](release.md#build-a-standalone-bundle), substitute its directory below.
 
 ```sh
-uv run --locked python trained-models/releases/waltzer-v1.1-54M-base/generate.py \
+uv run --locked python trained-models/releases/waltzer-v1.1-54M-base-1215000/generate.py \
   'The last train from Nottingham' --max-new-tokens 64 --seed 42
 ```
 

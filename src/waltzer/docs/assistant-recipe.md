@@ -18,12 +18,14 @@ Run from the workspace root on Linux with the [CUDA environment](getting-started
 scripts=scripts/waltzer_assistant
 recipe="$scripts/recipe.py"
 pack=trained-models/waltzer/assistant-recipes/2026-12-26
-base=trained-models/releases/waltzer-v1.1-54M-base
+base=trained-models/releases/waltzer-v1.1-54M-base-1215000
 work=trained-models/waltzer/runs/assistant-replay-01
 uv run --locked python "$recipe" verify "$pack" --through route-shuffle
 ```
 
-Set `base` to the new release and `work` to a new directory. `verify` checks the schedule and data hashes, prints the ordered stages, update counts and rates, and doesn't train. `run` requires an explicit endpoint. Start with the shared conversation stage:
+Set `base` to the new release and `work` to a new directory. The example uses the best-loss v1.1 base. To reproduce the [original assistant starting point](../../../EXPERIMENTS_LOG.md#29-december--waltzer-v11-closeout), use `base=trained-models/waltzer/assistant-rd-20261225/base` instead. The recipe ends before the later evidence experiments.
+
+`verify` checks the schedule and data hashes, prints the ordered stages, update counts and rates, and doesn't train. `run` requires an explicit endpoint. Start with the shared conversation stage:
 
 ```sh
 uv run --locked python "$recipe" run "$pack" "$base" "$work" --through warm

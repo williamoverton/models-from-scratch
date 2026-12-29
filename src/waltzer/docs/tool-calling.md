@@ -10,6 +10,8 @@ Already have a THINK assistant? [Tool reasoning and RL](tool-rl.md) reuses the s
 
 Run these commands from the workspace root after [setting up the environment](getting-started.md). You need a [Base release](release.md) at `trained-models/releases/waltzer-v1.1-54M-base`. Preparation reads `config.json` and `tokenizer.json`. Training also needs CUDA and the unquantized FP32 `model.safetensors`. For another location, pass `--base-dir` to both preparation commands and set `base_dir` in [ToolConfig](../src/tool_calling/config.py) to match.
 
+The default path on the training machine holds the 5B comparison. To repeat the [10B tool experiment](../../../EXPERIMENTS_LOG.md#25-december--tool-calling-after-10b-tokens), use the [selected 1,215,000-update bundle](release.md#select-a-checkpoint) instead and set a fresh `run_dir`. Don't resume a 5B optimizer on 10B weights.
+
 ## Generate tool conversations
 
 ```sh

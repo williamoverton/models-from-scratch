@@ -8,10 +8,10 @@
 
 ## Try it
 
-Give Waltzer the beginning of a passage. With a [local v1.1 bundle](docs/getting-started.md#continue-a-prompt) and CUDA, run this from the workspace root:
+Give Waltzer the beginning of a passage. With the [selected v1.1 bundle](docs/getting-started.md#continue-a-prompt) and CUDA, run this from the workspace root:
 
 ```sh
-uv run --locked python trained-models/releases/waltzer-v1.1-54M-base/generate.py \
+uv run --locked python trained-models/releases/waltzer-v1.1-54M-base-1215000/generate.py \
   'The parcel was addressed to Rowan. The name on the parcel was' --max-new-tokens 32
 ```
 
@@ -34,9 +34,9 @@ The [eight training sources](docs/data.md#find-the-packs) include web pages, Wik
 
 ## Results
 
-The [one-billion-position comparison](../../EXPERIMENTS_LOG.md#23-december--base-and-copy-at-one-billion-positions) used **1,024-token windows**. Waltzer achieved **2.93185 validation loss** versus **2.97984** without the copy head. That is 4.7% lower perplexity. Loss was lower on all eight sources.
+The [8K run](../../EXPERIMENTS_LOG.md#25-december--continuing-the-8k-run-to-10b-tokens) finished at **10,000,793,600 training tokens**. For text completion we kept the checkpoint with the lowest weighted validation loss: **2.624223** at update **1,215,000** (9,953,280,000 tokens). All eight sources improved between the 5B and 10B stages. Each validation used seven fixed 8K windows per source.
 
-Both runs used the same 480 held-out windows. The last validation was at update 240,000. The final save at 244,100 covered 997,615,225 scored targets per run. The [8K training benchmarks](docs/remote-training.md#choose-a-context) measure speed and memory, not how reliably Waltzer uses distant text.
+Why keep the copy head? In a [separate comparison at 1,024 tokens](../../EXPERIMENTS_LOG.md#23-december--base-and-copy-at-one-billion-positions), validation loss was 2.93185 with copying and 2.97984 without it. That's 4.7% lower perplexity on the same 480 held-out windows. We trained the [8K model](../../EXPERIMENTS_LOG.md#23-december--the-main-8k-run) from scratch with the copy head.
 
 ## Limitations
 
@@ -44,6 +44,6 @@ Waltzer can repeat itself, lose the topic or reuse the wrong detail. In [shorter
 
 This is a base model, not a chat assistant. Use it for text completion, [controlled evaluation](docs/evaluation.md) and [fine-tuning experiments](docs/tool-calling.md). The tool examples use simulated results. They never execute generated calls.
 
-The [assistant recipe](docs/assistant-recipe.md) reuses the reasoning and tool-use lessons on a new compatible base. With a local post-trained checkpoint you can [chat in the terminal](docs/assistant-experiments.md#chat-in-the-terminal) or [compare direct replies with a short planning step](docs/assistant-experiments.md#compare-direct-answers-and-planning). The 32K base does not contain the extra planning tokens.
+The separate [research assistant](docs/assistant-experiments.md#chat-in-the-terminal) answered 27 of 48 reading questions but gave useful replies on both turns of only 1 of 88 sampled exchanges in our [final comparison](../../EXPERIMENTS_LOG.md#1617-utc--final-confirmation-and-recommendation). These counts include two draws per case. The [assistant recipe](docs/assistant-recipe.md) reuses earlier lessons on a compatible base. The base weights don't include the assistant's extra planning tokens.
 
 [All Waltzer guides](docs/README.md) · [Experiment log](../../EXPERIMENTS_LOG.md) · [Release card and license](release/README.md#license)

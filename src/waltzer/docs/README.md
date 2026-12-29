@@ -25,4 +25,4 @@ Waltzer v1.1 is a small English language model trained from scratch. Start with 
 - [Assistant experiments](assistant-experiments.md) tests what a short round of fine-tuning teaches about following instructions, tracking details and answering questions.
 - [Release and export](release.md) turns a checkpoint into a standalone PyTorch bundle, a cached ONNX graph or native WebGPU weights.
 
-The [experiment log](../../../EXPERIMENTS_LOG.md) records what happened in each comparison. The [design log](../../../design-log/) records the decisions.
+The [v1.1 closeout](../../../EXPERIMENTS_LOG.md#29-december--waltzer-v11-closeout) identifies the retained weights and results. The [v1.2 experiment plan](v1.2-plan.md) lists proposals. Agreed decisions belong in the [design log](../../../design-log/).

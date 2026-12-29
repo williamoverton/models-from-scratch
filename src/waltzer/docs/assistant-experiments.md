@@ -12,11 +12,14 @@ For [tool reasoning and RL](tool-rl.md), compare full task completion, later dec
 
 ## Chat in the terminal
 
-From the workspace root on the training machine, start a text-only conversation with the default assistant (`focus-tool-direct`):
+For the [retained v1.1 research assistant](../../../EXPERIMENTS_LOG.md#1617-utc--final-confirmation-and-recommendation), run this from the workspace root on the training machine:
 
 ```sh
-uv run --locked python scripts/waltzer_assistant/chat.py
+uv run --locked python scripts/waltzer_assistant/chat.py \
+  trained-models/waltzer/assistant-think-20261225/overnight-20261228-evidence/step-92.pt
 ```
+
+Keep `assistant-think-20261225/base/` beside the run directory. It holds the matching 32,832-ID tokenizer and model settings. Use `step-92.pt` explicitly: `latest.pt` in that directory is a later experiment. Chat is text-only. Omitting the path loads the earlier `focus-tool-direct/step-6000.pt` experiment.
 
 Type one message per line. If Waltzer generates a `<THINK>…<END_THINK>` block, chat shows the entire block followed by the answer. Only your messages and the final answers go into later prompts. The model stays loaded on CUDA until you exit with `/quit`. Nothing is saved to disk. If the context fills up, use `/reset` to clear the conversation. A failed or unfinished reply doesn't enter the conversation.
 
@@ -375,7 +378,7 @@ The result is an assistant message or an `error`, not a stream of intermediate t
 
 ## Try the selected local checkpoint
 
-Use `route-shuffle` as the reference assistant. The later `focus-tool-direct` experiment improved some reading and counting tasks but didn't improve general tool use. Neither is safe for automatic dispatch. Run from the workspace root on the training machine with the local fork and CUDA available:
+For the original greedy [recipe comparison](assistant-recipe.md#choose-a-stopping-point), use `route-shuffle` as the reference. The later `focus-tool-direct` experiment improved some reading and counting tasks but didn't improve general tool use. Neither is safe for automatic dispatch. Run from the workspace root on the training machine with the local fork and CUDA available:
 
 ```sh
 fork=trained-models/waltzer/assistant-think-20261225

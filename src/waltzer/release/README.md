@@ -99,7 +99,7 @@ FineWeb and FineWeb-Edu can overlap. Nominal counts include repeated exposures. 
 
 ## Evaluation and limitations
 
-Internal next-token validation uses 60 fixed held-out windows per source and weights each source by its sampling share. It does not measure how long generated text stays coherent. Token-level losses are not directly comparable across tokenizers because they split the same passage into different prediction targets.
+At 8,192 tokens, internal next-token validation uses seven fixed held-out windows per source (57,344 targets each) and weights each source by its sampling share. The earlier 1,024-token comparison used 60 windows per source. Neither measurement tells us how long generated text stays coherent. Compare losses only for matching tokenizers, contexts and validation samples.
 
 This is a small, English-focused research model. Treat its output as a continuation of the prompt, not as a verified answer. It can repeat itself, make up facts, or reflect biases in its training data.
 
