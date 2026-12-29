@@ -8119,6 +8119,60 @@ The next teacher condition uses the native reasoning template, letting
 LFM3 end its own reasoning and answer, with neither a supplied answer
 nor a generated-length cutoff below the model's context.
 
+### 07:28 UTC · Preserve the original token boundary, then vary what learns
+
+All three candidates used the `--source-spacing` plan above, with the
+same parent, rate and optimizer as the isolated-label comparison. Names
+refer to subdirectories of `assistant-think-20261225/overnight-20261228-*`.
+Results from `spacing-281228` and `spacing-281229`:
+
+| Trainable weights | Checkpoint | Chat /80 | Facts /16 | Reading /32 | Instructions /16 | Maths /24 | Tools /32 | Points |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| All, two passes | `aligned/step-92.pt` (`980a5a2b46de…`) | 5 | 13 | 16 | 1 | 1 | 21 | 37.29 |
+| All, six passes | `aligned/step-276.pt` (`9cc87585e4cb…`) | 8 | 13 | 18 | 2 | 3 | 20 | 40.50 |
+| Pointer, six passes | `pointer/step-276.pt` (`4992e1c4f5cf…`) | 3 | 7 | 15 | 2 | 3 | 19 | 27.53 |
+
+Verified just the sink, query, key, gate weight and gate bias changed
+for the last model: 66,113 weights. It took 38 s and 769 MiB vs 116 s
+and 3,155 MiB for all weights. On frozen prior-fact histories, training
+only that head increased initial copy mass from .078 to .302 while
+leaving the chance of stopping after the exact phrase almost unchanged
+(.268 → .249). It didn't improve the answers. Training the whole model
+took the two probabilities to .573 and .838. That candidate has **a
+lead over recovery**, not a clear advantage over unspaced answers:
++11.62 points [1.50, 21.17] and +1.14 [−7.21, 10.13] vs the previous
+two-pass leader, respectively. These are exploratory intervals.
+
+Both draws of the six-pass model answered Jeff, Evie, Devon, Milo,
+Leeds and Bristol correctly. But in the two-cat/dog swaps it picked
+the dog's name in both orders on the first draw, then picked Jasper
+regardless of which was the cat. It's getting better at copying a
+plausible value, not reliably figuring out whose it is. It also gave
+one-word answers to 18/40 ordinary follow-ups. No dev examples were
+added to training.
+
+**Three next comparisons, no changes to inference.**
+
+1. Same six passes, same 1,656 phrases. Mask only the loss on the final
+   end token. Are one-word replies driven by that label, or simply
+   fewer tokens of supervision? `evidence` plan `c63b7decc2c4…`.
+2. Run LFM3 in its native thinking mode on those original 276 histories.
+   Unlike the prose pilot, don't give it the answer. Request low effort
+   in an instruction, not a length cap. All 276 had one reasoning close,
+   a nonempty reply and a real end. Native paths `186cbe13f3a1…`,
+   60,127 pieces in 150 s. Re-encode the **entire** thought and answer
+   byte-for-byte, supervise both boundaries. Two passes total 134,296
+   targets (`native`, `b36bb0d7c797…`), no training on the prefix.
+3. Keep the 276 questions and histories identical, but ask an independent
+   editing call (default agent model, not LFM3) to phrase each supplied
+   fact as a natural reply. All 276 preserved the verbatim answer,
+   median four words, 39 single words. No output length limit, no
+   filtering. Compare six passes (`compact`, `0a95ba4a061a…`) against
+   alternating exact and edited replies for three cycles (`alternate`,
+   `2c7128a58183…`). Match batch membership and order exactly. The editor
+   and blind grader may share a model family, so also inspect direct
+   measurements. All three courses passed the reserved-request audit.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
