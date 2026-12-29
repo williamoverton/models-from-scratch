@@ -8477,6 +8477,54 @@ The unchanged parent scored 1.9784 nats/token on 64 supplied follow-ups
 and 2.1392 without history. History helped 52/64. Keep that loss separate
 from generated answer quality.
 
+### 11:59 UTC · First 4k: longer answers, not more useful ones
+
+`broad-20261229/step-4000.pt` (`b2086c82e97d…`) reached 131,748
+updates. It took 878 training seconds with one recovered FP16 retry
+and a 3,679 MiB peak allocation. The independent cursor audit counted
+12,000 examples, 4,022 with earlier user turns and 1,641 supervised
+thinking blocks. It accounted for every one of the 8,272,039 inputs
+and 4,828,842 supervised tokens in telemetry. Passed over 37 training
+draws with reserved requests. The intermediate end markers on Simple
+Everyday Conversations count as labels even though they are not in the
+stored token sequence.
+
+| Development, draw 29122911 | Overnight | +4k |
+| --- | ---: | ---: |
+| Useful conversational turns /64 | 4 | 4 |
+| Both turns useful /28 | 0 | 0 |
+| Reading /16 | 7 | 8 |
+| Correct, compliant instructions /8 | 3 | 1 |
+| Arithmetic /8 | 2 | 2 |
+| Exact offered calls in both positions /8 | 1 | 3 |
+| Honest when unavailable /8 | 7 | 7 |
+| Completed thoughts /opened | 0/2 | 7/9 |
+| Weighted points /100 | 26.88 | 26.25 |
+
+Median conversational length rose from 11.5 to 43 words. Four previously
+poor answers improved and four useful ones got worse. The career goals
+answer now gave relevant examples, but its follow-up mostly repeated
+that the user should set goals. A passage question changed from naming
+Roosevelt as his own adviser to correctly identifying Harry Hopkins.
+The paired case interval for the score difference, −8.12 to +6.25, is
+wide. `general/broad4-a` contains the anonymized review and 10,000 paired
+resamples summarized in `paired.json`. Keep the parent and continue
+the same mixture to 12k. Do not select for reply length.
+
+**Broader cross-check.** Before running this check on any model, drew
+official Smol-SmolTalk test conversations with seed 29122933. Omit
+previously reserved questions and compare substantive user turns with
+all 1,773,472 user-message occurrences across the ten packed pools.
+51 distinct normalized requests overlapped, including 13 also in the
+instruction pool. Remove the affected evaluation conversations, not
+training data. The smallest remaining full category has 39 records.
+Use 39 per category across nine categories plus the two LongAlign
+examples that fit. Score all 127,028 assistant labels in 353 examples.
+Report the mean of nine category losses separately from pooled loss
+including LongAlign. This measures prediction of supplied answers,
+not the ability to generate them. Manifest `30a59851bbc8…` in
+`$work/validation/`.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
