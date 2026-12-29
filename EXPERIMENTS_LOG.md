@@ -8715,6 +8715,42 @@ replies have 72,500. Frozen `validation/contexts.jsonl` (`771cdbc9e43b…`).
 No training uses these records. This tests prediction with supplied
 context, not whether the assistant can produce the earlier replies.
 
+### 14:10 UTC · More turns are not the same as more dependence on context
+
+At +4k dialogue updates `979deb13a459…` (143,748 total), the saved
+offsets and observed counts match the pre-counted stream exactly.
+7,252/12,000 records had history, 6,612 taught multiple replies,
+6,846,583 supervised tokens, 957.5 active seconds and one retry.
+Macro validation NLL improved 1.8963 → 1.8916 from the fork. The
+64-follow-up NLL was 1.9078 vs 1.9124 at the same ordinary step.
+History benefit was almost identical (0.1394 vs 0.1396).
+
+First draw `dialogue4-a` (`d2f653edf83b…`): 21.88 vs 25.94 for the
+fork, paired difference −4.06 [−12.37, +3.69]. 3/64 useful conversational
+turns vs 6/64. It suggested career goals, but when asked how to choose
+them switched to talking about its own team. Six generations reached the
+context limit, up from three. Keep the matched 12k comparison, not this
+interim sample, as the primary experiment.
+
+**Do the requests require history?** Uniformly sampled 256 follow-up
+positions in each complete 12k draw order (seeds 29122943 and 29122944).
+Mixed with all 362 validation follow-ups and judged the latest user text
+alone, blind to group, replies and earlier messages. “What do plants do
+with sunlight?” stands alone. “Where can I find instructions for those
+projects?” needs a prior referent. The reviewer flagged 85/256 ordinary,
+93/256 dialogue and 98/362 validation messages as requiring missing
+context. The fractions are similar, but the new schedule presents about
+2.48 times as many follow-ups overall. This is a noisy text-only proxy:
+three of 39 questions after generic greetings were flagged even though
+the greeting couldn't help. No filtering based on these labels.
+Sample `109521caa34a…`, rubric and decisions `6fcefed7ee53…`.
+
+**Retention option:** if the full dialogue arm still struggles, try the
+same multi-turn mix at a quarter of the learning rate, branching at
+ordinary +4k before the arithmetic decline. This changes both starting
+point and rate: a search for a useful assistant, not a causal comparison.
+The original fork and the overnight weights stay untouched.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
