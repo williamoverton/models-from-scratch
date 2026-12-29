@@ -8561,6 +8561,48 @@ The preferred response is longer in 30,073 pairs. Copying that length
 bias could look like better conversation without actually helping.
 The broad SFT stream continues on the GPU while preparing these data.
 
+### 12:35 UTC · 12k general updates: better likelihood across sources, little transfer so far
+
+`broad-20261229/step-12000.pt` (`a3b5292521c1…`) retained all optimizer
+state across the 4k restart. 139,748 cumulative updates, 36,000 full
+examples, 24,982,525 input and 14,662,168 supervised tokens. 2,625 active
+seconds on the RTX 2080, 3,792 MiB allocated peak, four FP16 retries.
+
+| Supplied-answer negative log likelihood (lower is better) | Overnight | +4k | +12k |
+| --- | ---: | ---: | ---: |
+| Nine equal-weight Smol test sources | 1.9592 | 1.9177 | 1.8963 |
+| Pooled, all 127,028 validation tokens | 2.0653 | 2.0238 | 2.0021 |
+| Everyday conversations | 1.9814 | 1.9023 | 1.8940 |
+| Explicit constraints | 2.2399 | 2.1956 | 2.1657 |
+| Follow-ups with supplied history | 1.9784 | 1.9416 | 1.9198 |
+| Benefit over showing just the last user message | 0.1608 | 0.1437 | 0.1401 |
+
+All nine substantial sources improved vs overnight. The additional
+two-example LongAlign slice is in the pooled loss, not the macro score.
+A lower loss with history does not mean greater dependence on it: giving
+just the last request also got easier, by more.
+
+Blind development draw `broad12-a` (`b1f91ab270ed…`): 25.94 vs 26.88,
+−0.94 points (paired interval −8.12 to +5.67). Chat 6/64 vs 4/64, still
+**0/28 complete exchanges**. 8/16 reading, 2/8 instructions, 0/8 arithmetic,
+2/8 exact tool calls in both orders, 7/8 honest about a missing tool.
+Nine of ten thinking blocks closed. Median chat reply grew from 11.5 to
+46 words. It named actual sleep factors rather than dismissing the problem,
+but now suggested “Cobbler skills” for doctors. No evidence yet of a broad
+usable improvement. The training stream resumed towards 24k. Compare
+multiple draws before picking the common parent for preference learning.
+
+**Planned control.** Continue two copies of one broad snapshot with its
+AdamW, scaler, random state and next example positions. Alternate ordinary
+batches from the ten sources with the chosen public responses at `1e-6`.
+In the treatment only, also compare the two full reply probabilities to
+the same frozen parent's odds, with DPO beta 0.1 and weight 0.05 beside
+the mean chosen-token loss. That coefficient limits the influence of a
+sum over many tokens. There is no explanation of *why* an answer won in
+these labels, just a preference. Start with 4,000 updates per arm (6,000
+paired prompts and 6,000 ordinary records). The comparison matches data
+and updates, **not** wall time or compute. No new special cases.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
