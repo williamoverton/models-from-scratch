@@ -8034,6 +8034,91 @@ examples. Next measure one pass, the wider public recall panel, and
 whether LFM3 putting these same facts into sentences preserves the
 gain without the single-word habit.
 
+### 07:10 UTC · More correct recall on longer conversations, and a cost
+
+On the separate 128-scenario diagnostic, six passes beat two despite a
+slightly lower local development score. This is still only one draw per
+scenario and the training data came from the same **collection**, not
+the same conversations.
+
+| Transfer to unseen Forage scenarios | Recovery | Two passes | Six passes |
+| --- | ---: | ---: | ---: |
+| Useful prior-fact answers /101 | 8 | 13 | 20 |
+| All keyword probes /247 | 24 | 18 | 26 |
+| Completed turns /596 | 513 | 541 | 568 |
+| Reasoning opened → closed | 188 → 170 | 46 → 34 | 58 → 51 |
+| One-word replies among completed | 192 | 409 | 457 |
+
+Blind sheets `two-pass` and `six-pass`: six passes gained 13 answers
+and lost one vs recovery (+11.88 percentage points, 95% scenario
+resampling interval +5.26 to +18.81). On the 81 questions both models
+reached, it still improved from 8 to 18. It retrieved “M2” for the
+user's Mac chip, “Mango” for someone else's cat, and “Montreal” for a
+move. But it gave “away” when asked for a place to put a cage.
+380 of 474 completed turns **outside** the prior-fact subset also got
+one word. This is not a general chat fix.
+
+**Check the mechanism.** Freeze 74 single-group probe targets from 55
+scenarios with an available earlier answer phrase and completed prior
+recovery history. Present exactly that history to every model, then
+score the same phrase without previous messages. Include both spellings
+with and without an initial space. `memory-benchmark/prior-prefix.jsonl`
+and `copy-signal-*.json` measure raw teacher-forced probabilities,
+without a sampler. They are not independent correctness scores.
+
+| Mean probability | Recovery | One pass | Two passes | Six passes |
+| --- | ---: | ---: | ---: | ---: |
+| Copy mass at first answer token, prior facts | .078 | .332 | .304 | .315 |
+| Same, ordinary follow-ups (19 supplied histories) | .021 | .153 | .122 | .090 |
+| Stop given the exact phrase, mass-weighted over the two spellings | .268 | .738 | .785 | .815 |
+
+The model increased copying on unrelated questions too. A second
+effect is even larger: after a literal answer it learned to stop.
+Probe these separately by training just the pointer and by scoring
+the evidence tokens without scoring a stop for this auxiliary task.
+
+**Token boundary.** `Devon` is `[19171, 261]` but ` Devon` is `[30442]`.
+In the public training set only 190/276 isolated answer sequences
+occurred verbatim in their prefix. Keeping the space from the earlier
+statement made it 276/276. Verified all six passes: same 1,656 prefixes
+in the same order, 1,626 initial spaces restored, all stops intact.
+Unspaced plan `7a1cedabaad9…`, aligned `e8e355972349…`. This does not
+change the tokenizer or set any inference-time copying rules.
+
+### 07:10 UTC · Wording and instruction controls
+
+`wording-281228` and `wording-281229`, each from recovery, rate 7e−6.
+
+| Variant | Chat /80 | Facts /16 | Reading /32 | Instructions /16 | Maths /24 | Tools /32 | Points |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| One pass, short labels | 10 | 9 | 17 | 2 | 2 | 22 | 34.74 |
+| Full direct teacher prose | 6 | 0 | 13 | 3 | 3 | 18 | 17.09 |
+| Teacher instruction dialogues | 1 | 1 | 17 | 2 | 1 | 15 | 16.26 |
+
+* `answers-once/step-46.pt` (`69dfe8328810…`), 21 s: one pass through
+  the new plan using `posttrain.py`. Still 16/40 one-word follow-ups.
+* `answers-prose/step-89.pt` (`05a74b31b3d6…`), 41 s: give LFM3 the
+  actual dialogue plus the supplied answer as a teacher-only note.
+  267/276 plain completions, median 57 words. Two passes, 57,814
+  labels. Nine generations included an unexpected second `</think>`
+  in direct mode. In a separate teacher-only condition, providing
+  just the user's messages and a dialogue editing request led to the
+  same issue in 187/276. Do not silently drop half a reply or teach a
+  false boundary. No student training from that second condition.
+* `rules/step-412.pt` (`be6397c23bc7…`), 54 s: [Forage instruction
+  following](https://huggingface.co/datasets/Emergent-Knowledge/forage),
+  same revision, training split `ccc798e33ccb…`, 1,348 threads and
+  2,936 user messages. Put supplied system constraints in front of the
+  first request in the 77 scenarios with one; no hidden grading hints.
+  1,149 threads complete, 199 with the extra control. Supervise every
+  complete-thread reply once with earlier turns masked (2,469 decisions
+  plus three to fill the final batch). Median 68 target tokens.
+  Longer replies didn't restore instruction following.
+
+The next teacher condition uses the native reasoning template, letting
+LFM3 end its own reasoning and answer, with neither a supplied answer
+nor a generated-length cutoff below the model's context.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?

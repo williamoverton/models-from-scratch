@@ -168,6 +168,13 @@ stop token. Six conversations per update give 46 updates per pass.
 Check longer answers as well as recall: even two passes can make the
 model answer unrelated questions with a single word.
 
+For a matched copy-head experiment, give the plan a different name
+and add `--source-spacing` to `forage_spans.py`. For instance, `Devon`
+is two tokens, but ` Devon` is a single token in the chat vocabulary.
+Preserving the word boundary makes the original token available to
+copy. Only the answer spelling at the token boundary changes, not
+the questions, histories or batch order.
+
 ### Emphasize words that depend on history
 
 To compare objectives while rehearsing more of the earlier recovery

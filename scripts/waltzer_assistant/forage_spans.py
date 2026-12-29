@@ -20,7 +20,7 @@ from overnight_pack import LAB, held_out, normalized
 from tool_calling.prepare_data import _sha256
 
 
-def _lessons(directory, tokenizer, reserved):
+def _lessons(directory, tokenizer, reserved, source_spacing):
     """Resolve zero-based Unicode spans against the pinned user text, never an assistant guess."""
     source = directory / 'data/memory/train.jsonl'
     if _sha256(source) != TRAIN:
@@ -47,16 +47,23 @@ def _lessons(directory, tokenizer, reserved):
 
             # Only the answer and its stop receive loss. No metadata or future messages enter the prompt.
             prompt = prefix(tokenizer, {'tools': [], 'messages': messages})
-            answer = completion(tokenizer, {'role': 'assistant', 'content': users[earlier][start:end]})
-            yield lesson(prompt, answer)
+            statement = users[earlier]
+            text = statement[start:end]
+            # User turns start with a space in Waltzer. A leading space can change the entire first token.
+            spaced = source_spacing and (start == 0 or statement[start - 1] == ' ')
+            answer = completion(tokenizer, {'role': 'assistant', 'content': ' ' + text if spaced else text})
+
+            # Sort on the unmodified length so the comparison uses identical batches.
+            pieces = len(tokenizer.encode(text)) if spaced else len(answer) - 1
+            yield len(prompt) + pieces, lesson(prompt, answer)
 
 
-def prepare(root, work, name, passes):
+def prepare(root, work, name, passes, *, source_spacing):
     """Freeze complete shuffled passes, grouping similar lengths locally to reduce padding."""
     lab = root / LAB
     tokenizer = Tokenizer.load(lab / 'base/tokenizer.json')
     reserved, _ = held_out(root, work)
-    rows = list(_lessons(work / 'forage', tokenizer, reserved))
+    rows = list(_lessons(work / 'forage', tokenizer, reserved, source_spacing))
     if passes < 1 or not rows or len(rows) % BATCH:
         raise ValueError('Expected positive passes over complete batches of Forage annotations')
     rng = Random(291228)
@@ -66,11 +73,11 @@ def prepare(root, work, name, passes):
             order = list(range(len(rows)))
             rng.shuffle(order)
             for group in batched(order, 5 * BATCH):
-                ordered = sorted(group, key=lambda i: len(rows[i]['tokens']))
+                ordered = sorted(group, key=lambda i: rows[i][0])
                 batches = list(batched(ordered, BATCH))
                 rng.shuffle(batches)
                 for batch in batches:
-                    plan.add('forage-answer', [rows[i] for i in batch])
+                    plan.add('forage-answer', [rows[i][1] for i in batch])
         plan.finish()
 
 
@@ -80,5 +87,7 @@ if __name__ == '__main__':
     parser.add_argument('work', type=Path)
     parser.add_argument('name')
     parser.add_argument('--passes', type=int, required=True)
+    parser.add_argument('--source-spacing', action='store_true',
+                        help='Keep the preceding space when copying a phrase from an earlier user message')
     args = parser.parse_args()
-    prepare(args.root, args.work, args.name, args.passes)
+    prepare(args.root, args.work, args.name, args.passes, source_spacing=args.source_spacing)
