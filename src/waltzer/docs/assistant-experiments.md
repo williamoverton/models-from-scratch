@@ -257,7 +257,7 @@ same lab. Choose a new run directory, not the parent's.
 ```sh
 uv run --locked python "$scripts/broad_continue.py" "$root" "$work" \
   "$lab/overnight-20261228-evidence/step-92.pt" broad-continue \
-  --rate 2e-6 --steps 4000 --save-every 2000
+  --exclude "$work" --rate 2e-6 --steps 4000 --save-every 2000
 ```
 
 Every 20 updates include nine batches of whole conversations and instructions
@@ -273,6 +273,52 @@ format. A match in any earlier user turn excludes the whole example.
 Ctrl+C saves the current state. Repeat the command with a larger `--steps`
 to resume at the next draw, keeping the parent, seed, rate and exclusions
 unchanged. Omit `--steps` to run until stopped.
+
+### Give complete conversations more training time
+
+Pass a frozen broad checkpoint and `--more-dialogue` to start a new
+branch. Use the same seed, pools and exclusions as the parent:
+
+```sh
+uv run --locked python "$scripts/broad_continue.py" "$root" "$work" \
+  "$lab/broad-continue/step-4000.pt" broad-dialogue \
+  --more-dialogue --exclude "$work" --rate 2e-6 --steps 4000
+```
+
+Three updates in every five continue the original broad sequence.
+The other two use only conversations with at least two user requests.
+For every 20 of these extra batches, 11 come from Smol-SmolTalk, three
+from WildChat and six from Simple Everyday Conversations. They draw from
+the other end of the shuffled pools, so the first pass does not displace
+the next ordinary examples. Like the ordinary schedule, the pools can
+repeat on long runs. The loss still includes **every** assistant reply
+and its stop. There is no topic filter or change to the loss weights.
+
+`with_history` counts examples with earlier user turns, including tasks
+that supervise only the final answer. `full_dialogues` counts the subset
+that teach multiple replies. Both are mean counts per three-example update,
+not fractions of the tokens. Divide by three for the share of records.
+
+### Prepare general preference data separately
+
+[UltraFeedback](https://huggingface.co/datasets/HuggingFaceH4/ultrafeedback_binarized)
+contains two answers to the same user request and a model's preference.
+A preference is not a guarantee of correctness. Packing this file does
+not add its single-turn examples to the conversation training above.
+
+```sh
+data="$root/ultrafeedback"
+hf download --type dataset HuggingFaceH4/ultrafeedback_binarized \
+  --revision 3949bf5f8c17c394422ccfab0c31ea9c20bdeb85 --local-dir "$data" \
+  data/train_prefs-00000-of-00001.parquet data/test_prefs-00000-of-00001.parquet
+uv run --locked python "$scripts/broad_pairs.py" "$root" "$data" "$root/pairs.jsonl" \
+  --exclude "$work"
+```
+
+The packer reads test prompts for exclusions, skips ties and duplicates,
+and keeps each complete training pair together or leaves it out if either
+answer would exceed Waltzer's context. Include each extra panel directory
+with `--exclude` and any additional JSON array of requests with `--reserved`.
 
 ### Compare answers before continuing
 

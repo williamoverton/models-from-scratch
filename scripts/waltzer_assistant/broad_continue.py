@@ -25,6 +25,8 @@ from tool_calling.prepare_data import _sha256
 # Counts are updates per shuffled block. Each source retains its original target mask.
 MIX = {'smol': 5, 'wildchat': 2, 'oasst2': 1, 'simple': 1, 'reading': 3,
        'format': 2, 'reasoning': 2, 'logic': 1, 'tools': 2, 'fields': 1}
+# Two of five updates draw complete dialogues; the other three keep the broad mix.
+DIALOGUE = {'smol': 11, 'wildchat': 3, 'simple': 6}
 
 
 def _reserved(tokens, tokenizer, excluded):
@@ -38,35 +40,55 @@ def _reserved(tokens, tokenizer, excluded):
     return False
 
 
-def _batches(pools, tokenizer, excluded, seed, cursor):
-    """Resume the source schedule and per-pool row offsets, including any reserved rows passed over."""
-    slots = list(Counter(MIX).elements())
-    offsets = Counter(cursor['offsets'] if cursor else {})
-    step = cursor['step'] if cursor else 0
-    for source, pool in pools.items():
-        Random(f'{seed}:{source}').shuffle(pool.indices)
+def _order(mix, seed, step):
+    """Resume a shuffled block without replaying draws from the start of training."""
+    slots = list(Counter(mix).elements())
     block, start = divmod(step, len(slots))
     while True:
         order = slots.copy()
         Random(seed + block).shuffle(order)
-        for source in order[start:]:
-            pool = pools[source]
-            rows = []
-            while len(rows) < BATCH:
-                index = pool.indices[offsets[source] % len(pool.indices)]
-                offsets[source] += 1
-                row = pool.table.slice(index, 1).to_pylist()[0]
-                if not _reserved(row['tokens'], tokenizer, excluded):
-                    rows.append(row)
-            step += 1
-            yield {'step': step, 'offsets': dict(offsets)}, source, rows, Objective(
-                rows, tokenizer, source in CHAT, 'ordinary')
+        yield from order[start:]
         block += 1
         start = 0
 
 
+def _batches(pools, tokenizer, excluded, seed, cursor, more_dialogue=False):
+    """Preserve the ordinary sequence, inserting full multi-turn chats from the far end of each shuffle."""
+    offsets = Counter(cursor['offsets'] if cursor else {})
+    step = cursor['step'] if cursor else 0
+    inserted = cursor.get('inserted', 0) if cursor else 0
+    ordinary = _order(MIX, seed, step - inserted)
+    dialogues = _order(DIALOGUE, seed + 1, inserted)
+    user = tokenizer.control_token_ids['<USER>']
+    for source, pool in pools.items():
+        Random(f'{seed}:{source}').shuffle(pool.indices)
+    while True:
+        extra = more_dialogue and step % 5 in (1, 3)
+        source = next(dialogues if extra else ordinary)
+        key = f'dialogue:{source}' if extra else source
+        pool = pools[source]
+        rows = []
+        while len(rows) < BATCH:
+            offset = offsets[key] % len(pool.indices)
+            index = pool.indices[-1 - offset if extra else offset]
+            offsets[key] += 1
+            row = pool.table.slice(index, 1).to_pylist()[0]
+            if extra and row['tokens'].count(user) < 2:
+                continue
+            if not _reserved(row['tokens'], tokenizer, excluded):
+                rows.append(row)
+
+        step += 1
+        inserted += extra
+        position = {'step': step, 'offsets': dict(offsets), 'inserted': inserted}
+        objective = Objective(rows, tokenizer, source in CHAT, 'ordinary')
+        multi = sum(r['tokens'].count(user) >= 2 for r in rows)
+        objective.metrics.update(with_history=multi, full_dialogues=multi if source in CHAT else 0)
+        yield position, source, rows, objective
+
+
 def train(args, stop):
-    """Restore the parent's optimizer and weights, but start our own protected data stream."""
+    """Fork a protected broad stream or increase the conversation share of an existing one."""
     lab = args.root / LAB
     run = lab / args.run
     if (not args.parent.match('step-*.pt') or args.parent.resolve().parents[1] != lab.resolve()
@@ -87,13 +109,24 @@ def train(args, stop):
                 'code': {name: _sha256(Path(__file__).with_name(name + '.py')) for name in
                          ('broad_continue', 'overnight_train', 'overnight_loss', 'overnight_pack',
                           'posttrain', 'smol_chat', 'open_trace_train')}}
+    initial = None
+    if args.more_dialogue:
+        # Keep the original cursor, including skipped rows. The new checkpoint has its own update count.
+        parent = posttrain._state(args.parent)
+        keys = ('mix', 'seed', 'probe', 'excluded', 'pools')
+        if any(parent['identity'].get(k) != identity[k] for k in keys):
+            raise ValueError('Use a broad checkpoint with the same pools, seed and held-out panels')
+        initial = parent['position']
+        identity['dialogue'] = DIALOGUE
+        del parent
     run.mkdir(exist_ok=True)
     with lock_run(run):
         latest = run / 'latest.pt'
         if not latest.exists() and any(p.name != 'progress.jsonl' for p in run.iterdir()):
             raise ValueError('Refusing to overwrite an existing run')
         posttrain.train_batches(base, args.steps, args.parent, run, args.rate, args.save_every, identity,
-                                lambda pos, _: _batches(pools, tokenizer, excluded, args.seed, pos),
+                                lambda pos, _: _batches(pools, tokenizer, excluded, args.seed,
+                                                        pos or initial, args.more_dialogue),
                                 lambda model: assess(model, examples, tokenizer), stop=stop, batch_size=BATCH)
         if latest.exists():
             state = posttrain._state(latest)
@@ -110,6 +143,8 @@ if __name__ == '__main__':
     parser.add_argument('parent', type=Path)
     parser.add_argument('run')
     parser.add_argument('--exclude', action='append', type=Path, default=[], help='Additional dev/confirm panel directory')
+    parser.add_argument('--more-dialogue', action='store_true',
+                        help='Continue a frozen broad stream, inserting two full multi-turn batches per five updates')
     parser.add_argument('--seed', type=int, default=291229)
     parser.add_argument('--rate', type=float, default=2e-6)
     parser.add_argument('--steps', type=int, default=sys.maxsize)

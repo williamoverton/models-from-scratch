@@ -1,4 +1,4 @@
-"""Pack all eligible UltraFeedback training pairs for broad_preferences.py, without a GPU.
+"""Pack complete UltraFeedback training pairs for general assistant experiments, without a GPU.
 
 uv run --locked python scripts/waltzer_assistant/broad_pairs.py ROOT DATASET OUTPUT \
     --exclude POOLS --exclude PANEL --reserved ADDITIONAL_REQUESTS.json

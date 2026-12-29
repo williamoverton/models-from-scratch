@@ -8637,6 +8637,47 @@ and 16 equal-length winners. A model that systematically lengthens
 answers can improve the aggregate while losing most shorter winners.
 This diagnostic does not pick the best assistant.
 
+### 13:30 UTC · Switch to more full conversations, keeping the general curriculum
+
+Will asked to raise the multi-turn fraction. The first 24k development
+draw scored 18.44 vs 26.88 for overnight: 4/64 useful chat turns, no
+complete exchange, 0/8 useful instructions and 0/8 arithmetic. Replies
+had grown to a median 70 words. **No UltraFeedback updates were run.**
+Those are single-turn examples, so shelve both arms and their diagnostic.
+
+Use `broad-20261229/step-12000.pt` as the fork. This gives a direct
+comparison with the next 12,000 updates we already trained. Don't
+restart the optimizer or the source sequence. For each five updates,
+three keep taking the next ordinary batches. Insert two complete
+multi-turn batches from the opposite ends of the same shuffled Smol,
+WildChat and Simple pools. Keep all ten original sources. No topic
+selection, no synthetic repair prompts, no change to the loss or rate.
+
+```sh
+uv run --locked python scripts/waltzer_assistant/broad_continue.py \
+  "$root" "$root/overnight-20261228" "$lab/broad-20261229/step-12000.pt" \
+  broad-dialogue-20261229 --more-dialogue --seed 291229 --rate 2e-6 \
+  --exclude "$work" --exclude "$work/general" --steps 12000
+```
+
+| Same parent, 36,000 records each | Ordinary, observed | More dialogue, planned draws |
+| --- | ---: | ---: |
+| Includes earlier user requests | 12,189 (33.9%) | 21,743 (60.4%) |
+| Supervises multiple replies | 9,005 (25.0%) | 19,798 (55.0%) |
+| Follow-up replies in full conversations | 21,292 | 52,753 |
+| Share of supervised tokens in those conversations | 54.9% | 80.6% |
+| Complete examples with thinking | 4,946 | 2,968 |
+| Supervised tokens | 14,755,537 | 20,559,127 |
+
+The full draw order was counted before launch, not estimated from source
+names. No pool crosses itself. Control (`21a8ddb02d05…`) matches all
+original 24k offsets and input/target totals after subtracting the first
+12k. New plan `01b216918b52…`. This is update-matched, not token-matched:
+the model learns from more text and fewer tool and reasoning examples.
+Measure both generated replies and watch the other skills. The previous
+broad run's direct resume requires the original training code at
+`208ed6bd92`; its frozen weights and data cursor seed the new branch.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
