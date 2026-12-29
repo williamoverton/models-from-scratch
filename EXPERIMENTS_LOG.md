@@ -7881,6 +7881,66 @@ input positions, 7,291,751 targets per branch, including 23,492 chat
 replies. This tests the loss *within* a different mix, not the individual
 effect of each changed source. Use `turns` as the matched control.
 
+### 04:34 UTC · Testing longer real conversations changes the diagnosis
+
+`memory-benchmark/dev.jsonl` (`25170491c724…`) is an additional
+**development** diagnostic, not the untouched confirmation. 128
+[Forage](https://huggingface.co/datasets/Emergent-Knowledge/forage)
+held-out scenarios, 596 user messages, 247 scored probes. Seed 281228;
+each model sees its own replies. A missing reply makes the remaining
+turns in that scenario unreachable. No score for them, no shortening
+long generations to get through the panel. This took about 42 minutes
+to roll out across three checkpoints.
+
+| One draw | Recovery | Compact | Memory |
+| --- | ---: | ---: | ---: |
+| Completed replies /596 | 513 | 593 | 588 |
+| Turn hit context limit | 19 | 1 | 3 |
+| Later turns unreachable | 64 | 2 | 5 |
+| Reasoning opened → closed | 188 → 170 | 28 → 27 | 10 → 10 |
+| Local keyword checks /247 | 24 | 19 | 19 |
+| Prior-fact keyword checks /101 | 16 | 12 | 13 |
+| Useful prior-fact answers /101 | 8 | 2 | 3 |
+
+The local checker looks for expected terms/alternatives, disallowed
+ones and simple formatting. **Not the official reward.** For the
+prior-fact subset all required groups had a match in earlier user
+messages and at least one group did not occur in the current request.
+101 such probes across 73 scenarios. Blind review of 287 reachable
+answers (`first-facts`) checked the last reply against the history,
+including whose fact it was. The other 16 failed automatically. Treat
+these model judgements as approximate. Recovery said “She lives in
+Dublin” about the user's sister but “I don't like tofu” about the user's
+dislike. The second matched a keyword and failed review.
+
+The two new models finished far more conversations, in large part by
+rarely attempting to reason. That did **not** make them better at
+answering questions about earlier turns. Adding teacher dialogues to
+compact changed which 19 probes passed (12 gains, 12 losses), not how
+many. No promotion.
+
+**Next, isolate answer supervision.** Can we teach the detail directly
+without teaching a whole style? Use the public **training** annotations,
+not development prompts or grades. In 777 cases one expected group had
+a literal answer in prior user text absent from the current question.
+Some are just hints: “Thursday” isn't an answer to a request for a
+preparation plan. A separate sufficiency classifier saw user messages and
+the candidate span, not the model or the teacher's answer. At ≥0.90,
+276 short targets remained from 245 dialogues. See `grounded-facts/`
+for candidates, criterion, individual decisions and batch assignments.
+These are noisy annotations, not human verification. No fabricated
+questions. Mask the complete original history with the local teacher's
+earlier turns. Predict only the selected source span and its true stop.
+
+* `overnight-20261228-answers` (`61a53fe11f26…`): shuffle in passes
+  (seed 291228), length-group within 30, six per update. Start with
+  six passes, 276 updates, just 5,688 labelled tokens.
+* `overnight-20261228-answers-fields` (`c997565e61f6…`): interleave those
+  exact batches through the same 2,531 recovery updates as before.
+  2,807 updates and 417,674 targets. Both plans had zero exact normalized
+  held-out prompt matches. Compare from recovery at 7e−6. Changes in
+  length, format and older skills matter as much as newly correct facts.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
