@@ -7746,6 +7746,60 @@ but shift ten points of the total update mix from Smol and WildChat to
 tools and instruction following (`retention`). Does continuous practice
 work better than repairing lost skills at the end?
 
+### 02:08 UTC · More frequent rehearsal did not protect tool use
+
+`overnight-20261228-retention/step-8000.pt` (`05cfb5028dcf…`) finished
+135,656 cumulative updates. The 8,000 new ones took 1,661s at 5e-6,
+with five retried FP16 updates and 3,791 MiB peak allocation.
+Follow-up NLL improved 1.969 → 1.918, but the improvement from seeing
+the actual history shrank from 0.158 to 0.139. Mean tool training loss
+in the first vs last thousand updates was 0.327 vs 0.249.
+
+On two development draws (`ret8-1`, `ret8-2`), training this way gained
+two grounded answers (16/32) and one conversational turn (3/80) over
+recovery. It lost four attributed facts (3/16), seven tool outcomes
+(13/32) and two correctly formatted useful replies (3/16). No overall
+arithmetic change (3/24). 20.50 vs 28.88 mean points, paired exploratory
+interval for the difference −16.0 to −1.6. Don't promote. This is a
+different sample mix, not evidence that more tool practice always hurts.
+
+### 02:09 UTC · Do complete but shorter examples make the roles clearer?
+
+The [KLM 1.6 Chat report](https://huggingface.co/MinimaLabs/KLM-1.6-Chat)
+describes specialist training *after* about 45B SFT tokens on a 99M
+model. It does not show that a few thousand conversational drills alone
+will create general reasoning. Here the smaller question is whether
+the examples make it clear who gave which piece of information.
+
+- Pack all 13,995 [Simple Everyday Conversations](https://huggingface.co/datasets/AIMadeSimpleResearch/simple-everyday-conversations/tree/7d0fc8907a2fb3031aafa4ffce2076ba104864b7)
+  training rows (`9ab227b784e6…`). No everyday-only filter on existing
+  data. 54,818 complete replies (17 words median), 10,269 multi-turn
+  chats. 12,679 distinct user sequences. No matches to the reserved
+  questions. Gemma's repeated stock openings and uncertainty are risks.
+- [Forage train](https://huggingface.co/datasets/Emergent-Knowledge/forage/tree/bf82ba4aba92c33ae7e96dd10949859a4c7555b5/data/memory)
+  (`d5f551376697…`) has 5,595 actual user messages in 1,160 scenarios,
+  not the 6,218 turns in the card. Earlier branches used some of those
+  inputs with *student* histories. Now let LFM3 use its own responses
+  and teach every exchange as SFT. No placeholder replies, answer
+  hints, grading rules or lookahead. Direct mode is for this additional
+  chat source, not a cut through an existing thought. No answer-length
+  budget. Keep the existing 10% full reasoning, 20% reading and 15%
+  tool updates. `compact` uses five of 20 updates for the Gemma data.
+  `memory` takes one of those five for the new LFM3 threads. Both
+  preserve all three original chat sources.
+- Eight local recall questions can move the composite by a lot. Freeze
+  a supplemental diagnostic using only Forage's separate eval split
+  (`18705f35106b…`). Exclude seven of 135 scenarios with an exact
+  normalized user message also present in Forage train. Zero further
+  matches to Gemma train or the 18 reserved files. `memory-benchmark`
+  panel `25170491c724…`: 128 scenarios, 596 user turns, 247 probes.
+  Use the unmodified chat sampler with its own earlier replies. Check
+  for a match to each expected group and no forbidden phrases, with
+  simple list, line, markdown and word conditions where provided.
+  Unreachable probes fail. This is a **keyword diagnostic**, not the
+  official RL score and not proof of correct attribution. It is not
+  part of the selection score. Do not select prompts from it for training.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
