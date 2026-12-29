@@ -20,7 +20,7 @@ from overnight_pack import LAB, held_out, normalized
 from tool_calling.prepare_data import _sha256
 
 
-def _lessons(directory, tokenizer, reserved, source_spacing):
+def _lessons(directory, tokenizer, reserved, source_spacing, evidence_only):
     """Resolve zero-based Unicode spans against the pinned user text, never an assistant guess."""
     source = directory / 'data/memory/train.jsonl'
     if _sha256(source) != TRAIN:
@@ -45,7 +45,7 @@ def _lessons(directory, tokenizer, reserved, source_spacing):
             if not (0 <= earlier < turn and 0 <= start < end <= len(users[earlier])):
                 raise ValueError(f'Invalid earlier answer span in {key}')
 
-            # Only the answer and its stop receive loss. No metadata or future messages enter the prompt.
+            # No annotation metadata or future messages enter the prompt.
             prompt = prefix(tokenizer, {'tools': [], 'messages': messages})
             statement = users[earlier]
             text = statement[start:end]
@@ -55,15 +55,19 @@ def _lessons(directory, tokenizer, reserved, source_spacing):
 
             # Sort on the unmodified length so the comparison uses identical batches.
             pieces = len(tokenizer.encode(text)) if spaced else len(answer) - 1
-            yield len(prompt) + pieces, lesson(prompt, answer)
+            row = lesson(prompt, answer)
+            if evidence_only:
+                # The phrase is evidence for an answer, not necessarily the end of one.
+                row['loss_mask'][-1] = False
+            yield len(prompt) + pieces, row
 
 
-def prepare(root, work, name, passes, *, source_spacing):
+def prepare(root, work, name, passes, *, source_spacing, evidence_only):
     """Freeze complete shuffled passes, grouping similar lengths locally to reduce padding."""
     lab = root / LAB
     tokenizer = Tokenizer.load(lab / 'base/tokenizer.json')
     reserved, _ = held_out(root, work)
-    rows = list(_lessons(work / 'forage', tokenizer, reserved, source_spacing))
+    rows = list(_lessons(work / 'forage', tokenizer, reserved, source_spacing, evidence_only))
     if passes < 1 or not rows or len(rows) % BATCH:
         raise ValueError('Expected positive passes over complete batches of Forage annotations')
     rng = Random(291228)
@@ -89,5 +93,8 @@ if __name__ == '__main__':
     parser.add_argument('--passes', type=int, required=True)
     parser.add_argument('--source-spacing', action='store_true',
                         help='Keep the preceding space when copying a phrase from an earlier user message')
+    parser.add_argument('--evidence-only', action='store_true',
+                        help='Teach the phrase without rewarding an immediate stop')
     args = parser.parse_args()
-    prepare(args.root, args.work, args.name, args.passes, source_spacing=args.source_spacing)
+    prepare(args.root, args.work, args.name, args.passes,
+            source_spacing=args.source_spacing, evidence_only=args.evidence_only)

@@ -175,6 +175,14 @@ Preserving the word boundary makes the original token available to
 copy. Only the answer spelling at the token boundary changes, not
 the questions, histories or batch order.
 
+To teach retrieval without encouraging one-word replies, build the
+two-pass plan with `--source-spacing --evidence-only`. The phrase still
+receives loss, but its final end-of-document token doesn't. This applies
+only to the retrieval exercise: real chat replies still teach when to
+stop. It doesn't disable stops at inference. In the overnight comparison
+this reduced one-word follow-ups from 16 to 9 out of 40, but it didn't
+make the model a reliable conversationalist.
+
 ### Emphasize words that depend on history
 
 To compare objectives while rehearsing more of the earlier recovery

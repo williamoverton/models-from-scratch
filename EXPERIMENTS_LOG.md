@@ -8173,6 +8173,59 @@ added to training.
    and blind grader may share a model family, so also inspect direct
    measurements. All three courses passed the reserved-request audit.
 
+### 07:56 UTC · A fact is not always a complete response
+
+On `stops-281228` and `stops-281229`, deleting the **loss** on the
+last token of each retrieval example gave the best result to date. No
+change to inference. At two passes the average predicted probability
+of stopping after the exact phrase fell from .820 to .457. The first
+token still had .540 copy mass, up slightly from .514. One-word chat
+follow-ups fell from 16 to 9 of 40. Two follow-ups did not complete.
+Being less terse did not make most answers useful.
+
+| Candidate | Chat /80 | Facts /16 | Reading /32 | Instructions /16 | Maths /24 | Tools /32 | Points |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `evidence/step-92.pt` (`fad78b5b1015…`) | 7 | 14 | 18 | 2 | 2 | 21 | 41.58 |
+| `evidence/step-276.pt` (`727338951598…`) | 7 | 12 | 19 | 3 | 1 | 21 | 39.14 |
+| `native/step-92.pt` (`1e33feb156e9…`) | 1 | 0 | 16 | 2 | 3 | 21 | 16.94 |
+
+The two-pass result is +12.71 points vs recovery [4.45, 20.84] and
++4.29 vs matching source spacing with stops [0.91, 8.42]. Neither
+interval corrects for choosing among many experiments. The 21 tool
+successes include 16 missing-tool outcomes. Only 5/16 actual calls
+worked in both orders. The six-pass model missed both ownership swaps
+in both draws. Native reasoning opened 67 times and closed 58, while
+the two-pass evidence run opened 18 and closed 15 (including familiar
+diagnostics). It is possible to teach reasoning syntax and still lose
+a skill. This compares different supervision, not just syntax.
+
+The new `--source-spacing --evidence-only` recipe reproduced every
+byte of the first 92 training batches, with 1,466 targets, including
+the first prediction of each phrase and no loss on any stop. The
+isolated-label and space-preserving controls also reproduced. No
+reserved requests among 2,792 in the two-pass plan.
+
+**What if the user hasn't asked a question yet?** On the same longer
+Forage diagnostic, take the opening of each scenario and the first
+later non-probe where available. A brief appropriate acknowledgement
+is fine. Parroting or inventing a fact isn't. Blind review of these
+252 opportunities (`social-before`) gave 2 useful turns for recovery,
+3 for the isolated two-pass model and 2 for six passes. A user
+mentioned an early flight; the model just repeated “7:40am”. A user
+introduced himself as a teacher; the model just said “Kofi”.
+
+Prepared a matched social replay from **all** 1,021 previously
+available complete training histories, not just the 245 with span
+labels. The editor sees only the opening message, then that exchange
+and the actual next user message. No future messages, expected answers
+or test examples. Median 18 and 25 words. Train both complete answers
+including their stops, once each, plus four repeats to fill one batch.
+Evenly distribute those 341 updates among 276 retrieval updates. Test
+aligned (`f61abe69d42c…`), evidence-only (`b902f5b057de…`) and compact
+(`be52a7a502fe…`) replies under the same schedule. Zero reserved hits
+in 11,444 user-message presentations per branch. The goal is to
+acknowledge a statement naturally **and** retrieve its contents later.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
