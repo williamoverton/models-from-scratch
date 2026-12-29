@@ -8525,6 +8525,42 @@ including LongAlign. This measures prediction of supplied answers,
 not the ability to generate them. Manifest `30a59851bbc8…` in
 `$work/validation/`.
 
+### 12:07 UTC · Prepare a second broad source, not a remedial dataset
+
+Two relevant small-model results suggest a comparison worth making.
+[SmolLM2, §6](https://arxiv.org/html/2502.02737#S6) used Smol-SmolTalk
+followed by UltraFeedback preference learning on the 135M and 360M
+models. [Falcon-H1-Tiny, “DPO for tiny models”](https://tiiuae-tiny-h1-blogpost.hf.space/)
+reports gains from a short preference stage at 90M, **but deterioration
+after one epoch even as its preference reward rose**. Neither result
+predicts what a 54M Waltzer with a much smaller training budget will do.
+Our earlier preferences over generated arithmetic operations damaged
+the answers. Don't reuse those examples or those weights.
+
+Use general questions as published in the [UltraFeedback Binarized
+training split](https://huggingface.co/datasets/HuggingFaceH4/ultrafeedback_binarized)
+(MIT, revision `3949bf5f8c17c394422ccfab0c31ea9c20bdeb85`).
+The pairs are model-rated, not human-verified ground truth. Of 61,135
+rows, omit 7,387 ties, 330 identical answer encodings, 74 empty records,
+35 repeated prompts and 8 reserved requests. The pinned test split
+contributes only user text to the exclusion list. No domain selection,
+answer truncation or changes to how Waltzer speaks.
+
+```bash
+uv run --locked python scripts/waltzer_assistant/broad_pairs.py \
+  "$root" "$work/ultrafeedback" "$work/ultrafeedback/pairs.jsonl" \
+  --exclude "$root/overnight-20261228" --exclude "$work" \
+  --exclude "$work/general" --reserved "$work/ultrafeedback/reserved.json"
+```
+
+The additional exclusion file (`be22e9b45388…`) includes the proposed
+validation requests and earlier supplied histories. Checked all **53,301**
+encoded pairs (`539acbbf7dd8…`): distinct prompts, zero reserved matches,
+two distinct, nonempty answers with native stops, longest input 5,051.
+The preferred response is longer in 30,073 pairs. Copying that length
+bias could look like better conversation without actually helping.
+The broad SFT stream continues on the GPU while preparing these data.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
