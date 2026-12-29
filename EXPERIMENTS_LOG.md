@@ -8751,6 +8751,52 @@ ordinary +4k before the arithmetic decline. This changes both starting
 point and rate: a search for a useful assistant, not a causal comparison.
 The original fork and the overnight weights stay untouched.
 
+### 14:51 UTC · Completed the matched high-dialogue branch
+
+`broad-dialogue-20261229/step-12000.pt` (`215393175da6…`) reached
+151,748 cumulative updates, exactly matching the ordinary endpoint.
+Resumed successfully at step 4,000. The 4k, 8k and 12k snapshots match
+the planned source cursors and measured input, label, history and
+full-dialogue counts (`dialogue-observed.json`, `8f6aad2ef1d2…`).
+All 19,798 full dialogues and 52,753 follow-up replies in the plan
+were included. Four FP16 retries; peak allocation 3,779 MiB.
+39.3% more supervised tokens took 8.9% more active time (2,867 seconds
+vs 2,634). The shorter jobs in the mixture matter for throughput.
+
+| Two paired development draws | Ordinary | More dialogue |
+| --- | ---: | ---: |
+| Useful chat /128 | 6 | 7 |
+| First reply useful /56 | 5 | 5 |
+| Follow-up useful /56 | 1 | 1 |
+| Both replies useful /56 | 0 | 1 |
+| Useful and compliant /16 | 1 | 4 |
+| Reading /32 | 12 | 10 |
+| Tools /32 | 15 | 14 |
+| Arithmetic /16 | 0 | 0 |
+| Thinking blocks closed | 22/23 | 23/24 |
+| Median words | 66.5 | 50 |
+| Weighted points | 17.34 | 18.75 |
+| Nine-source NLL | 1.8743 | 1.8788 |
+| Pooled NLL | 1.9823 | 1.9803 |
+| Supplied-history follow-up NLL | 1.9001 | 1.8892 |
+| History gain | 0.1380 | 0.1384 |
+
+Paired report `dialogue12-b/paired.json` (`be81d6ed3310…`). Difference
++1.41 points [−3.45, +6.55] vs ordinary, **−6.88 [−12.19, −1.95] vs
+their common fork**. The first draw favoured the ordinary run, the
+second favoured more turns. Both answered only one follow-up well.
+The one complete exchange (`smol-everyday:18073`) recommended plausible
+career goals and how to get started. The second request restated the
+topic, so that's not a convincing demonstration of recall. Don't
+promote either long run.
+
+**Now running** `broad-dialogue-early-20261229` from the saved ordinary
++4k (`b2086c82e97d…`), before the arithmetic decline. Same high-dialogue
+schedule, `--rate 5e-7 --steps 6000`, retaining the parent optimizer.
+Planned 18,000 records, 9,923 teaching multiple replies, no wrap.
+Order receipt `bbf7957e8af9…`. Evaluate this earlier start against +4k
+and overnight on the same development draws.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
