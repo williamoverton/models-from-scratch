@@ -8226,6 +8226,48 @@ aligned (`f61abe69d42c…`), evidence-only (`b902f5b057de…`) and compact
 in 11,444 user-message presentations per branch. The goal is to
 acknowledge a statement naturally **and** retrieve its contents later.
 
+### 08:26 UTC · Natural wording helped length more than quality
+
+Results pooled over the same two draws (`dialogue-*`, then
+`wording-natural-*`). All six started from recovery. For the compact
+and alternating plans the run names are `answers-compact` and
+`answers-alternate`, separate from the earlier broad `compact`
+experiment. The checkpoint guard refused to resume that older run
+under a different training plan.
+
+| Supervision, steps | Chat /80 | Facts /16 | Reading /32 | Instructions /16 | Maths /24 | Tools /32 | Points |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Social + aligned, 617 (`1afaa2985fa2…`) | 6 | 11 | 15 | 1 | 1 | 18 | 33.14 |
+| Social + evidence, 617 (`1d7e4fe2638d…`) | 5 | 14 | 16 | 0 | 0 | 16 | 36.25 |
+| Social + compact, 617 (`a51034934c0f…`) | 1 | 7 | 16 | 1 | 1 | 13 | 23.92 |
+| Compact, 92 (`99b423f1faf5…`) | 9 | 7 | 14 | 2 | 3 | 20 | 29.63 |
+| Compact, 276 (`e0a695a96a84…`) | 2 | 6 | 14 | 2 | 3 | 20 | 25.44 |
+| Alternate, 276 (`d197c1f3d6f7…`) | 8 | 13 | 15 | 2 | 0 | 21 | 38.16 |
+
+The social + evidence model stopped answering ordinary follow-ups
+with one word (0/40). On the frozen histories it used the pointer
+less often on ordinary follow-ups (.084 vs .237 without social
+replay at six passes), while still using it on fact questions (.467).
+But only 5/80 chat answers were useful and only 2/16 positive tool
+requests worked in both orders. It learnt to ask questions, including
+“What's your dog's sausage?” Its final “Evie” was correct, not the
+exchange as a whole. Similarly, compact answer loss fell from 2.735
+to .615 while recall got worse. Do not select any of these on loss,
+length, or a single demonstration.
+
+**Last retention experiment.** Of the 12.71 development points
+between recovery and the evidence-only leader, 10.94 came from the
+eight memory cases. Its other five skills, renormalized, went from
+23.92 to 26.28. Can we retain more of the parent's instruction and
+tool behaviour? Mix precisely the 92 evidence batches with 92
+existing batches from `field-replay`: 20 service calls, 10 unavailable
+operations, 12 reading, 24 format constraints, 18 mixed rehearsal
+and 8 direct Q&A. A paired version adds 46
+ordinary-reply batches. `grounded-facts/retention-orders.json` records
+the actual sample, seed 291229. `recap` plan `9a1db8518570…`, 184
+updates, `recap-dialogue` `8ceb12079185…`, 230. Neither matched a
+reserved request. No new prompts, sampler changes or test feedback.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
