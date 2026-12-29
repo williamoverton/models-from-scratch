@@ -8313,6 +8313,36 @@ longer-dialogue transfer and fewer one-word follow-ups. Lock one
 checkpoint before the confirmation panel. No threshold and no tuning
 on confirmation.
 
+### 09:09 UTC · Freeze the two-pass evidence run
+
+**Selected before running confirmation:**
+`trained-models/waltzer/assistant-think-20261225/overnight-20261228-evidence/step-92.pt`
+(`fad78b5b10158c87…`, cumulative update 127,748). This is a continuation
+of `open-recovery-20261228/step-2560.pt`, not a fresh base or a blend.
+Use the normal assistant sampler, including the default 100% copy odds.
+
+| Development, four draws | Chat /160 | Facts /32 | Reading /64 | Instructions /32 | Maths /48 | Actual calls, both orders /32 | Correct when absent /32 | Points |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Recovery | 7 | 13 | 29 | 8 | 4 | 11 | 30 | 28.01 |
+| Unspaced, two passes | 16 | 21 | 30 | 9 | 2 | 16 | 32 | 37.17 |
+| Aligned, six passes | 16 | 26 | 36 | 7 | 3 | 11 | 32 | 41.28 |
+| Evidence, two passes | 15 | 28 | 33 | 7 | 3 | 12 | 32 | 42.11 |
+
+The two new draws (`shortlist-291230`, `shortlist-291231`) both
+favoured evidence. Across all four draws the gain vs recovery was
+14.10 points [6.75, 21.71]. The margin over six aligned passes was
+only 0.83 [−2.95, 5.10], not a reliable difference. Evidence also
+gave fewer one-word ordinary follow-ups (16 vs 32 of 80). It got all
+24 single-fact answers but only 4/8 with competing pet names. The
+unspaced run is the strongest on positive tool calls in this group.
+These draws share the same prompts; the numbers are not 32 distinct
+memory questions.
+
+Compare only the selected snapshot and recovery on `confirm` at
+seeds 281228 and 281229. Keep all failed generations, grade without
+checkpoint names and report the ownership pairs separately. No more
+updates or checkpoint selection from these answers.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
