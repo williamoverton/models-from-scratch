@@ -7706,6 +7706,46 @@ and omit seven trailing rows. `overnight-20261228-field-replay.jsonl`
 Rescanned all 20,644 user messages: zero reserved requests. Reuse 7e-6,
 the earlier recovery rate. No new examples written for this test.
 
+### 01:33 UTC · Replay improves the chat branches, not enough to replace recovery
+
+Check the +4,000 snapshots before assuming the run was too long.
+On the first seed, ordinary / history / turns / personal scored
+18.02 / 18.98 / 16.92 / 13.67. Correct speaker recalls were 1, 1, 0,
+0 of eight. Equal-reply training got 10/16 grounded answers, but not a
+single correctly attributed personal fact. None beats recovery.
+`half-review` includes all 365 qualitative decisions.
+
+Replayed the clean fields plan at the same rate and in the same order.
+Each replay inherited the complete optimizer state and finished at the
+same byte offset (26,751,170). `replay-parent`, `replay-turns` and
+`replay-personal` took 244, 237 and 239 seconds respectively. All live
+under the `overnight-20261228-` prefix in the THINK lab, step 2,531.
+
+| Development, two draws | Recovery | + replay only | Equal replies 8k + replay | Personal 8k + replay |
+| --- | ---: | ---: | ---: | ---: |
+| Useful conversation /80 | 2 | 6 | 6 | 1 |
+| Memory /16 | 7 | 4 | 4 | 3 |
+| Reading /32 | 14 | 14 | 16 | 17 |
+| Useful and formatted /16 | 5 | 2 | 3 | 2 |
+| Arithmetic /24 | 3 | 4 | 3 | 3 |
+| Tools /32 | 20 | 20 | 21 | 21 |
+| Mean points | 28.88 | 24.23 | 25.69 | 22.09 |
+
+The equal-reply replay (`80cd499a4abe…`) got Evie in the first draw,
+but didn't repeat it. Tools recovered from 13 to 21, partly by declining
+unavailable requests. It opened only five thoughts across the two
+121-turn samples vs 33 for recovery. No evidence that it learned a
+more reliable reasoning policy. Some of the six credited conversations
+were a greeting or an answer with a useful idea amid mistakes. Don't
+equate that count with six successful conversations. The exploratory
+paired interval for total points vs recovery is −9.1 to +2.6. Score
+sheets `replay-review` and `repeat-replay`.
+
+**Next:** try the same equal-reply objective directly from recovery,
+but shift ten points of the total update mix from Smol and WildChat to
+tools and instruction following (`retention`). Does continuous practice
+work better than repairing lost skills at the end?
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
