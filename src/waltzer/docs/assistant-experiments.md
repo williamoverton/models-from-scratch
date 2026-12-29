@@ -247,6 +247,33 @@ a conclusion about the data. A run also pins its trainer code. After
 changing code, use a frozen `--parent` and a new `--run` rather than
 overwriting the previous run.
 
+### Continue a frozen checkpoint on broad assistant data
+
+Use `broad_continue.py` to keep the assistant's weights and optimizer while
+starting a fresh shuffle. It uses the original packed pools plus `simple`
+and `fields` above. The parent can be from a different lesson plan in the
+same lab. Choose a new run directory, not the parent's.
+
+```sh
+uv run --locked python "$scripts/broad_continue.py" "$root" "$work" \
+  "$lab/overnight-20261228-evidence/step-92.pt" broad-continue \
+  --rate 2e-6 --steps 4000 --save-every 2000
+```
+
+Every 20 updates include nine batches of whole conversations and instructions
+from Smol-SmolTalk, WildChat, OpenAssistant and Simple Everyday Conversations,
+three of reading, two of explicit instruction following, two of reasoning
+traces, one of logic, two of tool workflows and one mixed rehearsal batch.
+Each update uses three complete examples. The batch loss averages over
+supervised tokens, including reply stops and complete reasoning blocks.
+
+The original exclusions still apply. Add `--exclude PATH` for each additional
+directory containing `dev.jsonl` and `confirm.jsonl` in the overnight evaluation
+format. A match in any earlier user turn excludes the whole example.
+Ctrl+C saves the current state. Repeat the command with a larger `--steps`
+to resume at the next draw, keeping the parent, seed, rate and exclusions
+unchanged. Omit `--steps` to run until stopped.
+
 ### Compare answers before continuing
 
 Run the development sampler for each frozen candidate. It uses chat defaults, including copy weight 100, a matched seed per turn and Waltzer's own earlier answers. Tool calls are scored, never executed.

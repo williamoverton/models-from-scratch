@@ -8407,6 +8407,76 @@ Both confirmation runs completed and the watcher stopped. No Waltzer
 CUDA process remained at 09:29 UTC. Peak observed RTX 2080 temperature
 was 83°C. No remote instances or system settings were needed.
 
+## 29 December · Five hours of broad assistant training
+
+### 11:36 UTC · Continue the previous assistant, not a specialist
+
+The request is for broad training through 16:28 UK time. No specialist
+update took place. Stopped the initial diagnostic sampler after 90 of 104
+cases and set it aside. The locally authored ownership swaps are **not**
+training data or part of the selection score.
+
+`broad-20261229` starts from the overnight evidence checkpoint
+`fad78b5b1015…` at 127,748 cumulative updates. Restore the weights, AdamW
+moments, FP16 loss scaler and CUDA random state. The earlier 8k broad
+pilots at 5e-6 improved held-out likelihood but lost generated answers.
+Try a smaller 2e-6 rate with a fresh shuffle, not another task-specific
+repair. Use token-averaged loss, all assistant turns and stops in chats,
+all thought tokens and the actual final decision in reasoning records.
+Three full examples per update. No change to the model or sampler.
+
+| Source | Updates per 20 |
+| --- | ---: |
+| All Smol-SmolTalk categories | 5 |
+| WildChat, OpenAssistant 2, Simple Everyday Conversations | 2 + 1 + 1 |
+| CoQA, SQuAD v2, BoolQ | 3 |
+| Smol-Constraints and Tülu | 2 |
+| Complete Nemotron and SmolTalk2 reasoning traces | 2 |
+| Arithmetic and logic | 1 |
+| Tool decisions and results | 2 |
+| Earlier mixed calls, reading, constraints and dialogue | 1 |
+
+These are shares of **updates**, not tokens, unique prompts or mutually
+exclusive skills. Shuffle within each source and each 20-update block.
+The same checkpoint stores both the schedule position and the number
+of rows examined per source. Skip a whole example if any of its user
+requests matches a reserved request. The original source splits still
+apply. This cannot exclude all historical exposure or paraphrases.
+
+```bash
+root=trained-models/waltzer
+lab=$root/assistant-think-20261225
+work=$root/relations-20261229
+uv run --locked python scripts/waltzer_assistant/broad_continue.py \
+  "$root" "$root/overnight-20261228" \
+  "$lab/overnight-20261228-evidence/step-92.pt" broad-20261229 \
+  --steps 4000 --save-every 2000 --rate 2e-6 --seed 291229 \
+  --exclude "$work" --exclude "$work/general"
+```
+
+**Selection protocol fixed before training.** `$work/general/panels.json`
+(`bab12f43f0b9…`) covers 84 development cases with 120 turns and
+126 confirmation cases with 182 turns. These combine real public
+conversations, questions about passages, constraints, arithmetic and
+tool menus. No shared normalized user request between panels. Of the
+confirmation cases, 20 are additional Smol test conversations and 106
+are regression checks from existing splits. Use seed 29122911 on
+development, repeat promising comparisons with 29122912. Freeze the
+finalist before generating confirmation samples at 29122921 and 29122922.
+
+Use the standard chat sampler with Waltzer's own earlier answers. Grade
+anonymized responses in context. Conversation counts for 40% of the
+aggregate, grounded reading 20%, useful and compliant instructions 15%,
+tools 15% and exact arithmetic 10%. Each tool request gets one decision
+for exact calls under **both** orders and one for honestly handling
+absence. Never execute calls. Report the counts too: this is a preference
+for balanced performance, not a release threshold or a score comparable
+to the overnight weighting.
+
+The unchanged parent scored 1.9784 nats/token on 64 supplied follow-ups
+and 2.1392 without history. History helped 52/64. Keep that loss separate
+from generated answer quality.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
