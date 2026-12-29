@@ -8343,6 +8343,70 @@ seeds 281228 and 281229. Keep all failed generations, grade without
 checkpoint names and report the ownership pairs separately. No more
 updates or checkpoint selection from these answers.
 
+### 09:29 UTC · Confirmation: better reading, not a dependable chat assistant
+
+Selection commit `34b58def5944` preceded all confirmation sampling.
+Both draws favoured the selected checkpoint, 25.01 → 28.76 and
+27.08 → 31.94. Mean **26.05 → 30.35 /100**. The paired difference
+was +4.30 points, 95% case-resampling interval **−4.92 to +12.37**.
+This is inconclusive overall. Keep both snapshots. The selected one
+is worth trying for retrieval and reading, not a general replacement.
+
+| Confirmation, both draws | Open recovery | Evidence, 92 updates |
+| --- | ---: | ---: |
+| Useful ordinary chat turns | 2/88 | 5/88 |
+| Ownership questions | 6/16 | 6/16 |
+| Both swapped assignments right | 2/8 | 1/8 |
+| Reading comprehension | 11/32 | 16/32 |
+| Useful and format-compliant answers | 1/16 | 4/16 |
+| Correct final number | 8/24 | 8/24 |
+| Exact call in both menu orders | 6/16 | 8/16 |
+| Correct response with operation missing | 16/16 | 11/16 |
+
+**What held up.** Reading gained six answers and lost one. For example,
+the selected run extracted “every Tuesday” from the story, and named
+the Mangrove Rivulus from the passage. Both models satisfied the
+mechanical format in 10/16, but more of those answers were useful.
+The number of thinking blocks opened/closed went from 36/30 to 10/8.
+Hitting the model context fell from eight turns to four.
+
+**What didn't.** In each draw, 18 cases were new here and 68 were
+existing regression cases, all separate from selection. On the ten
+new two-turn chats, recovery got 2/40 turns and the candidate 0/40.
+Neither got both replies right in a single two-turn chat, even across
+the regression set. The eight new ownership prompts were four swapped
+pairs. The candidate answered “York” for both work locations on both
+draws. Retrieving the right *kind* of word isn't the same as
+identifying the person it belongs to.
+
+**Don't wire this to real tools.** Exact calls on individual layouts
+rose from 16 to 20/32. But with the right operation removed, the
+candidate attempted five unrelated calls on three distinct requests,
+including `format_timestamp` for hue-to-RGB conversion. Recovery made
+none. Nothing executed. Any further work on this branch should
+contrast the same request with the right tool present and missing,
+and measure both outcomes together.
+
+**Method and artifacts.** Each model saw 86 cases, 120 turn positions
+per draw. Use the same sampled settings as chat, no extra token cap,
+the model's own earlier replies and blind model grading for qualitative
+decisions. A failed or unreachable answer is a miss. The weighted
+score is not a raw success rate. The 10,000 resamples kept both draws
+and related turns together, including ownership swaps and both orders
+of each offered tool. Reports, grades, exact checkpoint hashes and the
+paired breakdown are under `trained-models/waltzer/overnight-20261228/`
+in `final-review/`, `final-repeat/` and `selection.json`. The local
+checkpoints are not in Git. Chat defaults are unchanged.
+
+```bash
+uv run --locked python scripts/waltzer_assistant/chat.py \
+  trained-models/waltzer/assistant-think-20261225/overnight-20261228-evidence/step-92.pt
+```
+
+Both confirmation runs completed and the watcher stopped. No Waltzer
+CUDA process remained at 09:29 UTC. Peak observed RTX 2080 temperature
+was 83°C. No remote instances or system settings were needed.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
