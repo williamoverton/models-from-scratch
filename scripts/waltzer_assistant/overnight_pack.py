@@ -189,6 +189,6 @@ if __name__ == '__main__':
     parser.add_argument('sources', nargs='*', metavar='SOURCE')
     args = parser.parse_args()
     for name in args.sources or SOURCES:
-        if name not in SOURCES and name not in CHAT:
+        if name not in (*SOURCES, *CHAT, 'fields'):
             parser.error(f'Unknown training source: {name}')
         pack(args.root, args.work, name)

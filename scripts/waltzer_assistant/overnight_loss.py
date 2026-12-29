@@ -21,10 +21,19 @@ def followup(tokens, controls):
 
 @torch.no_grad()
 def without_history(model, inputs, targets, turn):
-    """Score the identical final answer and EOD with only the final user request visible."""
+    """Return one loss per final reply token and EOD, with only the last user request visible."""
     user, assistant = turn
     with autocast():
-        return trace_losses(model, inputs[:, user:], targets[:, user:], assistant - user).mean()
+        return trace_losses(model, inputs[:, user:], targets[:, user:], assistant - user)
+
+
+def _context_loss(baseline, final, isolated):
+    """Move a quarter of the conversation's weight to history-sensitive final tokens."""
+    # A name may be much easier or harder to predict with history. Don't learn to inflate the gap.
+    difference = (isolated - final.detach()).abs()
+    weights = difference / difference.sum().clamp_min(1e-8)
+    # Identical predictions leave the original equal-reply objective untouched.
+    return baseline + 0.25 * ((final - baseline) * weights).sum()
 
 
 def _reply_spans(tokens, controls):
@@ -53,9 +62,9 @@ class Objective:
         if self.chat:
             for i, row in enumerate(rows):
                 self.counts[i] += row['tokens'].count(self.chat.user) - 1
-                if variant == 'history':
+                if variant in ('history', 'context'):
                     self.turns[i] = followup(row['tokens'], tokenizer.control_token_ids)
-                elif variant == 'turns':
+                if variant in ('turns', 'context'):
                     self.replies.append(list(_reply_spans(row['tokens'], tokenizer.control_token_ids)))
         self.total = sum(self.counts)
         self.metrics = {'input_tokens': sum(self.lengths), 'supervised_tokens': self.total}
@@ -78,13 +87,16 @@ class Objective:
                 if self.replies:
                     # Each conversation has one vote; divide it evenly among its replies.
                     means = torch.stack([losses[a:b].mean() for a, b in self.replies[i]])
-                    loss = means.mean() / len(self.lengths)
+                    value = means.mean()
+                    if turn and isolated is not None:
+                        value = _context_loss(value, losses[turn[1]:], isolated)
+                    loss = value / len(self.lengths)
                 else:
                     value = losses.sum()
                     if turn and isolated is not None:
                         # No gradient through selection. Half the weight stays on all responses.
                         final = losses[turn[1]:].mean()
-                        gap = isolated - final.detach()
+                        gap = isolated.mean() - final.detach()
                         gaps.append(gap)
                         value = torch.where(gap > 0, (value + self.counts[i] * final) * 0.5, value)
                     loss = value / self.total
@@ -106,7 +118,7 @@ def assess(model, examples, tokenizer):
             continue
         record = Record(torch.tensor(row['tokens']), torch.tensor(row['loss_mask']), 'chat')
         x, y = pack_batch([record], torch.device('cuda'))
-        isolated = without_history(model, x, y, turn)
+        isolated = without_history(model, x, y, turn).mean()
         with autocast():
             actual = trace_losses(model, x, y, turn[1]).mean()
         measurements.append(torch.stack((actual, isolated, (isolated > actual).float())))

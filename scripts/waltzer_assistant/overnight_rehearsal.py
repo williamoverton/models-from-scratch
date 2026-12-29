@@ -13,6 +13,7 @@ from tool_rl_episode import decisions, split_rows
 # Select original lessons only, not the nested replay batches from earlier stages.
 _PLANS = {
     'reading': {'release-boundary-20261227': ('coqa-open', 'coqa-next')},
+    'fields': {'release-fields-20261227': None},
     'tools': {'release-fields-20261227': ('service-call', 'not-offered')},
     'logic': {
         'broad-think': ('logic', 'semantics'),
@@ -94,7 +95,7 @@ def lessons(root: Path, tokenizer, source: str):
             raise ValueError(f'Changed training plan: {path}')
         with path.open('rb') as stream:
             for family, rows in map(json.loads, stream):
-                if family in families:
+                if family != 'rehearsal' and (families is None or family in families):
                     category = name if family == 'balances' else family
                     for row in rows:
                         yield category, row

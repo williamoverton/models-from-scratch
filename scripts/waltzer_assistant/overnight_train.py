@@ -38,8 +38,10 @@ MIXES = {'balanced': BALANCED,
          'retention': {**BALANCED, 'smol': 4, 'wildchat': 2, 'tools': 4, 'format': 2}}
 # Put replacement slots first so paired runs shuffle their shared sources identically.
 COMPACT = {'simple': 5, **BALANCED, 'smol': 2, 'wildchat': 1}
+ANCHORED = {'fields': 8, 'forage': 2, 'simple': 1, 'smol': 1, 'wildchat': 1, 'oasst2': 1,
+            'reading': 2, 'reasoning': 2, 'logic': 1, 'tools': 1}
 TRAIN_MIXES = {**MIXES, 'personal': {'hicupid': 3, **BALANCED, 'smol': 2},
-               'compact': COMPACT, 'memory': {'forage': 1, **COMPACT, 'simple': 4}}
+               'compact': COMPACT, 'memory': {'forage': 1, **COMPACT, 'simple': 4}, 'anchored': ANCHORED}
 
 
 class Pool:
@@ -228,7 +230,7 @@ def main():
     for command in (stage, run):
         command.add_argument('root', type=Path)
         command.add_argument('work', type=Path)
-    run.add_argument('variant', choices=('ordinary', 'history', 'turns'))
+    run.add_argument('variant', choices=('ordinary', 'history', 'turns', 'context'))
     run.add_argument('--run')
     run.add_argument('--parent', type=Path)
     run.add_argument('--mix', choices=TRAIN_MIXES, default='balanced')

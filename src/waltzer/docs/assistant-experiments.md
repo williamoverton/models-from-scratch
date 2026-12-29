@@ -143,6 +143,33 @@ conversations, two Smol and one WildChat. `memory` substitutes one batch of the
 LFM3 dialogues for one Gemma batch. All other sources keep the original
 counts and the same positions across those two runs.
 
+### Emphasize words that depend on history
+
+To compare objectives while rehearsing more of the earlier recovery
+lessons, prepare the two chat sources above and the original fields plan:
+
+```sh
+uv run --locked python "$scripts/overnight_pack.py" "$root" "$work" fields
+for objective in turns context; do
+  uv run --locked python "$scripts/overnight_train.py" train "$root" "$work" "$objective" \
+    --run "overnight-20261228-anchored-$objective" --mix anchored --steps 8000
+done
+```
+
+`anchored` uses eight of 20 updates for the original fields plan (calls,
+unavailable tools, reading, formatting and chat, excluding nested replay).
+Two each go to Forage, reading and reasoning, and one each to Simple
+Everyday Conversations, Smol, WildChat, OpenAssistant, logic and tool workflows.
+
+`context` starts with equal weight per reply. For multi-turn chats it
+scores the final answer twice: with the entire history and with just the
+last question. It puts a quarter of the chat's weight on the tokens
+whose log probabilities changed, in proportion to the absolute change.
+If no prediction changed, it keeps the original weights. This adapts
+[Helm et al.'s dense token weighting](https://aclanthology.org/2025.findings-naacl.79/)
+to chat. A large change can also reflect an irrelevant word or style.
+Judge the generated conversations separately.
+
 ### Run matched pilots on one GPU
 
 These commands **start training**. Run them sequentially. The two branches see identical batches in the same order.
