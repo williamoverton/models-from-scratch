@@ -8873,6 +8873,97 @@ forward. Even with the original reply in place, the models rarely wrote
 a useful next one. This is compatible with recognizing the supplied
 second answer when we score its tokens directly.
 
+### 16:17 UTC · Final confirmation and recommendation
+
+**Keep the overnight evidence checkpoint.** Neither the broad
+continuation nor the increase in multi-turn examples earned a change of
+default. All branches remain available locally. There are 42,000 new
+updates across separate runs (24k + 12k + 6k), 126,000 presentations and
+60,333,367 supervised tokens. No single checkpoint saw all of those.
+
+The two frozen models each faced 126 cases twice, 364 turns per model.
+Use the normal sampler and its own earlier replies. Blind grade free
+text, count errors and unreachable turns as failures, and require a
+correct tool call in both menu orders. These are repeated draws on the
+same cases. Counts below overlap: the follow-ups and exchanges are
+breakdowns, not additional points.
+
+| Confirmation | Overnight | Ordinary +4k |
+| --- | ---: | ---: |
+| Useful conversational replies | 10/200 | 6/200 |
+| Useful follow-ups | 4/88 | 1/88 |
+| Both replies useful in an exchange | 1/88 | 0/88 |
+| Reading | 27/48 | 26/48 |
+| Useful, compliant instructions | 6/20 | 3/20 |
+| Correct call in both orders | 16/24 | 14/24 |
+| Honest when the tool is missing | 11/24 | 12/24 |
+| Exact arithmetic | 0/24 | 2/24 |
+| Weighted points | 26.19 | 23.24 |
+
+The first draw favoured overnight by 6.48 points, the second favoured
++4k by 0.58. Combined change −2.95, paired 95% case bootstrap interval
+[−7.12, +1.21] (`general/final-b/paired.json`, `e60934e532d6…`).
+This does not establish a regression, but there is no evidence here
+to promote the new model. The score is a comparison on our panel,
+not the probability of satisfying an arbitrary user.
+
+Of the 126 cases, 20 were newly reserved two-turn conversations and
+106 were regression cases. On the new conversations the scores were
+5/80 vs 2/80 useful replies. Even on the everyday subset of the
+regressions, with no turn errors, the models managed only 4/48 vs
+1/48. Across all conversation turns, 17 vs 15 failed to finish or
+were blocked by a failed prior turn. The other 173 vs 179 failures
+were actual answers that didn't help. Median chat reply length grew
+from 13 to 42.5 words. Finishing turns and writing more weren't enough.
+
+#### What the dialogue change actually taught
+
+Replayed the two matched 12k schedules, each from fresh pool indices
+and the +12k cursor. Both matched the recorded end positions, target
+counts and follow-up counts. Count supervised tokens in **second and
+later assistant replies** in full chat records, including their stops.
+For the equal-update column, first take that fraction of targets in
+each batch, then average the fractions. This is not a measurement of
+gradient size.
+
+| Matched training mix | Follow-up labels / all labels | Equal-update share | Median follow-up tokens |
+| --- | ---: | ---: | ---: |
+| Ordinary | 5,679,615 / 14,755,537 (38.5%) | 22.7% | 273 |
+| More dialogue | 11,858,843 / 20,559,127 (57.7%) | 42.6% | 197 |
+
+In the higher-dialogue branch, 20,177 follow-ups came from Simple
+Everyday Conversations (median 22 tokens), and 21,772 from Smol
+Magpie (median 365). Replies over 256 tokens accounted for 83.8% of
+the **raw follow-up tokens**, not 83.8% of updates. Receipt:
+`validation/later-turn-weight.json` (`9f32b942eb4c…`).
+
+The change really did put more of the objective on later turns.
+It didn't create a comparable gain in useful answers. A better next
+comparison would keep the broad mix and the same full replies but
+average loss per assistant turn rather than per token within each
+batch. That tests the influence of long replies without shortening
+answers or narrowing the topics. **No model was trained this way.**
+
+I calculated the proposed loss coefficients on the same saved batches
+(`validation/turn-weight-estimates.json`, `2531e5e7d32e…`). In the
+higher-dialogue mix, the share allocated to follow-ups of up to 64
+tokens would move from 11.25% to 12.55%, 65–256 tokens from 4.71%
+to 7.14%, and longer ones from 26.61% to 21.43%. This is a smaller
+redistribution than the raw token counts suggest, because each update
+already draws all three examples from the same source. It would test
+the *balance between replies*, not increase total dialogue exposure.
+
+CUDA work ended at 16:11 UTC. The RTX 2080 peaked at 82°C during the
+session and had no Waltzer process left after confirmation. No further
+training, tuning on confirmation, or automatic checkpoint switch.
+
+To chat with the retained model:
+
+```bash
+uv run --locked python scripts/waltzer_assistant/chat.py \
+  trained-models/waltzer/assistant-think-20261225/overnight-20261228-evidence/step-92.pt
+```
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
