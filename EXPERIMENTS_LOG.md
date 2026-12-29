@@ -7941,6 +7941,50 @@ earlier turns. Predict only the selected source span and its true stop.
   held-out prompt matches. Compare from recovery at 7e−6. Changes in
   length, format and older skills matter as much as newly correct facts.
 
+### 05:29 UTC · Sensitive tokens helped reading more than personal recall
+
+Same 24,000 rows, 8,000 updates at 5e−6, identical ten source cursors,
+3,778 MiB peak. `anchored-turns` (`45a82712cea3…`) took 1,523 training
+seconds including four retried updates. `anchored-context`
+(`445636221b74…`) took 1,631 with five retries. In both, 49/64 test
+follow-ups were easier with history. Ordinary supplied-answer NLL was
+1.937 vs 1.942 with history, 2.081 vs 2.083 without. The training losses
+use different weightings, so don't rank checkpoints on those.
+
+| Dev, 2 draws | Recovery | Equal replies | History-sensitive tokens |
+| --- | ---: | ---: | ---: |
+| Useful conversational turns /80 | 2 | 4 | 5 |
+| Attributed facts /16 | 7 | 0 | 1 |
+| Grounded answers /32 | 14 | 15 | 18 |
+| Useful and formatted /16 | 5 | 2 | 1 |
+| Arithmetic /24 | 3 | 2 | 3 |
+| Tools /32 | 20 | 16 | 17 |
+| Mean points | 28.88 | 15.61 | 19.06 |
+
+On `anchored-{t,x}-{1,2}` the effect of the loss alone was +3.45 points
+(approximate paired interval −0.84 to +8.26). Versus recovery the new
+objective gained five reading answers and lost one but got **none**
+of the six lost memory responses back on other cases. A revealing turn:
+“Hello Jeff! How can I help you today?” followed by “Your name is Jack”.
+It can pick up the right word in the immediate reply, then invent a
+different one. Do not extend these branches just because loss improved.
+
+**Next comparisons.** Add a fields-only continuation from recovery to
+separate replay from the answer signal. Then test whether adding actual
+human answers instead of another set of teacher dialogues helps open
+conversation. Use [Databricks Dolly](https://huggingface.co/datasets/databricks/databricks-dolly-15k)
+(`bdd27f4d94b9…`, CC BY-SA 3.0, includes Wikipedia passages).
+All eight categories, instruction followed by supplied context, original
+answer and stop. Of 15,011 examples remove 16 exact normalized duplicates,
+12 reserved matches and one over the physical context. Median target
+49 tokens, longest 5,876. Group by length within shuffled blocks of 192
+(seed 291229); interleave 2,497 updates with the entire `answers-fields`
+plan, preserving its order. `human-records.json` gives the original row
+indices. `overnight-20261228-human` (`0280698f2439…`) has 5,304 updates,
+1,707,130 targets and no exact reserved prompt matches. Use the existing
+ordinary loss with vocabulary tiling for long rows. This adds data **and**
+updates, not a pure human-versus-model experiment.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
