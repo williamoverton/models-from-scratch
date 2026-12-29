@@ -8844,6 +8844,35 @@ beat the overnight 27.97 on development. Compare only these two with
 seeds 29122921 and 29122922 on `25e932a34ee1…`. The replay diagnostic
 does not participate in selection. Do not tune on confirmation.
 
+### 15:37 UTC · Does a better first reply rescue the follow-up?
+
+Use the 20 two-turn Smol development exchanges (eight everyday, twelve
+Magpie). Match **both** user requests to consecutive turns in the
+original test conversation. Keep the two development seeds. Rerun the
+second request with the dataset's first assistant answer instead of
+Waltzer's. No other change to the request, history format or sampler.
+Use the same blind usefulness rubric. The supplied first answer is a
+reference, not proof it is perfect.
+
+| Useful follow-ups /40 draws | Own first answer | Supplied first answer |
+| --- | ---: | ---: |
+| Overnight | 6 | 4 |
+| Ordinary +4k | 1 | 2 |
+| +4k then 6k dialogue, lower rate | 2 | 1 |
+| Ordinary +24k | 0 | 2 |
+| +12k then 12k dialogue | 1 | 2 |
+
+In 200 comparisons of the same 20 questions, replacing the first answer
+rescued six and lost five. Five were good under both histories, 184
+under neither. One own-history follow-up was unreachable, a failure
+under both conditions. These are repeated draws and related models,
+not 200 independent questions. `general/history-intervention/` has
+the verified references (`e706e02b98ef…`) and decisions (`89deb45da5ed…`,
+`0fb48f83af22…`). The problem is not just carrying a bad first answer
+forward. Even with the original reply in place, the models rarely wrote
+a useful next one. This is compatible with recognizing the supplied
+second answer when we score its tokens directly.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
