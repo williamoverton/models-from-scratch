@@ -8797,6 +8797,53 @@ Planned 18,000 records, 9,923 teaching multiple replies, no wrap.
 Order receipt `bbf7957e8af9…`. Evaluate this earlier start against +4k
 and overnight on the same development draws.
 
+### 15:28 UTC · Earlier multi-turn branch and frozen selection
+
+`broad-dialogue-early-20261229/step-6000.pt` (`4a511cbb5303…`) trained
+for 1,447 seconds, with two retried updates and 3,792 MiB peak.
+137,748 cumulative updates. Actual 10,898 histories, 9,923 full dialogues,
+10,356,535 supervised tokens; all positions matched (`bccafaf6672f…`).
+Nine-source NLL 1.9130 vs 1.9177 for its starting point. On two
+development draws (`early-b/paired.json`, `23c2019b4520…`) the new
+branch got 25.47 vs 27.50 for its parent, −2.03 [−6.10, +2.07].
+Both had 7/128 useful conversational replies, 3/56 useful follow-ups,
+17/32 reading. The lower-rate model completed **two** full exchanges
+vs zero (different questions, `smol-extra:7369` and `:11325`). It lost
+one instruction, one arithmetic question and one tool decision. This
+retains more ability than the long branches, but it doesn't establish a
+general improvement.
+
+**History intervention** (`validation/context-summary.json`, `f3c7cb949f81…`).
+For each public reference reply, compute mean token loss with the real
+history and subtract it from loss with an unrelated history. Average
+over replies. Positive means seeing the true history made that exact
+reply more likely.
+
+| Checkpoint | True beats swapped /323 non-greetings | Mean gain | True beats swapped /98 judged dependent | Mean gain for those 98 |
+| --- | ---: | ---: | ---: | ---: |
+| Overnight | 308 | 0.2995 | 97 | 0.3367 |
+| Ordinary +4k | 312 | 0.2976 | 96 | 0.3307 |
+| +4k then 6k dialogue, lower rate | 312 | 0.2975 | 96 | 0.3308 |
+| Common fork +12k | 313 | 0.2951 | 96 | 0.3288 |
+| Ordinary +24k | 311 | 0.2937 | 96 | 0.3272 |
+| +12k then 12k dialogue | 312 | 0.2929 | 96 | 0.3259 |
+
+Swapping only a greeting changed NLL by under 0.005 on average for all
+six models. A matching topic, style or word can make the reference easier
+to predict. **96/98 is not recall accuracy.** The ability to condition
+on preceding text was there before the change. The larger dialogue share
+didn't noticeably strengthen it. Separately replaying the 20 public
+Smol development exchanges with the original first answer and the same
+second-turn question and random seed tests whether a bad first answer
+is sufficient to explain poor follow-ups.
+
+**Selection locked before confirmation.** `general/selection.json`
+(`fd08bc545e62…`, 15:27:59 UTC) selects ordinary +4k `b2086c82e97d…`
+as the strongest *new* assistant on the predefined score. It did not
+beat the overnight 27.97 on development. Compare only these two with
+seeds 29122921 and 29122922 on `25e932a34ee1…`. The replay diagnostic
+does not participate in selection. Do not tune on confirmation.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
