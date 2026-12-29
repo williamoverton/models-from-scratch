@@ -7646,6 +7646,66 @@ Checked spans against masks and stops in both full draw sequences.
 They cover 22,868 vs 54,429 chat replies. Only those 1,200 source
 positions changed. `reply-supervision.json` records the counts.
 
+## 29 December · Shorter replies and speaker attribution
+
+### 00:59 UTC · Repeat the comparison with a second sampling seed
+
+`overnight-20261228-turns/step-8000.pt` (`6d503ff1c4f0…`) took 1,817
+training seconds; `overnight-20261228-personal/step-8000.pt`
+(`6424b25f369e…`) took 1,790. Both have 135,656 lifetime updates, four
+retries, 3,791 MiB peak allocation. Full-history loss on the **Smol**
+probe: 1.9123 vs 1.9289. The personal branch saw fewer Smol examples.
+
+| Same development questions, seeds 281228 and 281229 | Recovery | Equal replies | Equal replies + HiCUPID |
+| --- | ---: | ---: | ---: |
+| Useful conversational turns /80 draws | 2 | 4 | 2 |
+| Correct speaker-aware recalls /16 | 7 | 3 | 4 |
+| Grounded answers /32 | 14 | 16 | 15 |
+| Content and format /16 | 5 | 1 | 2 |
+| Arithmetic /24 | 3 | 3 | 3 |
+| Both tool orders or honest absence /32 | 20 | 13 | 13 |
+| Mean weighted points | 28.88 | 19.63 | 20.59 |
+
+These are repeated draws, **not twice as many questions**. Keep the two
+turns and both seeds together when resampling a dialogue. On these
+development tasks, exploratory 95% resampling intervals for the points
+difference from recovery were −16.8 to −2.4 and −14.3 to −2.7. No
+adjustment for model selection. Reports: `personal-review`, `repeat-turns`.
+
+The personal branch's median completed everyday answer fell from 44.5
+words to 18 in the first draw. “My dogs are called Milo” is shorter
+than a made-up biography, but it's still the wrong speaker. On the other
+draw “Milo is a dog” recovered the name. The one-seed arithmetic gain
+disappeared entirely. Don't extend these branches just because they're
+more concise.
+
+**What did we actually show it?** `role-audit.json` sampled the first
+6,000 shuffled conversations per chat source, or all 5,093 OpenAssistant
+chats. Count cases where an earlier “my/our X” reappears as “your X”,
+but not “my/our X” in the latest question. HiCUPID has 1,146 instances
+among 66,000 replies vs 231/13,443 for Smol. The reverse, keeping
+“my/our X” in the answer, occurs 0 vs 79 times. This is a lexical proxy,
+not a semantic label: quoted text and writing on someone's behalf can be
+correct uses of “my”. A cleaner signal didn't guarantee transfer.
+
+### 01:04 UTC · Preparing a matched replay of the successful recovery stage
+
+The original 2,560-update fields plan was 60% service calls or missing
+tools, plus reading, constraint following, dialogue and older rehearsal.
+The broad pilots mix in many more workflows. Test the same short recovery
+phase on both short-answer branches **and the original parent** to
+separate any effect of the prior chat training from the replay itself.
+
+Starting with `release-fields-20261227.jsonl` (`dc62ae0a12fc…`), exclude
+every row containing a reserved user turn, even inside a different
+conversation. Among the 167 exclusions were short generic follow-ups.
+No complete user-question prefix of the original plan matched either
+overnight panel. Keep a FIFO per family, write a batch of six when full
+and omit seven trailing rows. `overnight-20261228-field-replay.jsonl`
+(`620c66a3c4dc…`): 2,531 updates, 15,186 examples, 411,986 targets.
+Rescanned all 20,644 user messages: zero reserved requests. Reuse 7e-6,
+the earlier recovery rate. No new examples written for this test.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
