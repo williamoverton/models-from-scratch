@@ -8678,6 +8678,43 @@ Measure both generated replies and watch the other skills. The previous
 broad run's direct resume requires the original training code at
 `208ed6bd92`; its frozen weights and data cursor seed the new branch.
 
+### 13:43 UTC · Second draw confirms the ordinary 24k regression
+
+Same 84 development cases, no new prompts, two independent sampling
+seeds. `shortlist-b/paired.json` (`5bb998bfdf94…`). Report both draws
+together, **not** twice as many independent conversations.
+
+| Development measure | Overnight | +4k | +12k | +24k |
+| --- | ---: | ---: | ---: | ---: |
+| Useful conversational replies /128 | 9 | 7 | 12 | 6 |
+| First reply useful /56 paired chats | 2 | 3 | 7 | 5 |
+| Follow-up useful /56 | 6 | 3 | 4 | 1 |
+| Both useful /56 | 1 | 0 | 0 | 0 |
+| Useful and compliant /16 | 5 | 4 | 4 | 1 |
+| Reading /32 | 16 | 17 | 17 | 12 |
+| Tools in both orders or honest absence /32 | 17 | 18 | 16 | 15 |
+| Arithmetic /16 | 4 | 4 | 0 | 0 |
+| Median chat words | 12 | 42.5 | 47.5 | 66.5 |
+| Weighted points | 27.97 | 27.50 | 25.63 | 17.34 |
+
+Paired differences vs overnight: −0.47 [−5.64, +4.70], −2.34
+[−7.66, +2.48], −10.63 [−19.17, −2.82]. The last decline appears
+in both draws. Increasingly fluent-looking replies have not made a
+more useful assistant. Keep the early +4k option for retention.
+
+**How much does seeing the right history help?** Before comparing the
+new branch, prepared all 362 follow-ups in 107 multi-turn validation
+threads. Score the same supplied reply plus its stop with true history,
+no history and a different thread's history. Within source and turn
+depth sort by prefix length then index, swap neighbours and rotate the
+last three for odd counts. Keep all 39 greeting-only prefixes separate
+as a negative control: sort the four different greetings by token IDs,
+rotate by 19 places. Every history is used once per condition, never
+against itself. Both sets of full prefixes have 248,816 tokens and the
+replies have 72,500. Frozen `validation/contexts.jsonl` (`771cdbc9e43b…`).
+No training uses these records. This tests prediction with supplied
+context, not whether the assistant can produce the earlier replies.
+
 ## Research notes and hypotheses
 
 ### Proposed pilot: reasoning practice or more direct Q&A?
