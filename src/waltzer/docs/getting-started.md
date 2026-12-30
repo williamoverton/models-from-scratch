@@ -1,6 +1,8 @@
 # Getting started with Waltzer
 
-Use a local release to continue a prompt. If you have the training corpus instead, open the dashboard and train from scratch. Run the commands below from the workspace root.
+To try the base model without installing anything, select **Complete text** in the [browser playground](https://overton.engineering/projects/waltzer-v1.1#playground). It runs a quantized copy on your device. For the FP32 release, follow the [standalone instructions on Hugging Face](https://huggingface.co/williamoverton/waltzer-v1.1-54M-base#generate-with-pytorch).
+
+To work in this repository, run the commands below from the workspace root.
 
 ## Install the Turing attention extension
 
@@ -18,7 +20,14 @@ If you don't have the wheel, build it from the [pinned Turing fork](https://gith
 
 ## Continue a prompt
 
-You need a directory containing `generate.py`, `config.json`, `tokenizer.json`, `model.safetensors` and the bundled code. The repository contains the [release template](../release/README.md), not the trained weights. This example uses the [selected v1.1 checkpoint](release.md#select-a-checkpoint). If you [build a different bundle](release.md#build-a-standalone-bundle), substitute its directory below.
+Download the [selected v1.1 checkpoint](release.md#select-a-checkpoint) into a new directory with the [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli). If you already have the bundle, skip the download. Keep `generate.py`, the weights, tokenizer, config and bundled Python packages together.
+
+```sh
+hf download williamoverton/waltzer-v1.1-54M-base \
+  --local-dir trained-models/releases/waltzer-v1.1-54M-base-1215000
+```
+
+If you [build a different bundle](release.md#build-a-standalone-bundle), substitute its directory below.
 
 ```sh
 uv run --locked python trained-models/releases/waltzer-v1.1-54M-base-1215000/generate.py \

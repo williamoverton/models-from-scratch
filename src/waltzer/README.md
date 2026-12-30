@@ -8,14 +8,16 @@
 
 ## Try it
 
-Give Waltzer the beginning of a passage. With the [selected v1.1 bundle](docs/getting-started.md#continue-a-prompt) and CUDA, run this from the workspace root:
+[Try Waltzer in your browser](https://overton.engineering/projects/waltzer-v1.1#playground) or [download the base model from Hugging Face](https://huggingface.co/williamoverton/waltzer-v1.1-54M-base). Choose **Complete text** for the base model. Chat and Tools use a separate experimental assistant.
+
+With the [selected v1.1 bundle](docs/getting-started.md#continue-a-prompt) and CUDA, run this from the workspace root:
 
 ```sh
 uv run --locked python trained-models/releases/waltzer-v1.1-54M-base-1215000/generate.py \
   'The parcel was addressed to Rowan. The name on the parcel was' --max-new-tokens 32
 ```
 
-The weights aren't in Git. You can [build a bundle from a checkpoint](docs/release.md) or [train from scratch](docs/pretraining.md). The earlier [public v1 model](https://huggingface.co/williamoverton/waltzer-v1-40M-base) uses its own bundled code.
+You can also [build a bundle from a checkpoint](docs/release.md) or [train from scratch](docs/pretraining.md). The earlier [public v1 model](https://huggingface.co/williamoverton/waltzer-v1-40M-base) uses its own bundled code.
 
 ## Model details
 

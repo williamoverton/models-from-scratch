@@ -22,9 +22,13 @@ tags:
 
 ![Waltzer fairground badge](../waltzer-logo.svg)
 
-Waltzer v1.1 is an English text completion model. Give it the start of a passage and it will try to continue it. It's a base model, with no instruction tuning or tool training.
+I trained **Waltzer v1.1** from scratch to see how much an English language model could do with 54 million parameters. It reads up to **8,192 tokens** and runs the same eight layers twice for every token it writes.
 
-It runs twice through the same eight-block core. To predict a token, it combines a distribution over vocabulary entries with a distribution over positions in the text so far. A name that appears several times can receive probability from each occurrence.
+[**Try it in your browser**](https://overton.engineering/projects/waltzer-v1.1#playground) · [**Download the weights and code**](https://huggingface.co/williamoverton/waltzer-v1.1-54M-base/tree/main)
+
+Choose **Complete text** and try **Remember a name**. The model can predict a name from its vocabulary or copy it from an earlier part of the sentence. Change the copy weight in Settings to see what happens when two names compete.
+
+This release is the **base model**. It continues text. The playground runs an 8-bit copy locally, while Chat and Tools use a separate experimental assistant.
 
 [Generate with PyTorch](#generate-with-pytorch) · [Architecture](#how-14-blocks-do-22-steps-of-work) · [Dimensions](#model-dimensions) · [Pretraining](#pretraining) · [Limitations](#evaluation-and-limitations) · [License](#license) · [Training code](https://github.com/williamoverton/models-from-scratch/tree/main/src/waltzer)
 
@@ -61,10 +65,14 @@ Local attention sees the last 64 or 128 tokens, including the current token. Glo
 
 ## Generate with PyTorch
 
-Keep the bundled tokenizer, model source and weights together. Use Python 3.12 or newer, CUDA PyTorch 2.15 with Triton, and `safetensors`. On a Turing GPU, also install the [pinned FlashAttention fork](https://github.com/williamoverton/flash-attention-2080ti/tree/3b3e89957f702999a8d1759c36be9136066c1d59) using its PyTorch 2.15 build instructions. Run the bundled script from the bundle directory, not a Transformers pipeline:
+Waltzer uses its own PyTorch model and tokenizer. Run `generate.py` rather than `transformers.pipeline`. You'll need Python 3.12 or newer, CUDA PyTorch 2.15 with Triton, and `safetensors`. On a Turing GPU such as the RTX 2080, also install the [pinned FlashAttention fork](https://github.com/williamoverton/flash-attention-2080ti/tree/3b3e89957f702999a8d1759c36be9136066c1d59) using its PyTorch 2.15 build instructions.
+
+Download the full bundle with the [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli). If you're already in the bundle directory, start at `python generate.py`.
 
 ```sh
-python generate.py 'Nottinghamshire is located in the center of'
+hf download williamoverton/waltzer-v1.1-54M-base --local-dir waltzer-v1.1
+cd waltzer-v1.1
+python generate.py 'The last train from Nottingham' --max-new-tokens 64 --seed 42
 ```
 
 Omit the positional prompt to read it from standard input, including any
@@ -99,7 +107,9 @@ FineWeb and FineWeb-Edu can overlap. Nominal counts include repeated exposures. 
 
 ## Evaluation and limitations
 
-At 8,192 tokens, internal next-token validation uses seven fixed held-out windows per source (57,344 targets each) and weights each source by its sampling share. The earlier 1,024-token comparison used 60 windows per source. Neither measurement tells us how long generated text stays coherent. Compare losses only for matching tokenizers, contexts and validation samples.
+I ran the small experiments on an RTX 2080 and rented RTX 5090s for the main run. The [interactive training curve](https://overton.engineering/projects/waltzer-v1.1#training) shows how the loss changed. Each validation used the same seven held-out windows of 8,192 tokens per source. The overall loss weights each source by its sampling share.
+
+In a [separate experiment](https://github.com/williamoverton/models-from-scratch/blob/main/EXPERIMENTS_LOG.md#23-december--base-and-copy-at-one-billion-positions), I trained two models for a billion positions each. The model with a copy head had **4.7% lower perplexity** on the same 480 held-out windows. That comparison used a shorter context of 1,024 tokens. I didn't repeat it at 8,192.
 
 This is a small, English-focused research model. Treat its output as a continuation of the prompt, not as a verified answer. It can repeat itself, make up facts, or reflect biases in its training data.
 
