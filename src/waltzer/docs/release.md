@@ -95,7 +95,18 @@ uv run --locked python "$release/quantize_webgpu.py" \
   "$bundle-fp16.waltzer" "$bundle-int8.waltzer"
 ```
 
-Read a four-byte little-endian JSON byte length, the UTF-8 header, then the payload. Require the `waltzer-v1.1-54M-base/` format prefix and the matching layout:
+The playground's **experimental assistant** is a separate snapshot. Keep the lab's `base/` directory next to the run directory. The exporter checks the parent weights and uses the expanded tokenizer. `step-92` counts updates on the final branch, not pretraining.
+
+```sh
+lab=trained-models/waltzer/assistant-think-20261225
+assistant=trained-models/releases/waltzer-v1.1-assistant-92
+uv run --locked python "$release/export_webgpu.py" --assistant \
+  "$lab/overnight-20261228-evidence/step-92.pt" "$assistant-fp16.waltzer"
+uv run --locked python "$release/quantize_webgpu.py" \
+  "$assistant-fp16.waltzer" "$assistant-int8.waltzer"
+```
+
+Read a four-byte little-endian JSON byte length, the UTF-8 header, then the payload. Require the `waltzer-v1.1-54M-base/` (32,768 IDs) or `waltzer-v1.1-54M-assistant/` (32,832 IDs) format prefix and the matching layout. Both use 32,767 for end of document. Only the assistant supports [framed conversations and inert tool proposals](assistant-experiments.md#chat-in-the-terminal).
 
 - `f16-3`: row-major FP16 tensors, aligned to 16 bytes. Offsets count half elements.
 - `int8-g64-3`: signed bytes grouped independently per tensor, padded to 64 elements. Offsets count signed bytes. Starting at `scalesByteOffset` in the payload, each group has one little-endian FP32 absolute maximum. Multiply the signed value by that maximum divided by 127.
